@@ -433,12 +433,12 @@ def test_runs_leave_only_with_explicit_confirmation(mac, answers: Callable[..., 
 
     mac.install()
     answers("s", "")
-    assert installer.uninstall(mac.factory, []) == 0
+    assert installer.uninstall(mac.factory, mac.assets, []) == 0
     assert run.exists()
 
     mac.install()
     answers("s", "apagar")
-    assert installer.uninstall(mac.factory, []) == 0
+    assert installer.uninstall(mac.factory, mac.assets, []) == 0
     assert not mac.factory.exists()
 
     mac.install()

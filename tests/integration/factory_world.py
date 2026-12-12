@@ -1,0 +1,372 @@
+"""Um Mac inteiro em pasta temporária: módulos reais, e só o que é de fora é falso.
+
+Falsos: o Claude Code (os agentes), o Orca, o programa `gh`, o Langfuse, o programa gitleaks e o relógio.
+Reais: ligação da CLI, orquestrador, registro, servidor MCP da pessoa, verificadores, guardas, git e os comandos de
+entrega. O executor roda na mesma thread do teste e "morre" quando só resta esperar a pessoa: cada volta dele também
+prova que ele retoma de onde parou.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import shutil
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import anyio
+from factory_agents import Cast, act, write_line
+from github_samples import PROJECT, FakeGitHub, create, git
+from mcp import Client
+from mcp_types import ElicitResult
+
+from factory import wiring
+from factory.assets import assets_dir
+from factory.contracts import (
+    AgentFinish,
+    AgentOutcome,
+    AgentRole,
+    AgentTask,
+    Clock,
+    CriterionEvidence,
+    Event,
+    ExecutorLauncher,
+    HarnessInfo,
+    HistoryResult,
+    IsolationReport,
+    LaunchMode,
+    LaunchSpec,
+    Run,
+    ScenarioStatus,
+    StepMeasurement,
+    StepName,
+    TerminalRef,
+    TerminalState,
+    TokenUsage,
+    TurnEnd,
+)
+from factory.github import GhCli, GitWorkspace
+from factory.mcp_server.desk import Desk
+from factory.mcp_server.hooks import HookSettings
+from factory.mcp_server.person import build_person_server
+from factory.orchestrator import Ports, run_executor
+from factory.registry import open_agent_registry, open_executor_registry, open_person_registry
+from factory.setup import gitleaks_path
+
+FEATURE = "003-listar-itens"
+PLAN = Path(__file__).parents[1] / "documents" / "fixtures" / "feature"
+SEEN = CriterionEvidence("AC-01", None, AgentRole.DEVELOPER, ScenarioStatus.PASSED, "3 linhas", "3 linhas", None, ())
+
+ADD_ONLY = "#!/usr/bin/env python3\nprint('uso: lista add')\n"
+
+
+class Parked(BaseException):
+    """O executor não tem mais o que fazer sem a pessoa, e o processo dele acaba aqui."""
+
+
+class FakeClock:
+    """O tempo só anda quando alguém espera."""
+
+    def __init__(self) -> None:
+        self._now = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+        self._ms = 0
+        self.patience = 0
+
+    def now(self) -> datetime:
+        return self._now
+
+    def monotonic_ms(self) -> int:
+        return self._ms
+
+    def sleep(self, seconds: float) -> None:
+        if self.patience == 0:
+            raise Parked
+        self.patience -= 1
+        self._ms += round(seconds * 1000)
+        self._now += timedelta(seconds=seconds)
+
+
+# --------------------------------------------------------------------------- agentes
+
+
+@dataclass
+class Talk:
+    path: Path
+    sent: list[str] = field(default_factory=list)
+
+
+class FakeClaude:
+    """Harness e agentes. A conversa é gravada no formato do Claude Code, porque a segurança a lê de verdade."""
+
+    name = "claude-code"
+
+    def __init__(self, folder: Path, home: Path, clock: FakeClock, cast: Cast) -> None:
+        self._folder = folder
+        self._home = home
+        self._clock = clock
+        self.cast = cast
+        self._tasks: dict[str, AgentTask] = {}
+        self._talks: dict[str, Talk] = {}
+        self._outputs: dict[str, dict[str, Any] | None] = {}
+        self.opened: list[str] = []
+        self.prompts: dict[str, str] = {}
+        folder.mkdir()
+
+    def probe(self) -> HarnessInfo:
+        return HarnessInfo(self.name, "2.1", True, True, ("sonnet",), ("high",), ())
+
+    def prepare(self, task: AgentTask, config_dir: Path) -> LaunchSpec:
+        self._tasks[str(config_dir)] = task
+        digest = hashlib.sha256(f"{task.step_id}\n{task.prompt}".encode()).hexdigest()
+        return LaunchSpec(("claude",), {}, task.work_dir, task.session_id, config_dir, digest, None)
+
+    def verify_isolation(self, task: AgentTask, spec: LaunchSpec) -> IsolationReport:
+        return IsolationReport(True, {"escape": True}, None)
+
+    def ask_ended(self, session_id: str, question: str, timeout_s: int) -> str:
+        raise AssertionError("nenhum teste pergunta a um agente encerrado")
+
+    def read_outcome(self, task: AgentTask, spec: LaunchSpec) -> AgentOutcome:
+        talk = self._talks.get(task.session_id)
+        done = task.step_id in self._outputs
+        tokens = TokenUsage(None, None, None, None)
+        measured = StepMeasurement(
+            "step-measurement/v1", task.step_id, task.role, None, int(task.step_id.split("/")[2]), self.name,
+            task.choice.model, None, task.choice.effort, None, None, tokens, None,
+        )  # fmt: skip
+        return AgentOutcome(
+            step_id=task.step_id,
+            item=task.step_id.split("/", 4)[4],
+            session_id=task.session_id,
+            end=TurnEnd.COMPLETED if done else TurnEnd.RUNNING,
+            output=self._outputs.get(task.step_id),
+            last_message="Pronto." if done else None,
+            transcript_path=talk.path if talk else None,
+            transcript_lines=None,
+            denials=(),
+            user_message_sha256=tuple(hashlib.sha256(text.encode()).hexdigest() for text in talk.sent) if talk else (),
+            measurement=measured,
+            specialists=(),
+        )
+
+    def work(self, spec: LaunchSpec) -> LaunchMode:
+        """O agente inteiro: lê o pedido, trabalha e para."""
+        task = self._tasks[str(spec.config_dir)]
+        self.opened.append(task.step_id)
+        self.prompts[task.step_id] = task.prompt
+        talk = self._talks.setdefault(task.session_id, Talk(self._folder / f"{task.session_id}.jsonl"))
+        write_line(talk.path, task.session_id, task.work_dir, "user", task.prompt)
+        talk.sent.append(task.prompt)
+
+        def finish() -> None:
+            registry = open_agent_registry(self._home, task.step_id, self._clock)
+            registry.finish(AgentFinish.DONE, "Terminei.", (SEEN,))
+
+        self._outputs[task.step_id] = act(self.cast, task.step_id, task.prompt, task.work_dir, finish)
+        write_line(talk.path, task.session_id, task.work_dir, "assistant", "Pronto.")
+        return task.mode
+
+
+# --------------------------------------------------------------------------- Orca e Langfuse
+
+
+class FakeOrca:
+    """Worktrees reais do git. Abrir um terminal roda o agente até ele parar."""
+
+    def __init__(self, folder: Path, claude: FakeClaude) -> None:
+        self.folder = folder
+        self._claude = claude
+        self._terminals: dict[str, TerminalRef] = {}
+        self._count = 0
+
+    def available(self) -> bool:
+        return True
+
+    def ensure_worktree(self, repo: Path, branch: str, sha: str, name: str) -> Path:
+        path = self.folder / name
+        if not path.exists():
+            git(repo, "worktree", "add", "--quiet", "-b", branch, str(path), sha)
+        return path
+
+    def find_terminals(self, title_prefix: str) -> Sequence[TerminalRef]:
+        return [item for item in self._terminals.values() if item.title.startswith(title_prefix)]
+
+    def open_terminal(self, title: str, spec: LaunchSpec) -> TerminalRef:
+        mode = self._claude.work(spec)
+        state = TerminalState.IDLE if mode is LaunchMode.INTERACTIVE else TerminalState.EXITED
+        self._count += 1
+        terminal = TerminalRef(f"term-{self._count}", title, state)
+        self._terminals[terminal.terminal_id] = terminal
+        return terminal
+
+    def send(self, terminal_id: str, text: str) -> None:
+        raise AssertionError("nenhum agente deste teste para sem encerrar a etapa")
+
+    def close(self, terminal_id: str) -> None:
+        self._terminals.pop(terminal_id, None)
+
+    def show_page(self, title: str, path: Path) -> None: ...
+
+
+class FakeHistory:
+    def __init__(self) -> None:
+        self.events: list[Event] = []
+
+    def export(self, events: Sequence[Event], steps: Sequence[StepMeasurement]) -> bool:
+        self.events += events
+        return True
+
+    def search(self, project_id: str, query: str, run_id: str | None, limit: int) -> HistoryResult:
+        return HistoryResult(False, (), False)
+
+
+class Doorbell:
+    """O lançador da conversa. Só anota quem deve rodar; o teste dá a vez ao executor."""
+
+    def __init__(self) -> None:
+        self.rung: list[str] = []
+
+    def ensure_running(self, run_id: str) -> bool:
+        self.rung.append(run_id)
+        return True
+
+
+# --------------------------------------------------------------------------- mundo
+
+
+class World:
+    def __init__(
+        self, tmp: Path, home: Path, clock: Clock | None = None, launcher: ExecutorLauncher | None = None
+    ) -> None:
+        """Com relógio e lançador reais, o executor roda em outro processo, e `work` não é usado."""
+        self.home = home
+        self.clock = FakeClock()
+        self.cast = Cast()
+        installed = Path(os.environ["HOME"]) / ".local"
+        installed.mkdir()
+        remote = tmp / "mac" / "github" / "remote.git"
+        self.hub: FakeGitHub = create(
+            tmp / "mac",
+            {"factory.yml": _config(remote, installed), "bin/lista": ADD_ONLY, "dados/itens.txt": "pão\nleite\ncafé\n"},
+        )
+        _fake_gitleaks(gitleaks_path(home))
+        (tmp / "worktrees").mkdir()
+        self.claude = FakeClaude(tmp / "claude", home, self.clock, self.cast)
+        self.orca = FakeOrca(tmp / "worktrees", self.claude)
+        self.history = FakeHistory()
+        self.bell = Doorbell()
+        self.person = open_person_registry(home, clock or self.clock)
+        self.run_id = self.person.create_draft(PROJECT, self.hub.clone, FEATURE).run_id
+        shutil.copytree(PLAN, self.hub.clone / "specs" / FEATURE)
+        desk = Desk(
+            home, assets_dir(), self.person, launcher or self.bell, {"claude-code": self.claude}, self.orca,
+            self.history, None, GitWorkspace(), clock or self.clock,  # type: ignore[arg-type]  # preparar: tests/setup
+        )  # fmt: skip
+        hooks = HookSettings(tmp / "conta", self.hub.clone, tmp / "empresa")
+        self._server = build_person_server(desk, hooks.deciding_hook)
+        self.forms: list[str] = []
+
+    @property
+    def run(self) -> Run:
+        run = self.person.get_run(self.run_id)
+        assert run is not None
+        return run
+
+    def ports(self) -> Ports:
+        """As peças que a CLI liga. Só muda o que é de fora do Mac."""
+        real = wiring.executor_ports(self.home, assets_dir())
+        return replace(
+            real,
+            registry=open_executor_registry(self.home, self.clock),
+            harnesses={"claude-code": self.claude},
+            orca=self.orca,
+            github=GhCli(self.home, real.redactor, str(self.hub.root / "gh"), str(self.hub.root / "git")),
+            history=self.history,
+            clock=self.clock,
+        )
+
+    def work(self, patience: int = 40) -> Run:
+        """Dá a vez ao executor, se a conversa o chamou. Ele para no fim do run ou depois de `patience` esperas."""
+        assert self.run_id in self.bell.rung, "a conversa não abriu o executor"
+        self.clock.patience = patience
+        with contextlib.suppress(Parked):
+            run_executor(self.ports(), self.run_id)
+        return self.run
+
+    def call(self, tool: str, **answers: object) -> dict[str, Any]:
+        """Uma tool pelo cliente MCP real. `answers` é o que a pessoa marca no form."""
+
+        async def answer(_: object, params: Any) -> ElicitResult:
+            self.forms.append(params.message)
+            return ElicitResult(action="accept", content=dict(answers))  # type: ignore[arg-type]
+
+        async def talk() -> Any:
+            async with Client(self._server, elicitation_callback=answer) as client:
+                return await client.call_tool(tool, {"run_id": self.run_id})
+
+        body: dict[str, Any] = anyio.run(talk).structured_content
+        return body
+
+    def confirm(self, review_gate: str = "manual", uat_gate: str = "manual") -> None:
+        body = self.call(
+            "confirm_plan", aprovar_plano=True, aprovar_time=True, review_gate=review_gate, uat_gate=uat_gate
+        )
+        assert body["ok"], body
+
+    def decide(self, option: str, comment: str = "") -> None:
+        body = self.call("decide", decisao_1=option, comentario=comment)
+        assert body["ok"], body
+
+    def next_run(self) -> None:
+        """Outra entrega do mesmo projeto, depois da primeira."""
+        self.run_id = self.person.create_draft(PROJECT, self.hub.clone, FEATURE).run_id
+
+    def worktree_of(self, name: StepName, round_no: int = 1) -> Path:
+        (found,) = self.orca.folder.glob(f"{self.run_id}-{name}-{round_no}-*")
+        return found
+
+    def verdicts(self) -> dict[str, list[tuple[str, str | None]]]:
+        """Por etapa, na ordem em que saíram: a decisão e o motivo do registro."""
+        found: dict[str, list[tuple[str, str | None]]] = {}
+        for event in self.history.events:
+            if event.name == "verdict":
+                found.setdefault(str(event.data["kind"]), []).append(
+                    (str(event.data["decision"]), event.data["reason"])  # type: ignore[arg-type]
+                )
+        return found
+
+
+def _config(remote: Path, installed: Path) -> str:
+    """Um projeto que não ignora nada do que instalar e testar deixam para trás."""
+    return f"""\
+schema: 1
+language: python
+base_branch: main
+install: ""
+start: ""
+health: ""
+test: python3 bin/lista ver
+stop: ""
+checks: []
+lockfile: ""
+coverage_artifact: coverage-json
+protected_paths: [".github/**", factory.yml]
+delivery:
+  install: git --git-dir={remote} --work-tree={installed} checkout --quiet {{ref}} -- bin/lista
+  smoke: lista ajuda
+  uninstall: rm {installed}/bin/lista
+"""
+
+
+def _fake_gitleaks(path: Path) -> None:
+    """Nenhum achado. O programa real é testado em tests/guards, quando está instalado."""
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        '#!/bin/sh\nwhile [ "$1" != --report-path ]; do shift; done\ncat > /dev/null\necho "[]" > "$2"\n',
+        encoding="utf-8",
+    )
+    path.chmod(0o755)

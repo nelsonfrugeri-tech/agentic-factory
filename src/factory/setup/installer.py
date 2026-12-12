@@ -11,7 +11,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from factory.assets import assets_dir
 from factory.contracts import FactoryError, PermanentError
 from factory.setup.checks import github_check, is_macos, machine_checks, project_checks, render
 from factory.setup.files import private_dir, read, sha256, write
@@ -202,7 +201,7 @@ def _key(home: Path, path: Path) -> str:
 # --------------------------------------------------------------------------- desfazer
 
 
-def uninstall(home: Path, argv: Sequence[str]) -> int:
+def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="factory uninstall", description="Tira a factory deste Mac.")
     parser.add_argument("--yes", action="store_true", help="aceita sem perguntar; os runs ficam")
     parser.add_argument("--delete-runs", action="store_true", help="apaga também os runs e o histórico deles")
@@ -223,7 +222,7 @@ def uninstall(home: Path, argv: Sequence[str]) -> int:
         print(f"- Apagar as ferramentas que a factory baixou em {home}/tools")
         if data:
             print(f"- Runs e registro em {home}: {'apagar' if options.delete_runs else 'manter'}")
-        delete_history = delete_command(assets_dir()) if langfuse_env(home).exists() else None
+        delete_history = delete_command(assets) if langfuse_env(home).exists() else None
         if delete_history and (options.delete_runs or not data):
             print(f"- Apagar as senhas do histórico. Para reusá-lo um dia, guarde antes {langfuse_env(home)}")
         if options.dry_run:

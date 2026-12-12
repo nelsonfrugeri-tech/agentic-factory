@@ -81,7 +81,7 @@ class Mac:
         return installer.install(self.factory, self.assets, argv or ("--yes",))
 
     def uninstall(self, *argv: str) -> int:
-        return installer.uninstall(self.factory, argv or ("--yes",))
+        return installer.uninstall(self.factory, self.assets, argv or ("--yes",))
 
     def snapshot(self) -> dict[str, tuple[str, object]]:
         """Tudo o que existe em HOME: tipo, conteúdo, destino do link e permissão."""
@@ -130,7 +130,6 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     monkeypatch.setenv("CALLS", str(machine.calls_file))
     monkeypatch.setenv("FAKE_SPECIFY", str(fake_specify))
     monkeypatch.setattr(checks.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(installer, "assets_dir", lambda: assets)
     monkeypatch.setattr(langfuse, "LANGFUSE_URL", "http://127.0.0.1:1")  # ninguém escuta: nunca o Langfuse real
     monkeypatch.setattr(tools.platform, "machine", lambda: "arm64")
     data = archive()
