@@ -21,6 +21,7 @@ from uuid import UUID
 from factory.adapters import claude_config as config
 from factory.adapters import claude_transcript as transcript
 from factory.contracts import (
+    CLAUDE_MIN_VERSION,
     MEASUREMENT_SCHEMA,
     AgentOutcome,
     AgentTask,
@@ -36,7 +37,6 @@ from factory.contracts import (
     TurnEnd,
 )
 
-MIN_VERSION: Final = (2, 1, 319)  # denyInsteadOfPrompting; --restricted e onFailure são anteriores
 PROBE_SECONDS: Final = 7  # duas chamadas: cabe nos 15 s do contrato
 ISOLATION_SECONDS: Final = 43  # o contrato dá 45 s
 ISOLATION_MODEL: Final = "haiku"  # a proteção não depende do modelo
@@ -92,8 +92,8 @@ class ClaudeCodeHarness:
             missing.append("proteção testada só no macOS")
         if executable is None:
             missing.append("claude não encontrado")
-        elif version is None or _version_tuple(version) < MIN_VERSION:
-            missing.append(f"Claude Code {'.'.join(map(str, MIN_VERSION))} ou mais novo")
+        elif version is None or _version_tuple(version) < CLAUDE_MIN_VERSION:
+            missing.append(f"Claude Code {'.'.join(map(str, CLAUDE_MIN_VERSION))} ou mais novo")
         if logged_in is False:
             missing.append("login no Claude Code")
         return HarnessInfo(self.name, version, not missing, logged_in, config.MODELS, config.EFFORTS, tuple(missing))

@@ -11,7 +11,7 @@ from pathlib import Path
 from factory.contracts import InvalidContractError, PermanentError
 from factory.setup.files import read, write
 
-STATE_SCHEMA = 1
+STATE_SCHEMA = 2
 DATA = ("runs", "deliveries", "mirrors", "factory.db", "factory.db-wal", "factory.db-shm")
 
 
@@ -28,11 +28,20 @@ class Registration:
 
 
 @dataclass(slots=True)
+class Plugin:
+    """O settings.json do Claude Code antes da factory. backup None: o arquivo não existia."""
+
+    settings: str
+    backup: str | None
+
+
+@dataclass(slots=True)
 class State:
     made_home: bool
     version: int = STATE_SCHEMA
     harnesses: dict[str, Registration] = field(default_factory=dict)
     files: dict[str, str] = field(default_factory=dict)  # caminho relativo -> sha256 do que foi gravado
+    plugin: Plugin | None = None
 
 
 def state_path(home: Path) -> Path:
@@ -45,10 +54,15 @@ def load_state(home: Path) -> State | None:
         return None
     try:
         data = json.loads(raw)
-        if data["version"] != STATE_SCHEMA:
-            raise InvalidContractError(f"{state_path(home)} é de outra versão da factory. Atualize a factory.")
+        if data["version"] < STATE_SCHEMA:
+            raise InvalidContractError(
+                f"{state_path(home)} é de uma versão antiga. Mude o nome desse arquivo e rode: factory install"
+            )
+        if data["version"] > STATE_SCHEMA:
+            raise InvalidContractError(f"{state_path(home)} é de uma versão mais nova. Atualize a factory.")
         registrations = {name: Registration(**item) for name, item in data["harnesses"].items()}
-        return State(data["made_home"], data["version"], registrations, dict(data["files"]))
+        plugin = None if data["plugin"] is None else Plugin(**data["plugin"])
+        return State(data["made_home"], data["version"], registrations, dict(data["files"]), plugin)
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise InvalidContractError(f"{state_path(home)} está ilegível. Nada foi mudado.") from error
 
@@ -74,7 +88,7 @@ def check_home(home: Path) -> None:
         return
     if not home.is_dir():
         raise PermanentError(f"{home} existe e não é uma pasta.")
-    known = {"install.json", "tools", "backups", "secrets", "setup", *DATA}
+    known = {"install.json", "tools", "backups", "secrets", "setup", "claude-plugin", *DATA}
     names = home_names(home)
     if names and not names & known:
         raise PermanentError(f"{home} já tem arquivos que não são da factory. Escolha uma pasta vazia.")

@@ -21,6 +21,7 @@ VERDICT_SCHEMA: Final = "factory.verdict/1"
 MEASUREMENT_SCHEMA: Final = "factory.measurement/1"
 TEAM_BUILD_SCHEMA: Final = 1
 FACTORY_CONFIG_SCHEMA: Final = 1
+CLAUDE_MIN_VERSION: Final = (2, 1, 319)  # denyInsteadOfPrompting; --restricted e onFailure são anteriores
 
 DEFAULT_MAX_ROUNDS: Final = 5
 DEFAULT_MAX_AGENT_MINUTES: Final = 510  # 8,5 h

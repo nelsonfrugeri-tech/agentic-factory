@@ -18,10 +18,10 @@ from factory.setup import checks, installer, langfuse, tools
 REPOSITORY = Path(__file__).parents[2]
 FACTORY_PROGRAM = b"#!/bin/sh\necho gitleaks\n"
 
-# Anota cada chamada. Se a factory chamasse o harness para mudar algo, o teste veria.
+# Anota cada chamada, na ordem.
 LOG = 'printf "%s %s\\n" "$(basename "$0")" "$*" >> "$CALLS"\n'
 FAKES = {
-    "claude": 'echo "2.1.346 (Claude Code)"',
+    "claude": f'exec "{sys.executable}" "{Path(__file__).with_name("fake_claude.py")}" "$@"',
     "codex": 'echo "codex-cli 0.175.0"',
     "factory": "exit 0",
     "orca": "exit 0",
@@ -35,7 +35,7 @@ chmod 755 "$UV_TOOL_DIR/specify-cli/bin/python" "$UV_TOOL_BIN_DIR/specify"
 """,
 }
 SPECIFY = f"""#!{sys.executable}
-import datetime, json, pathlib, sys
+import datetime, json, pathlib, shutil, sys
 args = sys.argv[1:]
 if args == ["--version"]:
     print("specify 1.4.9"); sys.exit()
@@ -48,7 +48,7 @@ if args[0] == "init":
     put(".claude/skills/speckit-plan/SKILL.md", "plan\\n")
 else:
     source = pathlib.Path(args[-1])
-    put(".specify/presets/factory-cycle/preset.yml", (source / "preset.yml").read_text())
+    shutil.copytree(source, ".specify/presets/factory-cycle", dirs_exist_ok=True)
 """
 
 
@@ -61,8 +61,12 @@ class Mac:
     calls_file: Path
 
     @property
-    def claude(self) -> Path:
-        return self.home / ".claude.json"
+    def settings(self) -> Path:
+        return self.home / ".claude" / "settings.json"
+
+    @property
+    def plugin(self) -> Path:
+        return self.factory / "claude-plugin"
 
     @property
     def codex(self) -> Path:
@@ -84,10 +88,15 @@ class Mac:
         return installer.uninstall(self.factory, self.assets, argv or ("--yes",))
 
     def snapshot(self) -> dict[str, tuple[str, object]]:
-        """Tudo o que existe em HOME: tipo, conteúdo, destino do link e permissão."""
+        """Tudo o que existe em HOME: tipo, conteúdo, destino do link e permissão.
+
+        Os índices em ~/.claude/plugins são do Claude Code e ficam fora.
+        """
         found: dict[str, tuple[str, object]] = {}
         for path in sorted(self.home.rglob("*")):
             name = str(path.relative_to(self.home))
+            if name.startswith(".claude/plugins"):
+                continue
             if path.is_symlink():
                 found[name] = ("link", os.readlink(path))
             elif path.is_dir():
@@ -111,6 +120,7 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     home, programs, assets = tmp_path / "home", tmp_path / "bin", tmp_path / "assets"
     for folder in (
         home / ".codex",
+        home / ".claude",
         programs,
         assets / "spec-kit-preset" / "factory-cycle",
         assets / "infra" / "langfuse",
@@ -121,6 +131,7 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
         (REPOSITORY / "infra" / "langfuse" / ".env.example").read_bytes()
     )
     (assets / "infra" / "langfuse" / "compose.yaml").write_text("name: historico-de-teste\nservices: {}\n")
+    (assets / "agent-kit").symlink_to(REPOSITORY / "agent-kit")
     fake_specify = tmp_path / "specify.py"
     fake_specify.write_text(SPECIFY)
     machine = Mac(home, home / ".agentic-factory", programs, assets, tmp_path / "calls.txt")
@@ -135,6 +146,7 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     monkeypatch.setenv("CALLS", str(machine.calls_file))
     monkeypatch.setenv("FAKE_SPECIFY", str(fake_specify))
     monkeypatch.setattr(checks.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(checks, "ORCA_APP", tmp_path / "Orca.app")  # o Orca desta máquina não conta
     monkeypatch.setattr(langfuse, "LANGFUSE_URL", "http://127.0.0.1:1")  # ninguém escuta: nunca o Langfuse real
     monkeypatch.setattr(tools.platform, "machine", lambda: "arm64")
     data = archive()

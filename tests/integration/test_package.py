@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from packaging_support import uv
 
 ROOT = Path(__file__).parents[2]
 ASSETS = (
@@ -22,20 +23,6 @@ ASSETS = (
     "agent-kit/skills/acceptance-testing/scripts/record_scenario.py",
     "agent-kit/skills/discovery/SKILL.md",
 )
-
-
-def uv(*args: str) -> str:
-    done = subprocess.run(["uv", *args], cwd=ROOT, capture_output=True, text=True, timeout=300)
-    assert done.returncode == 0, f"uv {args[0]}: {done.stderr}"
-    return done.stdout
-
-
-@pytest.fixture(scope="module")
-def wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    out = tmp_path_factory.mktemp("dist")
-    uv("build", "--wheel", "--quiet", "--out-dir", str(out))
-    (built,) = out.glob("*.whl")
-    return built
 
 
 @pytest.fixture(scope="module")

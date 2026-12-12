@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import shutil
+
 import pytest
 
 from factory.setup import installer
@@ -32,14 +35,66 @@ def test_doctor_finds_altered_tool_and_open_secret(mac, capsys):
             assert value not in out
 
 
-def test_doctor_finds_missing_registration(mac, capsys):
+def edit_plugin(mac):
+    (mac.plugin / "factory" / "agents" / "discoverer.md").write_text("trocado")
+
+
+def extra_file(mac):
+    (mac.plugin / "factory" / "agents" / "outro.md").write_text("x")
+
+
+def turn_off(mac):
+    data = json.loads(mac.settings.read_text())
+    data["enabledPlugins"] = {"factory@agentic-factory": False}
+    mac.settings.write_text(json.dumps(data))
+
+
+def same_name(mac):
+    records = mac.home / ".claude" / "plugins" / "fake.json"
+    data = json.loads(records.read_text())
+    data["plugins"]["factory@loja"] = True
+    records.write_text(json.dumps(data))
+    settings = json.loads(mac.settings.read_text())
+    settings["enabledPlugins"]["factory@loja"] = True
+    mac.settings.write_text(json.dumps(settings))
+
+
+@pytest.mark.parametrize(
+    ("spoil", "said"),
+    [
+        (lambda mac: shutil.rmtree(mac.plugin), "ausente ou incompleto"),
+        (lambda mac: (mac.bin / "factory").unlink(), "programa `factory` ausente"),
+        (edit_plugin, "diferente do que o instalador grava"),
+        (extra_file, "diferente do que o instalador grava"),
+        (turn_off, "desligado no Claude Code"),
+        (lambda mac: mac.settings.unlink(), "desligado no Claude Code"),
+        (same_name, "claude plugin disable factory@loja"),
+        (
+            lambda mac: (mac.home / ".claude.json").write_text('{"mcpServers": {"factory": {}}}'),
+            "claude mcp remove --scope user factory",
+        ),
+    ],
+)
+def test_doctor_finds_a_broken_conversation_plugin(mac, capsys, spoil, said):
     mac.install()
-    mac.codex.unlink()
-    (mac.bin / "factory").unlink()
+    spoil(mac)
     capsys.readouterr()
     assert installer.doctor(mac.factory, mac.assets, None) == 1
-    out = capsys.readouterr().out
-    assert "falta o servidor `factory`" in out and "programa ausente" in out
+    assert said in capsys.readouterr().out
+
+
+def test_doctor_says_when_the_claude_code_is_old(mac, capsys, monkeypatch):
+    mac.install()
+    monkeypatch.setenv("CLAUDE_VERSION", "2.1.318")
+    assert installer.doctor(mac.factory, mac.assets, None) == 1
+    assert "claude update" in capsys.readouterr().out
+
+
+def test_doctor_ignores_the_codex(mac, capsys):
+    mac.install()
+    capsys.readouterr()
+    installer.doctor(mac.factory, mac.assets, None)
+    assert "Codex" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

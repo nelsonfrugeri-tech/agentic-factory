@@ -32,7 +32,7 @@ def test_old_volumes_stop_new_secrets_but_not_the_install(mac, capsys):
     assert mac.install() == 0
     out = capsys.readouterr().out
     assert not env_of(mac).exists()
-    assert mac.claude.exists() and mac.codex.exists()
+    assert mac.settings.exists() and mac.plugin.exists()
     assert "outra senha" in out and DELETE in out and str(env_of(mac)) in out
     assert "Gerar senhas" not in out and "Para ligar o histórico" not in out
     assert docker_calls(mac) == [QUESTION]
@@ -73,7 +73,7 @@ def test_dry_run_explains_and_refusing_history_does_not_ask_docker(mac, answers:
     assert mac.install("--dry-run") == 0
     assert DELETE in capsys.readouterr().out and mac.snapshot() == start
     asked = len(docker_calls(mac))
-    answers("s", "s", "n", "s")
+    answers("s", "n", "s")
     assert installer.install(mac.factory, mac.assets, []) == 0
     assert len(docker_calls(mac)) == asked
     assert DELETE not in capsys.readouterr().out

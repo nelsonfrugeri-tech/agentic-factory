@@ -1,8 +1,13 @@
-"""O risco crítico: a configuração da pessoa não pode ser estragada."""
+"""O risco crítico: a configuração da pessoa não pode ser estragada.
+
+O Codex está desligado na escolha; aqui ele é ligado para o código dele continuar provado. O plugin do Claude Code está
+em test_plugin.py.
+"""
 
 from __future__ import annotations
 
 import fcntl
+import itertools
 import json
 import os
 import signal
@@ -13,16 +18,13 @@ from pathlib import Path
 import pytest
 
 from factory.contracts import TransientError
-from factory.setup import files, installer, register, tools
+from factory.setup import files, harnesses, installer, register, tools
 from factory.setup.state import load_state
 
-CLAUDE = """{
-  "numStartups": 7,
+SETTINGS = """{
   "chaveDesconhecida": {"b": 1.0, "a": "ação", "z": [1,2 , 3]},
-  "mcpServers": {
-    "meu": {"type": "stdio", "command": "x", "args": ["1"], "env": {"TOKEN": "segredo-da-pessoa"}}
-  },
-  "projects": {"/p": {"mcpServers": {"factory": {"command": "outro"}}}}
+  "env": {"TOKEN": "segredo-da-pessoa"},
+  "enabledPlugins": {"meu@loja": true}
 }
 """
 CODEX = """# comentário do topo
@@ -39,10 +41,15 @@ valor = 1
 """
 
 
+@pytest.fixture(autouse=True)
+def codex_offered(monkeypatch):
+    monkeypatch.setattr(harnesses, "OFFERED", frozenset({"claude-code", "codex"}))
+
+
 @pytest.fixture
 def configured(mac):
-    mac.claude.write_text(CLAUDE)
-    mac.claude.chmod(0o644)
+    mac.settings.write_text(SETTINGS)
+    mac.settings.chmod(0o644)
     mac.codex.write_text(CODEX)
     mac.codex.chmod(0o600)
     return mac
@@ -60,20 +67,12 @@ def test_install_only_adds_what_was_shown(configured, capsys):
     assert configured.install() == 0
     shown = capsys.readouterr().out
 
-    claude, codex = configured.claude.read_text(), configured.codex.read_text()
+    codex = configured.codex.read_text()
     command = str(configured.bin / "factory")
-    assert json.loads(claude)["mcpServers"]["factory"] == {
-        "type": "stdio",
-        "command": command,
-        "args": ["mcp"],
-        "env": {},
-    }
     assert tomllib.loads(codex)["mcp_servers"]["factory"] == {"command": command, "args": ["mcp"]}
-    for added in (only_addition(CLAUDE, claude), only_addition(CODEX, codex)):
-        for row in filter(str.strip, added.splitlines()):
-            assert row.strip() in shown
+    for row in filter(str.strip, only_addition(CODEX, codex).splitlines()):
+        assert row.strip() in shown
     assert "segredo-da-pessoa" not in shown
-    assert configured.claude.stat().st_mode & 0o777 == 0o644
 
 
 def test_install_twice_then_uninstall_returns_to_the_start(configured):
@@ -90,29 +89,9 @@ def test_without_any_file_returns_to_the_start(mac):
     mac.codex.parent.rmdir()
     start = mac.snapshot()
     assert mac.install() == 0
-    assert "factory" in json.loads(mac.claude.read_text())["mcpServers"]
+    assert mac.settings.exists() and mac.codex.exists()
     assert mac.uninstall() == 0
     assert mac.snapshot() == start
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "{}",
-        '{"a":1}',
-        '{"mcpServers":{}}',
-        '{"a":1,"mcpServers":{"x":{"command":"y"}},"b":"mcpServers {"}',
-        '\n{\r\n\t"mcpServers": {\r\n\t\t"x": {}\r\n\t}\r\n}',
-        '{"a": "\\"}{", "b": [{"mcpServers": {"factory": 1}}]}',
-    ],
-)
-def test_claude_formats(mac, text):
-    mac.claude.write_bytes(text.encode())
-    assert mac.install() == 0
-    assert "factory" in json.loads(mac.claude.read_text())["mcpServers"]
-    only_addition(text, mac.claude.read_bytes().decode())
-    assert mac.uninstall() == 0
-    assert mac.claude.read_bytes() == text.encode()
 
 
 @pytest.mark.parametrize(
@@ -130,30 +109,23 @@ def test_codex_formats(mac, text):
 def test_symbolic_links_stay_links(mac):
     dotfiles = mac.home / "dotfiles"
     dotfiles.mkdir()
-    (dotfiles / "claude.json").write_text(CLAUDE)
+    (dotfiles / "settings.json").write_text(SETTINGS)
     (dotfiles / "codex.toml").write_text(CODEX)
-    mac.claude.symlink_to("dotfiles/claude.json")
+    mac.settings.symlink_to("../dotfiles/settings.json")
     mac.codex.symlink_to(dotfiles / "codex.toml")
     start = mac.snapshot()
     assert mac.install() == 0
-    assert mac.claude.is_symlink() and mac.codex.is_symlink()
-    assert "factory" in json.loads((dotfiles / "claude.json").read_text())["mcpServers"]
+    assert mac.settings.is_symlink() and mac.codex.is_symlink()
+    assert "factory@agentic-factory" in json.loads((dotfiles / "settings.json").read_text())["enabledPlugins"]
     assert mac.uninstall() == 0
     assert mac.snapshot() == start
 
 
 def test_uninstall_keeps_later_edits(configured, capsys):
     configured.install()
-    data = json.loads(configured.claude.read_text())
-    data["numStartups"] = 8
-    data["mcpServers"]["novo"] = {"command": "z"}
-    configured.claude.write_text(json.dumps(data, indent=2))  # o Claude Code regrava o arquivo inteiro
     with configured.codex.open("a") as file:
         file.write('# nota nova\n[mcp_servers.novo]\ncommand = "z"\n')
     assert configured.uninstall() == 0
-
-    del data["mcpServers"]["factory"]
-    assert configured.claude.read_text() == json.dumps(data, indent=2)
     assert configured.codex.read_text() == CODEX + '# nota nova\n[mcp_servers.novo]\ncommand = "z"\n'
     assert list((configured.factory / "backups").iterdir())
     assert "backups" in capsys.readouterr().out
@@ -169,10 +141,10 @@ def test_uninstall_handles_rewritten_codex_table(configured):
 
 def test_uninstall_leaves_entry_the_person_changed(configured, capsys):
     configured.install()
-    text = configured.claude.read_text().replace(str(configured.bin / "factory"), "/meu/factory")
-    configured.claude.write_text(text)
+    text = configured.codex.read_text().replace(str(configured.bin / "factory"), "/meu/factory")
+    configured.codex.write_text(text)
     assert configured.uninstall() == 0
-    assert configured.claude.read_text() == text
+    assert configured.codex.read_text() == text
     assert "Deixei como está" in capsys.readouterr().out
 
 
@@ -184,26 +156,22 @@ def test_new_command_path_updates_entry_and_still_undoes(configured, monkeypatch
     (configured.bin / "factory").rename(other / "factory")
     monkeypatch.setenv("PATH", f"{other}:{os.environ['PATH']}")
     assert configured.install() == 0
-    assert json.loads(configured.claude.read_text())["mcpServers"]["factory"]["command"] == str(other / "factory")
+    server = json.loads((configured.plugin / "factory" / ".mcp.json").read_text())["mcpServers"]["factory"]
+    assert server["command"] == str(other / "factory")
     assert configured.codex.read_text().count("[mcp_servers.factory]") == 1
     assert configured.uninstall() == 0
     assert configured.snapshot() == start
 
 
 @pytest.mark.parametrize(
-    ("claude", "codex"),
+    "codex",
     [
-        ('{"mcpServers": {"factory": {"command": "da-pessoa"}}}', CODEX),
-        ('{"a": 1,}', CODEX),
-        ('{"mcpServers": {}, "mcpServers": {}}', CODEX),
-        ('{"mcpServers": []}', CODEX),
-        (CLAUDE, "a = [1"),
-        (CLAUDE, 'mcp_servers = { x = { command = "y" } }\n'),
-        (CLAUDE, '[mcp_servers.factory]\ncommand = "da-pessoa"\n'),
+        "a = [1",
+        'mcp_servers = { x = { command = "y" } }\n',
+        '[mcp_servers.factory]\ncommand = "da-pessoa"\n',
     ],
 )
-def test_unsafe_config_is_refused_before_any_change(mac, claude, codex, capsys):
-    mac.claude.write_text(claude)
+def test_unsafe_config_is_refused_before_any_change(mac, codex, capsys):
     mac.codex.write_text(codex)
     start = mac.snapshot()
     assert mac.install() == 1
@@ -212,12 +180,12 @@ def test_unsafe_config_is_refused_before_any_change(mac, claude, codex, capsys):
 
 
 def test_read_only_and_hard_linked_files_are_refused(configured):
-    configured.claude.chmod(0o444)
+    configured.settings.chmod(0o444)
     start = configured.snapshot()
     assert configured.install("--yes", "--harness", "claude-code") == 1
     assert configured.snapshot() == start
-    configured.claude.chmod(0o600)
-    os.link(configured.claude, configured.home / "copia.json")
+    configured.settings.chmod(0o600)
+    os.link(configured.settings, configured.home / "copia.json")
     start = configured.snapshot()
     assert configured.install("--yes", "--harness", "claude-code") == 1
     assert configured.snapshot() == start
@@ -228,14 +196,14 @@ def test_dry_run_changes_nothing(configured, capsys):
     assert configured.install("--dry-run") == 0
     assert configured.snapshot() == start
     out = capsys.readouterr().out
-    assert "[mcp_servers.factory]" in out and '"factory"' in out
+    assert "[mcp_servers.factory]" in out and "claude plugin install factory@agentic-factory --scope user" in out
     assert configured.uninstall("--dry-run") == 0
     assert configured.snapshot() == start
 
 
 def test_harness_option_limits_the_change(configured):
     assert configured.install("--yes", "--harness", "codex") == 0
-    assert configured.claude.read_text() == CLAUDE
+    assert configured.settings.read_text() == SETTINGS
     assert "mcp_servers.factory" in configured.codex.read_text()
 
 
@@ -243,7 +211,7 @@ def test_asks_for_each_harness(configured, answers: Callable[..., list[str]]):
     asked = answers("n", "s", "n", "s")
     assert installer.install(configured.factory, configured.assets, []) == 0
     assert ["Claude Code" in asked[0], "Codex" in asked[1]] == [True, True]
-    assert configured.claude.read_text() == CLAUDE
+    assert configured.settings.read_text() == SETTINGS
     assert "mcp_servers.factory" in configured.codex.read_text()
     assert not (configured.factory / "secrets").exists()
 
@@ -257,31 +225,6 @@ def test_no_person_means_no_change(configured, answers: Callable[..., list[str]]
     assert configured.snapshot() == start
 
 
-def test_harness_programs_are_only_asked_for_version(configured):
-    configured.install()
-    configured.uninstall()
-    assert {call for call in configured.calls if call.startswith(("claude", "codex"))} == {
-        "claude --version",
-        "codex --version",
-    }
-
-
-@pytest.mark.parametrize("present", [(), ("codex",)])
-def test_recognizes_what_is_installed(mac, present, capsys):
-    for name in {"claude", "codex"} - set(present):
-        (mac.bin / name).unlink()
-    assert mac.install() == (0 if present else 1)
-    assert not mac.claude.exists()
-    assert ("Achei o Codex 0.175.0" in capsys.readouterr().out) == bool(present)
-
-
-def test_broken_harness_is_not_configured(mac, capsys):
-    mac.fake("claude", "exit 3")
-    assert mac.install() == 0
-    assert not mac.claude.exists()
-    assert mac.install("--yes", "--harness", "claude-code") == 1
-
-
 # --------------------------------------------------------------------------- falha no meio
 
 
@@ -292,7 +235,7 @@ def test_network_failure_stops_before_personal_files(configured, monkeypatch):
     good = tools.fetch
     monkeypatch.setattr(tools, "fetch", down)
     assert configured.install() == 1
-    assert configured.claude.read_text() == CLAUDE
+    assert configured.settings.read_text() == SETTINGS
     assert configured.codex.read_text() == CODEX
     monkeypatch.setattr(tools, "fetch", good)
     assert configured.install() == 0
@@ -303,28 +246,32 @@ def test_altered_download_is_refused(configured, monkeypatch, capsys):
     assert configured.install() == 1
     assert not tools.gitleaks_path(configured.factory).exists()
     assert "SHA-256" in capsys.readouterr().err
-    assert configured.claude.read_text() == CLAUDE
+    assert configured.settings.read_text() == SETTINGS
 
 
 @pytest.mark.parametrize("moment", ["before_replace", "after_replace"])
-@pytest.mark.parametrize("nth", range(1, 12))
-def test_kill_at_any_write_leaves_whole_files_and_can_be_redone(configured, moment, nth):
-    """kill -9 na enésima troca de arquivo. Depois refaz, desfaz e confere o começo."""
+def test_kill_at_any_write_leaves_whole_files_and_can_be_redone(configured, moment):
+    """kill -9 em cada troca de arquivo, até a instalação terminar. Depois refaz, desfaz e confere o começo."""
     start = configured.snapshot()
-    child = os.fork()
-    if child == 0:
-        install_and_die(configured, moment, nth)
-    _, status = os.waitpid(child, 0)
-    assert os.WIFSIGNALED(status), "a instalação terminou antes: reduza o intervalo de nth"
+    killed = 0
+    for nth in itertools.count(1):
+        child = os.fork()
+        if child == 0:
+            install_and_die(configured, moment, nth)
+        _, status = os.waitpid(child, 0)
+        killed += os.WIFSIGNALED(status)
 
-    for path, before in ((configured.claude, CLAUDE), (configured.codex, CODEX)):
-        only_addition(before, path.read_text())
-    json.loads(configured.claude.read_text())
-    tomllib.loads(configured.codex.read_text())
+        only_addition(CODEX, configured.codex.read_text())
+        json.loads(configured.settings.read_text())
+        tomllib.loads(configured.codex.read_text())
 
-    assert configured.install() == 0
-    assert configured.uninstall() == 0
-    assert configured.snapshot() == start
+        assert configured.install() == 0
+        assert configured.uninstall() == 0
+        assert configured.snapshot() == start
+        if not os.WIFSIGNALED(status):
+            break
+
+    assert killed > 10  # pasta, gitleaks, senhas, plugin, cópias, registro e o Codex
 
 
 def install_and_die(mac, moment: str, nth: int) -> None:
@@ -352,13 +299,13 @@ def test_file_changed_meanwhile_is_not_overwritten(configured, monkeypatch):
     real = register.replace_personal
 
     def slow(path: Path, before: bytes | None, after: bytes | None) -> None:
-        if path == configured.claude:
-            path.write_text('{"outro": "programa gravou"}')
+        if path == configured.codex:
+            path.write_text('outro = "programa gravou"')
         real(path, before, after)
 
     monkeypatch.setattr(register, "replace_personal", slow)
     assert configured.install() == 1
-    assert configured.claude.read_text() == '{"outro": "programa gravou"}'
+    assert configured.codex.read_text() == 'outro = "programa gravou"'
 
 
 def test_write_failure_keeps_old_file(tmp_path: Path, monkeypatch):
@@ -414,7 +361,8 @@ def test_home_must_be_only_for_the_factory(mac, bad):
 def test_other_factory_home_goes_to_the_server(mac):
     other = mac.home / "outra"
     assert installer.install(other, mac.assets, ["--yes"]) == 0
-    assert json.loads(mac.claude.read_text())["mcpServers"]["factory"]["env"] == {"FACTORY_HOME": str(other)}
+    server = json.loads((other / "claude-plugin" / "factory" / ".mcp.json").read_text())["mcpServers"]["factory"]
+    assert server["env"] == {"FACTORY_HOME": str(other)}
     assert tomllib.loads(mac.codex.read_text())["mcp_servers"]["factory"]["env"] == {"FACTORY_HOME": str(other)}
 
 
@@ -429,7 +377,7 @@ def test_runs_leave_only_with_explicit_confirmation(mac, answers: Callable[..., 
     run = add_run()
     assert mac.uninstall() == 0
     assert run.exists() and (mac.factory / "secrets" / "langfuse.env").exists()
-    assert not mac.claude.exists()
+    assert not mac.settings.exists()
 
     mac.install()
     answers("s", "")
@@ -496,9 +444,10 @@ def test_uninstall_without_install_does_nothing(mac):
 def test_state_has_version_and_hashes(mac):
     mac.install()
     state = load_state(mac.factory)
-    assert state is not None and state.version == 1
+    assert state is not None and state.version == 2
     assert set(state.files) == {"secrets/langfuse.env", "tools/gitleaks/8.30.1/gitleaks"}
-    assert set(state.harnesses) == {"claude-code", "codex"}
+    assert set(state.harnesses) == {"codex"}
+    assert state.plugin is not None and state.plugin.backup is None
 
 
 def test_not_macos_is_refused(mac, monkeypatch):
@@ -514,4 +463,4 @@ def test_temporary_environment_is_refused(mac, monkeypatch):
     (mac.bin / "factory").rename(cache / "factory")
     (mac.bin / "factory").symlink_to(cache / "factory")
     assert mac.install() == 1
-    assert not mac.claude.exists()
+    assert not mac.settings.exists()

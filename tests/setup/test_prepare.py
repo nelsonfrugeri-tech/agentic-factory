@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from factory.setup import FactorySetup
 from factory.setup.project import Tree, detect, github_project
 from factory.setup.tools import specify_path
 
+REPOSITORY = Path(__file__).parents[2]
 PYPROJECT = """[project]
 name = "demo"
 version = "0.1.0"
@@ -141,6 +143,20 @@ def test_plan_has_everything_and_writes_nothing(project):
     assert {".specify/presets/factory-cycle/preset.yml", ".claude/skills/speckit-plan/SKILL.md"} <= paths
     assert not any(item.replaces for item in plan.files) and plan.kept == ()
     assert project.plan() == plan
+
+
+def test_the_pr_brings_the_two_kits_and_nothing_of_the_agents(project, mac):
+    """M-05 e M-07, com o preset e o agent-kit de verdade."""
+    preset = Path("spec-kit-preset") / "factory-cycle"
+    shutil.copytree(REPOSITORY / preset, mac.assets / preset, dirs_exist_ok=True)
+    files = project.files()
+    assert {"factory.yml", "AGENTS.md", ".github/workflows/factory.yml"} <= files.keys()
+    assert ".specify/presets/factory-cycle/templates/spec-template.md" in files
+
+    inside = [path for path in files if path.startswith(".claude/")]
+    assert inside and all(path.startswith(".claude/skills/speckit-") for path in inside)
+    kit = [path for path in (REPOSITORY / "agent-kit").rglob("*") if path.is_file() and "__pycache__" not in path.parts]
+    assert not {path.read_bytes() for path in kit} & {content.encode() for content in files.values()}
 
 
 def test_factory_yml_has_every_field_of_the_contract(project, tmp_path):

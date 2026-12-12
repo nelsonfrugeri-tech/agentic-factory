@@ -6,6 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 
 from factory.documents import load_factory_config
@@ -45,3 +46,19 @@ def test_ci_runs_every_check_of_factory_yml() -> None:
     config = load_factory_config(ROOT / "factory.yml")
     text = CI.read_text(encoding="utf-8")
     assert all(command in text for command in (config.install, *config.checks))
+
+
+@pytest.mark.parametrize("module", ["installer", "agent-kit", "spec-kit-preset", "project-kit", "src/factory"])
+def test_every_module_has_a_short_page(module: str) -> None:
+    text = (ROOT / module / "README.md").read_text(encoding="utf-8")
+    assert re.findall(r"^## (.+)$", text, re.MULTILINE) == ["O que é", "Onde fica", "Quem muda"]
+    assert len(text.splitlines()) <= 15
+    assert f"({module}/README.md)" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_guide_has_the_curl_of_this_version_and_no_uv() -> None:
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    guide = (ROOT / "docs" / "guide.md").read_text(encoding="utf-8")
+    address = f"https://raw.githubusercontent.com/nelsonfrugeri-tech/agentic-factory/v{version}/installer/install.sh"
+    assert f"curl -fsSL {address} | sh\n" in guide
+    assert re.search(r"\buv\b(?!\.lock)", guide) is None  # `uv.lock` é requisito do projeto, e não da instalação

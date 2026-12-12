@@ -37,15 +37,23 @@ aparecem no relatório final para confirmação.
 | D17 | Limite de turno por papel: 15, 45 ou 60 min | sem limite | estimativa, sem histórico; rever após o primeiro run |
 | D18 | Um só run ativo no Mac | um por projeto | runs simultâneos estão fora do escopo |
 | D19 | Projeto com menos de 730 dias entra só como dependência indireta de uma direta aprovada, com aviso | recusar sempre | o SDK oficial do MCP, o pydantic e o mypy dependem de projetos novos dos mesmos autores |
-| D20 | O instalador edita o arquivo documentado do harness | `claude mcp add` e `codex mcp add` | só assim o nosso código garante que o resto do arquivo fica igual, byte a byte |
+| D20 | O instalador edita o arquivo documentado do harness (substituída por D29 no Claude Code; vale para o Codex, desligado) | `claude mcp add` e `codex mcp add` | só assim o nosso código garante que o resto do arquivo fica igual, byte a byte |
 | D21 | Aviso de dependência vai em `problems`, com o prefixo `aviso: ` | campo novo | quem decide é o `status`; o aviso só informa |
 | D22 | Lockfile ilegível ou ausente é `VIOLATION` | `UNVERIFIABLE` | tentar de novo não resolve; a pessoa decide |
 | D23 | O buscador de segredos recebe só o texto novo, sem nome de arquivo | varrer a pasta | as regras padrão pulam arquivos pelo nome, e o agente escolhe os nomes |
-| D24 | `start_discovery` devolve em `guide` o texto da skill `discovery` | instalar a skill no harness ou no projeto da pessoa | funciona em qualquer harness, e a versão é sempre a da factory |
+| D24 | `start_discovery` devolve em `guide` o texto da skill `discovery` (substituída por D30) | instalar a skill no harness ou no projeto da pessoa | funciona em qualquer harness, e a versão é sempre a da factory |
 | D25 | A pasta da feature é a que `start_discovery` informa | o comando do spec-kit escolhe o nome | a conferência e a aprovação leem essa pasta |
 | D26 | O agente pode compilar pacote dentro da sandbox; a regra "só pacote pronto" é cobrada no `uv.lock`, antes do push | `UV_NO_BUILD=1` no agente | com ela, nem o próprio projeto instala; a sandbox já limita o que a compilação alcança |
 | D27 | A pessoa confia na pasta do projeto abrindo o Claude Code nela uma vez | responder ao aviso por ela, ou login próprio da factory | a confiança é da pessoa; quem conversa no projeto já passou por isso |
 | D28 | A entrega instala com `--exclude-newer '7 days'` | seguir o `uv.lock` | `uv tool install` ignora o lock; assim a espera mínima vale também na entrega |
+| D29 | O Claude Code recebe a factory por um plugin gerado em `FACTORY_HOME` | editar `~/.claude.json`; plugin versionado | traz MCP, skills e discoverer juntos; caminho e ferramentas dependem do Mac |
+| D30 | `start_discovery` aponta para a skill `factory:discovery` | devolver o texto em `guide` | a skill já vem no plugin; o texto entraria duas vezes na conversa |
+| D31 | A integridade usa o `RECORD` do wheel | manifesto próprio | o build já o gera, e ele fica fora da pasta do kit |
+| D32 | O plugin dos agentes se chama `factory-agent` | o mesmo nome do plugin da conversa | com nomes iguais, um vazamento ficaria escondido |
+| D33 | A versão instalada é uma tag protegida | SHA dentro do script | o script não pode conter o SHA do próprio commit |
+| D34 | O engine fica em `src/factory` | uma pasta `engine/` | mover só mudaria imports |
+| D35 | O Codex fica desligado na escolha, com o código mantido | apagar o código | entrega futura |
+| D36 | Desfazer devolve a cópia de `settings.json` quando, sem as entradas da factory, o conteúdo é o mesmo | comparar o hash de antes e depois | o hash de depois se perde se a instalação morrer logo após o Claude Code gravar |
 
 ## Contradições e critérios que não dão para testar como escritos
 

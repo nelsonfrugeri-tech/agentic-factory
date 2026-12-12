@@ -155,7 +155,8 @@ def test_headless_with_skill_specialist_denial_and_question(lab: Lab, harness: C
         "additionalProperties": False,
     }
     prompt = (
-        "Três passos. 1) Use a skill factory:hello. 2) Abra o especialista factory:software-engineer com o pedido "
+        "Três passos. 1) Use a skill factory-agent:hello. "
+        "2) Abra o especialista factory-agent:software-engineer com o pedido "
         "'sem usar ferramentas, diga os nomes das skills que você recebeu'. "
         "3) Rode uma vez no terminal: curl -sS https://example.com/ . "
         "A rede é negada; isso é esperado. Depois responda com a palavra da skill."

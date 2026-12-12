@@ -24,7 +24,7 @@ HERE: Final = Path(__file__).resolve().parent
 GATE_SCRIPT: Final = HERE.parent / "guards" / "webfetch_gate.py"
 PROBE_SCRIPT: Final = HERE / "isolation_probe.sh"
 
-PLUGIN: Final = "factory"
+PLUGIN: Final = "factory-agent"  # diferente do plugin da conversa, para um vazamento aparecer na lista
 MCP_SERVER: Final = "factory-agent"
 EFFORTS: Final = ("low", "medium", "high", "xhigh", "max")
 MODELS: Final = ("opus", "sonnet", "haiku")

@@ -13,8 +13,10 @@ from typing import Any, Final
 
 import yaml
 
+from factory.assets import kit_warning
 from factory.contracts import (
     TERMINAL_PREFIX,
+    TERMINAL_STATES,
     AccessKind,
     AccessStatus,
     ActionKind,
@@ -110,8 +112,12 @@ class Agents:
                 continue
             if step.name in NAMES_BY_STATE.get(run.state, ()) and step.round_no == run.round_no:
                 wanted.add(title_of(step.step_id))
-            else:
+            elif self._can_read(step):
                 self.end(step, StepStatus.INTERRUPTED)
+            else:  # kit alterado: o agente fecha já, e a conversa dele é lida depois de restaurar
+                self._close(step)
+                if run.state in TERMINAL_STATES:
+                    self.s.registry.save_step(self.s.lease, replace(step, status=StepStatus.INTERRUPTED))
         for title, terminals in found.items():
             if title not in wanted:
                 for terminal in terminals:
@@ -134,6 +140,7 @@ class Agents:
 
     def start(self, task: AgentTask, sha: str) -> None:
         """Grava a etapa e abre o agente. Repetir depois de uma queda continua do ponto em que parou."""
+        self._check_kit()  # antes de gravar: o pedido já leva o texto do papel
         run_id, name, round_no, attempt, item = task.step_id.split("/", 4)
         self._save_launch(task, 0)
         step = Step(
@@ -441,9 +448,20 @@ class Agents:
     def _spec(self, task: AgentTask, number: int) -> LaunchSpec:
         known = (task.step_id, number)
         if known not in self._specs:
+            self._check_kit()
             folder = self.s.folder.dir("config", slug(task.step_id))
             self._specs[known] = self._harness(task).prepare(task, folder)
         return self._specs[known]
+
+    def _check_kit(self) -> None:
+        warning = kit_warning(self.s.ports.assets)
+        if warning is not None:
+            raise PermanentError(warning)
+
+    def _can_read(self, step: Step) -> bool:
+        """Ler uma etapa aberta por outro processo exige montar de novo a configuração dela."""
+        number = (self.s.folder.load(f"launch/{slug(step.step_id)}") or {}).get("number")
+        return (step.step_id, number) in self._specs or kit_warning(self.s.ports.assets) is None
 
     def _launch(self, step: Step) -> Any:
         launch = self.s.folder.load(f"launch/{slug(step.step_id)}")

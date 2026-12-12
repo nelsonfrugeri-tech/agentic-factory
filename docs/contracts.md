@@ -22,17 +22,15 @@ Fonte dos tipos: [`src/factory/contracts.py`](../src/factory/contracts.py). Moti
 
 | Fora do pacote | Dona |
 |---|---|
-| `agents/`, `preset/`, `templates/`, `evals/`, `skills/` (menos as duas abaixo) | T6 |
-| `skills/review/` | T7 |
-| `skills/security-session-read/` | T10 |
-| `defaults/`, `infra/` | T4 |
+| `agent-kit/`, `src/factory/setup/conversation.py` | ai-engineer |
+| `installer/`, `spec-kit-preset/`, `project-kit/`, `defaults/`, `infra/` | software-engineer |
 | `docs/guide.md` | T5 |
 | `pyproject.toml`, `uv.lock`, `factory.yml`, `.github/`, `.gitignore`, `AGENTS.md`, `docs/contracts.md`, `docs/decisions.md` | T8 |
 | `tests/<módulo>/` | a dona do módulo |
 | `tests/integration/`, `tests/conftest.py` | T8 |
 
 A T8 cria `pyproject.toml` e `uv.lock` **antes** de abrir as tarefas paralelas. Quem precisar de outra
-dependência pede à T8. Os modelos que vão para o projeto da pessoa ficam em `src/factory/setup/templates/`.
+dependência pede à T8. Os modelos que vão para o projeto da pessoa ficam em `project-kit/`.
 
 ### Assinaturas entre módulos
 
@@ -169,8 +167,13 @@ class SecurityVerifier:
     def __init__(self, assets: Path, secrets: SecretScanner, redactor: Redactor, bandit: Sequence[str]) -> None: ...
 ```
 
-Cada pacote exporta esses nomes no próprio `__init__.py`. `factory.assets.assets_dir()` devolve a pasta com `agents/`,
-`skills/`, `preset/`, `templates/`, `defaults/` e `infra/`, tanto no repositório quanto instalado.
+Cada pacote exporta esses nomes no próprio `__init__.py`.
+
+`factory.assets.assets_dir()` devolve a pasta com `agent-kit/`, `spec-kit-preset/`, `project-kit/`, `defaults/` e
+`infra/`, tanto no repositório quanto instalado. `factory.assets.kit_problems(assets)` compara os arquivos instalados
+com o `RECORD` do wheel; vazio quer dizer íntegro. `factory.assets.kit_fix(assets)` devolve o comando que restaura.
+`setup.conversation.plugin_files(assets, command, home, version)` devolve os arquivos do plugin da conversa, sem gravar
+nada.
 
 Comandos da CLI: `factory install | uninstall | doctor | mcp | mcp-agent <step_id> | executor <run_id>`. A pessoa só digita
 o primeiro; os outros são chamados pelo harness ou pela própria factory.
@@ -182,6 +185,7 @@ o primeiro; os outros são chamados pelo harness ou pela própria factory.
 | todos | `contracts` |
 | `security`, `verify` | `documents` |
 | `mcp_server`, `setup`, `orchestrator` | `documents` |
+| `setup`, `orchestrator` | também `assets` |
 | `cli` | todos |
 
 Todo o resto é proibido e chega por parâmetro. Em especial:
@@ -643,7 +647,7 @@ São dois servidores, em dois processos:
 
 | | `factory` (pessoa) | `factory-agent` |
 |---|---|---|
-| Registrado por | instalador, no harness da pessoa | orquestrador, na configuração de cada agente |
+| Registrado por | plugin `factory@agentic-factory`, posto pelo instalador | orquestrador, na configuração de cada agente |
 | Recebe | `PersonRegistry` | `AgentRegistry`, preso a uma etapa |
 | Pode aprovar | só pelo form | não existe operação para isso |
 
@@ -658,6 +662,8 @@ São dois servidores, em dois processos:
    para a factory e executa cada um com um pedido de mentira, por até 5 s. Saída vazia ou `{}` quer dizer que o hook só
    observa, como o do Orca, e o form segue. Qualquer outra saída, erro ou demora devolve `form_hook_found`, porque um hook
    pode aceitar no lugar da pessoa. O pedido de mentira nunca é gravado como resposta.
+   O servidor da conversa vem de um plugin e se chama `plugin:factory:factory`. A conferência testa esse nome e
+   `factory`.
 
 Limite: um programa com acesso total à conta da pessoa pode alterar o registro ou usar o `gh`. A factory não protege contra isso.
 
@@ -669,7 +675,7 @@ Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "mes
 |---|---|---|---|---|
 | `diagnose` | `project_path?` | itens, situação e como resolver | não | |
 | `prepare_project` | `project_path` | URL do PR e pendências | sim, com o que vai mudar | `not_confirmed` |
-| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `guide` (o texto da skill `discovery`) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
+| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `skill` (`factory:discovery`, o roteiro que a conversa segue) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
 | `check_plan` | `run_id` | problemas por arquivo | não | |
 | `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: aprovar, time e dois gates | `not_confirmed`, `stale_subject` |
 | `run_status` | `run_id?` | 3.1, decisões abertas, limites e links | não | |
@@ -710,6 +716,7 @@ $FACTORY_HOME/
 ├── install.json                       o que o instalador pôs, com hash
 ├── tools/                             Gitleaks e specify-cli
 ├── setup/                             repositório próprio da preparação de projetos
+├── claude-plugin/                     marketplace local e plugin da conversa, gerados
 ├── mirrors/<owner>__<repo>.git        espelho usado no push
 ├── deliveries/<owner>__<repo>.json    última versão que funcionou, para voltar atrás
 └── runs/<run_id>/
@@ -914,3 +921,4 @@ de relógio da etapa; no relatório, continua "não informado".
 | Medição | etapa sem tokens mostra "não informado", e nunca 0 |
 | Verificador | saída de outro SHA, texto solto e campo extra viram `invalid` |
 | Importação | as proibições da seção 1 |
+| Integridade | arquivo do kit mudado, ausente ou a mais: nenhum agente abre, e a mensagem traz o comando |

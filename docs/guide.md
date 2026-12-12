@@ -4,25 +4,27 @@ Você conversa, e a factory entrega a feature revisada, testada e instalada no s
 
 ## Instalar, uma vez
 
-Você precisa de um Mac com [uv](https://docs.astral.sh/uv/), [gh](https://cli.github.com/), Orca e Claude Code.
-Abra o terminal e rode:
+Você precisa de um Mac com [Claude Code](https://code.claude.com/docs/en/setup), [Orca](https://orca.dev) e
+[gh](https://cli.github.com/). Abra o terminal e rode:
 
 ```sh
-uv tool install --exclude-newer '7 days' git+https://github.com/nelsonfrugeri-tech/agentic-factory
-factory install
+curl -fsSL https://raw.githubusercontent.com/nelsonfrugeri-tech/agentic-factory/v0.1.0/installer/install.sh | sh
 ```
 
 O instalador:
 
-- acha o Claude Code e o Codex, e pergunta em quais configurar;
+- diz o que falta no seu Mac e como resolver;
 - mostra cada mudança antes de fazer, e guarda uma cópia do que mudar;
-- só acrescenta a entrada `factory`. O resto da sua configuração fica como está.
+- põe um plugin no Claude Code. Nenhum arquivo entra nos seus projetos.
 
 Se o GitHub precisar de mais uma permissão, ele mostra o comando. Depois, abra uma conversa nova.
 
+Para atualizar, termine ou cancele o trabalho em andamento e rode o comando da versão nova.
+
 ## Conversar
 
-Abra o Claude Code na pasta do projeto e peça com as suas palavras.
+Abra o Claude Code na pasta do projeto e peça com as suas palavras. Se quiser uma conversa só de planejamento, abra com
+`claude --agent factory:discoverer`.
 
 | Você quer | Diga, por exemplo |
 |---|---|
@@ -52,12 +54,13 @@ Se algo sair do previsto, a factory para, explica e pergunta. Se a conversa esti
 
 ## Fora desta entrega
 
-- Agentes trabalhando no Codex. Nele, você só conversa; as etapas rodam no Claude Code.
+- Codex. A conversa e os agentes usam o Claude Code.
 - Agentes abrindo portas locais. Projeto que precisa subir um servidor para ser testado ainda não funciona.
 - Projetos que não sejam Python com `uv.lock` e `pytest` e remoto no GitHub.
 - Linux e Windows.
 
 ## Tirar
 
-Rode `factory uninstall`. Sai só o que a factory pôs, e o que você mudou depois fica. Os seus trabalhos anteriores só
-são apagados se você confirmar. Se algo parecer errado, `factory doctor` diz o que falta e como resolver.
+Rode `factory uninstall` e siga o que ele mostra no fim. Sai só o que a factory pôs, e o que você mudou depois fica. Os
+seus trabalhos anteriores só são apagados se você confirmar. Se algo parecer errado, `factory doctor` diz o que falta e
+como resolver.

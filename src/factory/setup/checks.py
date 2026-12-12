@@ -8,17 +8,19 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
-from factory.contracts import CheckItem, FactoryError
+from factory.assets import kit_fix, kit_problems
+from factory.contracts import CLAUDE_MIN_VERSION, CheckItem, FactoryError
 from factory.documents import load_factory_config
+from factory.setup.claude_plugin import plugin_check
 from factory.setup.commands import run
-from factory.setup.files import read, sha256
-from factory.setup.harnesses import HARNESSES, SERVER, find_harnesses
+from factory.setup.files import REINSTALL, read, sha256
+from factory.setup.harnesses import CLAUDE, find_program
 from factory.setup.langfuse import ENV_NAME, keys_accepted, langfuse_env, langfuse_running, start_command, ways_out
 from factory.setup.project import CI_PATH, CONFIG_PATH, PRESETS_PATH, github_project, repository_root
 from factory.setup.state import load_state
 from factory.setup.tools import GITLEAKS_VERSION, SPECIFY_VERSION, gitleaks_path, specify_ready
 
-REINSTALL = "Rode de novo: factory install"
+ORCA_APP = Path("/Applications/Orca.app")
 LOGIN = "Rode no terminal: gh auth login -h github.com -s workflow"
 MISSING_SCOPE = "falta permissão no gh: "
 PREPARE = 'Peça na conversa: "prepare este projeto".'
@@ -31,7 +33,8 @@ def is_macos() -> bool:
 def machine_checks(home: Path, assets: Path) -> list[CheckItem]:
     return [
         _item("macOS", is_macos(), "sistema suportado", "esta entrega só funciona no macOS", "Use um Mac."),
-        *_harness_checks(home),
+        _kit(assets),
+        *_claude_checks(home, assets),
         *_home_checks(home),
         _orca(),
         _langfuse(home, assets),
@@ -43,7 +46,7 @@ def github_check() -> CheckItem:
     name = "GitHub"
     gh = shutil.which("gh")
     if gh is None:
-        return CheckItem(name, False, "não achei o gh", "Instale o gh: https://cli.github.com/")
+        return _gh()
     status = run([gh, "auth", "status", "--active", "--hostname", "github.com"], timeout=30)
     if not status.ok:
         return CheckItem(name, False, "o gh não está conectado", LOGIN)
@@ -74,30 +77,40 @@ def project_checks(path: Path) -> list[CheckItem]:
     return items
 
 
-def _harness_checks(home: Path) -> list[CheckItem]:
-    items = []
-    found = {item.config.name: item for item in find_harnesses()}
-    if not found:
-        items.append(CheckItem("Claude Code ou Codex", False, "não achei nenhum dos dois", "Instale o Claude Code."))
-    for config in HARNESSES:
-        harness = found.get(config.name)
-        if harness is None:
-            continue
-        version = harness.version or "versão não informada"
-        try:
-            entry = config.entry((read(config.path()) or b"").decode())
-            registered = entry is not None and entry.get("args") == ["mcp"]
-        except FactoryError, UnicodeDecodeError:
-            items.append(CheckItem(config.label, False, f"não consegui ler {config.path()}", "Corrija o arquivo."))
-            continue
-        command = str(entry.get("command")) if entry else ""
-        if registered and shutil.which(command) is None:
-            items.append(CheckItem(config.label, False, f"`{SERVER}` aponta para um programa ausente", REINSTALL))
-            continue
-        detail = f"{version}, em {harness.executable}"
-        missing = f"{detail}; falta o servidor `{SERVER}`"
-        items.append(_item(config.label, registered, f"{detail}; `{SERVER}` registrado", missing, REINSTALL))
-    return items
+def claude_program() -> CheckItem:
+    """Instalado, respondendo e na versão que abre os agentes."""
+    name, found = "Claude Code", find_program(CLAUDE)
+    if found is None:
+        return CheckItem(name, False, "não achei", "Instale o Claude Code: https://code.claude.com/docs/en/setup")
+    numbers = re.match(r"\d+\.\d+\.\d+", found.version or "")
+    if numbers is None:
+        return CheckItem(name, False, "não respondeu", "Veja o que houve, no terminal: claude --version")
+    detail = f"{found.version}, em {found.executable}"
+    if tuple(map(int, numbers[0].split("."))) < CLAUDE_MIN_VERSION:
+        needed = ".".join(map(str, CLAUDE_MIN_VERSION))
+        return CheckItem(name, False, f"{detail}; preciso da {needed} ou mais nova", "Rode no terminal: claude update")
+    return CheckItem(name, True, detail, None)
+
+
+def missing_programs() -> list[CheckItem]:
+    """O que a pessoa precisa instalar antes. A factory só explica."""
+    return [item for item in (claude_program(), _orca(), _gh()) if not item.ok]
+
+
+def _gh() -> CheckItem:
+    found = shutil.which("gh") is not None
+    return _item("GitHub", found, "gh instalado", "não achei o gh", "Instale o gh: https://cli.github.com/")
+
+
+def _claude_checks(home: Path, assets: Path) -> list[CheckItem]:
+    program, claude = claude_program(), shutil.which(CLAUDE.executable)
+    return [program, plugin_check(home, assets, claude)] if program.ok and claude else [program]
+
+
+def _kit(assets: Path) -> CheckItem:
+    problems = kit_problems(assets)
+    bad = f"diferente da versão oficial: {', '.join(problems[:3])}; nenhum agente abre assim"
+    return _item("Arquivos da factory", not problems, "íntegros", bad, f"Rode no terminal: {kit_fix(assets)}")
 
 
 def _home_checks(home: Path) -> list[CheckItem]:
@@ -121,8 +134,9 @@ def _home_checks(home: Path) -> list[CheckItem]:
 
 
 def _orca() -> CheckItem:
-    found = shutil.which("orca") is not None or Path("/Applications/Orca.app").exists()
-    return _item("Orca", found, "instalado", "não achei o Orca, onde os agentes aparecem", "Instale o Orca.")
+    found = shutil.which("orca") is not None or ORCA_APP.exists()
+    fix = "Instale o Orca: https://orca.dev"
+    return _item("Orca", found, "instalado", "não achei o Orca, onde os agentes aparecem", fix)
 
 
 def _langfuse(home: Path, assets: Path) -> CheckItem:

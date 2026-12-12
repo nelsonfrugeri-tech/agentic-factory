@@ -37,7 +37,9 @@ say(type="system", subtype="hook_started", hook_event="SessionStart")
 if mode == "extra_hook": say(type="system", subtype="hook_started", hook_event="SessionStart")
 say(type="system", subtype="init", tools=tools, mcp_servers=servers,
     permissionMode="bypassPermissions" if mode == "bypass" else "dontAsk",
-    plugins=[{"name": "factory", "path": "/x"}, {"name": "cc-plugin-verbs", "path": "builtin"}])
+    plugins=[{"name": n, "path": "/x"} for n in {"extra_plugin": ["factory-agent", "outro"],
+        "conversation_too": ["factory-agent", "factory"], "conversation_only": ["factory"],
+    }.get(mode, ["factory-agent"])] + [{"name": "cc-plugin-verbs", "path": "builtin"}])
 calls = re.findall(r"^- (\w+): (.+)$", args[-1], re.M)
 tries = here / "tries"; tries.write_text(tries.read_text() + "x" if tries.exists() else "x")
 if mode == "silent" or (mode == "shy" and tries.read_text() == "x"): calls = []
@@ -125,6 +127,9 @@ def test_isolation_passes_and_is_measured(fake: Fake) -> None:
 @pytest.mark.parametrize(
     ("mode", "check"),
     [
+        ("extra_plugin", "plugins"),
+        ("conversation_too", "plugins"),
+        ("conversation_only", "plugins"),
         ("extra_tool", "tools"),
         ("extra_mcp", "mcp_servers"),
         ("mcp_down", "mcp_servers"),
@@ -257,7 +262,9 @@ def test_specialists_are_measured_apart(fake: Fake, tmp_path: Path) -> None:
     folder.mkdir(parents=True)
     entries = [line("user", "tarefa", 0, isSidechain=True), answer("s1", [], 9, "end_turn", 3) | {"isSidechain": True}]
     (folder / "agent-1.jsonl").write_text("".join(json.dumps(e) + "\n" for e in entries))
-    (folder / "agent-1.meta.json").write_text(json.dumps({"agentType": "factory:software-engineer", "model": "sonnet"}))
+    (folder / "agent-1.meta.json").write_text(
+        json.dumps({"agentType": "factory-agent:software-engineer", "model": "sonnet"})
+    )
     (specialist,) = fake.harness.read_outcome(task, spec).specialists
     assert (specialist.specialist, specialist.model_requested) == ("software-engineer", "sonnet")
     assert (specialist.tokens.output, specialist.agent_ms) == (3, 9_000)

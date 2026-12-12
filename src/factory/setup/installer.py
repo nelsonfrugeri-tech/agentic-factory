@@ -11,10 +11,20 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from factory.assets import kit_fix, kit_problems
 from factory.contracts import FactoryError, PermanentError
-from factory.setup.checks import github_check, is_macos, machine_checks, project_checks, render
+from factory.setup import harnesses
+from factory.setup.checks import (
+    github_check,
+    is_macos,
+    machine_checks,
+    missing_programs,
+    project_checks,
+    render,
+)
+from factory.setup.claude_plugin import connect, disconnect, plan_plugin, wanted_files
 from factory.setup.files import private_dir, read, sha256, write
-from factory.setup.harnesses import HARNESSES, Found, Server, find_harnesses
+from factory.setup.harnesses import CLAUDE, CODEX, HARNESSES, Found, Server, find_program
 from factory.setup.langfuse import (
     ENV_NAME,
     delete_command,
@@ -60,7 +70,13 @@ def install(home: Path, assets: Path, argv: Sequence[str]) -> int:
         if not is_macos():
             raise PermanentError("Esta entrega só funciona no macOS.")
         check_home(home)
-        chosen = _choose(find_harnesses(), options.harness, ask)
+        _refuse_later(options.harness or ())
+        if kit_problems(assets):
+            raise PermanentError(f"Arquivo da factory diferente da versão oficial. Para restaurar: {kit_fix(assets)}")
+        if missing := missing_programs():
+            print(f"Falta no seu Mac:\n\n{render(missing)}")
+            raise PermanentError("Instale o que falta e rode o mesmo comando de novo. Nada foi mudado.")
+        chosen = _choose(options.harness, ask)
         server = _server(home)
         state = load_state(home) or State(made_home=not home_names(home))
         history = langfuse_env(home).exists() or not ask or _yes("Preparar o histórico local? Opcional, usa Docker.")
@@ -88,26 +104,36 @@ def install(home: Path, assets: Path, argv: Sequence[str]) -> int:
             return 1
         if (code := _run(actions)) != 0:
             return code
-        print("\nPronto. Abra uma conversa nova no Claude Code ou no Codex para a factory aparecer.")
+        print('\nPronto. Abra uma conversa nova no Claude Code, na pasta do projeto, e peça: "prepare este projeto".')
     if langfuse_env(home).exists():
         print(f"Para ligar o histórico, com o Docker aberto: {start_command(home, assets)}")
     print("\n" + render([github_check()]))
     return 0
 
 
-def _choose(found: Sequence[Found], wanted: Sequence[str] | None, ask: bool) -> list[Found]:
+def _refuse_later(wanted: Sequence[str]) -> None:
+    for config in HARNESSES:
+        if config.name in wanted and config.name not in harnesses.OFFERED:
+            raise PermanentError(f"{_later(config.label)} Nada foi mudado.")
+
+
+def _later(label: str) -> str:
+    return f"{label}: em uma entrega futura."
+
+
+def _choose(wanted: Sequence[str] | None, ask: bool) -> list[Found]:
     usable = []
-    for item in found:
-        print(f"Achei o {item.config.label} {item.version or '(não respondeu)'} em {item.executable}")
-        if item.version:
-            usable.append(item)
+    for config in HARNESSES:
+        if config.name not in harnesses.OFFERED:
+            print(_later(config.label))
+        elif (item := find_program(config)) is not None:
+            print(f"Achei o {config.label} {item.version or '(não respondeu)'} em {item.executable}")
+            usable += [item] if item.version else []
     if wanted:
         missing = set(wanted) - {item.config.name for item in usable}
         if missing:
             raise PermanentError(f"Não achei funcionando neste Mac: {', '.join(sorted(missing))}.")
         return [item for item in usable if item.config.name in wanted]
-    if not usable:
-        raise PermanentError("Não achei o Claude Code nem o Codex funcionando. Instale um deles e rode de novo.")
     chosen = [item for item in usable if not ask or _yes(f"Configurar a factory no {item.config.label}?")]
     if not chosen:
         raise PermanentError("Nenhum harness escolhido. Nada foi mudado.")
@@ -160,20 +186,38 @@ def _install_actions(
             )
         )
     for found in chosen:
-        change = plan_change(home, found.config, server, state)
-        if change is None:
-            continue
-        verb = "Atualizar a entrada `factory`" if change.updates else "Registrar a factory"
-        kept = f"cópia em {home}/backups" if change.before is not None else "o arquivo ainda não existe"
-        added = "\n".join(f"   + {row}" for row in change.added.strip("\r\n").splitlines())
-        actions.append(
-            Action(
-                f"{verb} no {found.config.label}.\n   Arquivo: {change.path} ({kept})\n"
-                f"   Só este trecho entra:\n{added}",
-                lambda change=change: apply_change(home, change, server, state),  # type: ignore[misc]
-            )
+        action = (
+            _plugin_action(home, assets, found, server, state)
+            if found.config is CLAUDE
+            else _codex_action(home, server, state)
         )
+        actions += [action] if action else []
     return actions
+
+
+def _plugin_action(home: Path, assets: Path, found: Found, server: Server, state: State) -> Action | None:
+    files = wanted_files(assets, server.command, home)
+    steps = plan_plugin(home, found.executable, files, state)
+    if not steps:
+        return None
+    details = "\n".join(f"   - {step}" for step in steps)
+    return Action(
+        f"Ligar a factory ao {found.config.label}, por um plugin.\n{details}",
+        lambda: connect(home, found.executable, files, state),
+    )
+
+
+def _codex_action(home: Path, server: Server, state: State) -> Action | None:
+    change = plan_change(home, CODEX, server, state)
+    if change is None:
+        return None
+    verb = "Atualizar a entrada `factory`" if change.updates else "Registrar a factory"
+    kept = f"cópia em {home}/backups" if change.before is not None else "o arquivo ainda não existe"
+    added = "\n".join(f"   + {row}" for row in change.added.strip("\r\n").splitlines())
+    return Action(
+        f"{verb} no {CODEX.label}.\n   Arquivo: {change.path} ({kept})\n   Só este trecho entra:\n{added}",
+        lambda: apply_change(home, change, server, state),
+    )
 
 
 def _make_home(home: Path, state: State) -> None:
@@ -217,6 +261,8 @@ def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int:
             raise PermanentError("Há um run em andamento. Pause ou cancele na conversa e rode de novo.")
         data = [home / name for name in DATA if (home / name).exists()]
         print("\nVou fazer isto:\n")
+        if state.plugin is not None:
+            print("- Tirar o plugin `factory` do Claude Code")
         for registration in state.harnesses.values():
             print(f"- Tirar a entrada `factory` de {registration.path}")
         print(f"- Apagar as ferramentas que a factory baixou em {home}/tools")
@@ -242,14 +288,16 @@ def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int:
     except (FactoryError, OSError) as error:
         return _stop(error)
     print("\nPara tirar o programa: uv tool uninstall agentic-factory")
+    print("O uv e a linha dele no PATH do terminal continuam: outros programas podem usá-los.")
     return 0
 
 
 def _remove(home: Path, state: State, data: Sequence[Path], delete: bool, delete_history: str | None) -> None:
-    configs = {config.name: config for config in HARNESSES}
-    edited = False
+    message, restored = disconnect(home, state)
+    print(message)
+    edited = not restored
     for name, registration in list(state.harnesses.items()):
-        message, restored = remove_server(home, configs[name], registration)
+        message, restored = remove_server(home, CODEX, registration)
         edited = edited or not restored
         print(message)
         del state.harnesses[name]

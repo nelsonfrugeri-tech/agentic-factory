@@ -10,6 +10,7 @@ from factory.contracts import PermanentError, TransientError
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
+REINSTALL = "Rode de novo: factory install"
 
 
 def sha256(data: bytes) -> str:

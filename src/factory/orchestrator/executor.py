@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
+from factory.assets import kit_warning
 from factory.contracts import (
     TERMINAL_STATES,
     DecisionKind,
@@ -113,7 +114,10 @@ class Executor:
         except LeaseLostError:
             raise
         except (PermanentError, InvalidContractError) as error:
-            self._unforeseen(str(error))
+            problem, altered = str(error), kit_warning(self.s.ports.assets)
+            if altered is not None and altered != problem:  # a causa provável, com o comando que resolve
+                problem = f"{problem}\n{altered}"
+            self._unforeseen(problem)
             return True
         except Exception as error:
             _LOG.exception("erro inesperado no run %s", run.run_id)

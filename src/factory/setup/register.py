@@ -1,4 +1,4 @@
-"""Decide e aplica a mudança no arquivo de um harness, com cópia antes."""
+"""Decide e aplica a mudança no arquivo do Codex, com cópia antes."""
 
 from __future__ import annotations
 
@@ -95,10 +95,8 @@ def without_server(home: Path, config: HarnessConfig, raw: bytes, registration: 
     intact = original is not None and sha256(original) == registration.before_sha256
     if sha256(raw) == registration.after_sha256 and (intact or registration.before_sha256 is None):
         return original
-    path = Path(registration.path)
-    ours = registration.before_sha256 is None or (intact and "mcpServers" not in _text(path, original))
-    rest = config.remove(_text(path, raw), drop_empty=ours)
-    if registration.before_sha256 is None and rest.strip() in ("", "{}"):
+    rest = config.remove(_text(Path(registration.path), raw))
+    if registration.before_sha256 is None and not rest.strip():
         return None
     return rest.encode()
 
