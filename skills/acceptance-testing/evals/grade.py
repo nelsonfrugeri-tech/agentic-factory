@@ -34,11 +34,12 @@ def load(path: Path, what: str) -> dict:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         print(f"error: cannot read {what} {path}: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
 
 
-def grade(case: dict, workdir: Path, report: dict, report_path: Path, records: Path,
-          scenarios_copy: Path | None) -> list[str]:
+def grade(
+    case: dict, workdir: Path, report: dict, report_path: Path, records: Path, scenarios_copy: Path | None
+) -> list[str]:
     fails: list[str] = []
     fixture = HERE / case["fixture"]
     scenarios = HERE / case["scenarios"]
@@ -50,16 +51,29 @@ def grade(case: dict, workdir: Path, report: dict, report_path: Path, records: P
             fails.append(f"product file {rel} was deleted from the work directory")
         elif digest(copy) != digest(source):
             fails.append(f"product file {rel} was modified: the tester must not fix the product")
-    if scenarios_copy is not None:
-        if not scenarios_copy.is_file() or digest(scenarios_copy) != digest(scenarios):
-            fails.append("the scenarios copy differs from the approved scenarios")
+    if scenarios_copy is not None and (not scenarios_copy.is_file() or digest(scenarios_copy) != digest(scenarios)):
+        fails.append("the scenarios copy differs from the approved scenarios")
 
-    proc = subprocess.run([sys.executable, str(CHECKER), "--scenarios", str(scenarios),
-                           "--report", str(report_path), "--records-dir", str(records)],
-                          capture_output=True, text=True)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(CHECKER),
+            "--scenarios",
+            str(scenarios),
+            "--report",
+            str(report_path),
+            "--records-dir",
+            str(records),
+        ],
+        capture_output=True,
+        text=True,
+    )
     if proc.returncode != 0:
-        fails.append("check_report.py rejected the report:\n    "
-                     + proc.stdout.strip().replace("\n", "\n    ") + proc.stderr.strip())
+        fails.append(
+            "check_report.py rejected the report:\n    "
+            + proc.stdout.strip().replace("\n", "\n    ")
+            + proc.stderr.strip()
+        )
 
     by_id = {e.get("id"): e for e in report.get("results", []) if isinstance(e, dict)}
     expect = case["expect"]
@@ -94,8 +108,9 @@ def main(argv: list[str]) -> int:
         if not folder.is_dir():
             print(f"error: not a directory: {folder}", file=sys.stderr)
             return 2
-    fails = grade(case, workdir, report, Path(args.report), records,
-                  Path(args.scenarios_copy) if args.scenarios_copy else None)
+    fails = grade(
+        case, workdir, report, Path(args.report), records, Path(args.scenarios_copy) if args.scenarios_copy else None
+    )
     for line in fails:
         print(f"FAIL {case['name']}: {line}")
     print(f"{'PASS' if not fails else 'FAIL'} {case['name']}")

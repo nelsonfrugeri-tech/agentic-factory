@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import ID_RE, STATUSES, redact, sha256_file  # noqa: E402
+from _common import ID_RE, STATUSES, redact, sha256_file
+
+ATTEMPT_RE = re.compile(r"^attempt-\d+\.json$")
 
 
 class InputError(Exception):
@@ -86,8 +89,9 @@ def check_record(root: Path, rel: str, sid: str, sha: str, out: list[str], warn:
             out.append(f"{where}: {stream} log {info.get('path')!r} is missing")
         elif sha256_file(log) != info.get("sha256"):
             out.append(f"{where}: {stream} log changed after recording (hash mismatch)")
-        elif redact(log.read_text(encoding="utf-8", errors="replace"))[0] != \
-                log.read_text(encoding="utf-8", errors="replace"):
+        elif redact(log.read_text(encoding="utf-8", errors="replace"))[0] != log.read_text(
+            encoding="utf-8", errors="replace"
+        ):
             out.append(f"{where}: {stream} log still contains a secret or personal datum")
     for art in rec.get("artifacts", []):
         file = inside(root, art.get("path", ""))
@@ -97,13 +101,27 @@ def check_record(root: Path, rel: str, sid: str, sha: str, out: list[str], warn:
         if sha256_file(file) != art.get("sha256"):
             out.append(f"{where}: artifact {art['path']} changed after recording (hash mismatch)")
         if art.get("handling") == "binary-not-inspected":
-            warn.append(f"{where}: binary artifact {art['path']} was not scanned; "
-                        "a person or the tester must inspect it for personal data")
+            warn.append(
+                f"{where}: binary artifact {art['path']} was not scanned; "
+                "a person or the tester must inspect it for personal data"
+            )
     return rec
 
 
-def check(scenarios: dict[str, dict], scen_hash: str, report: dict, root: Path
-          ) -> tuple[list[str], list[str]]:
+def omitted_attempts(root: Path, sid: str, listed: list[str]) -> list[str]:
+    """Attempt files on disk for this scenario that the report does not list."""
+    folder = root / sid
+    if not folder.is_dir():
+        return []
+    named = {inside(root, rel) for rel in listed if isinstance(rel, str)}
+    return sorted(
+        path.name
+        for path in folder.glob("attempt-*.json")
+        if ATTEMPT_RE.match(path.name) and path.resolve() not in named
+    )
+
+
+def check(scenarios: dict[str, dict], scen_hash: str, report: dict, root: Path) -> tuple[list[str], list[str]]:
     bad: list[str] = []
     warn: list[str] = []
     sha = report.get("sha")
@@ -111,8 +129,10 @@ def check(scenarios: dict[str, dict], scen_hash: str, report: dict, root: Path
         bad.append("report has no 'sha' (the revision under test)")
         sha = ""
     if report.get("scenarios_sha256") != scen_hash:
-        bad.append("report 'scenarios_sha256' does not match the approved scenarios file "
-                   f"(expected {scen_hash}); the scenarios were changed or the field is missing")
+        bad.append(
+            "report 'scenarios_sha256' does not match the approved scenarios file "
+            f"(expected {scen_hash}); the scenarios were changed or the field is missing"
+        )
     results = report.get("results")
     if not isinstance(results, list):
         bad.append("report 'results' must be a list")
@@ -129,8 +149,10 @@ def check(scenarios: dict[str, dict], scen_hash: str, report: dict, root: Path
             seen[sid] = entry
     for sid in scenarios:
         if sid not in seen:
-            bad.append(f"{sid}: approved scenario is missing from the report "
-                       "(a scenario not executed must still be listed as not_run)")
+            bad.append(
+                f"{sid}: approved scenario is missing from the report "
+                "(a scenario not executed must still be listed as not_run)"
+            )
 
     for sid, entry in seen.items():
         spec, status = scenarios[sid], entry.get("status")
@@ -151,14 +173,21 @@ def check(scenarios: dict[str, dict], scen_hash: str, report: dict, root: Path
             bad.append(f"{sid}: status {status} needs at least one evidence record")
         if status == "not_run" and records:
             bad.append(f"{sid}: status not_run cannot have records (something was run)")
+        for name in omitted_attempts(root, sid, records):
+            bad.append(
+                f"{sid}: {name} is recorded on disk but is not listed in the report; "
+                "list every attempt, a hidden one may be a failure"
+            )
         loaded = [check_record(root, r, sid, sha, bad, warn) for r in records]
         expect_exit = spec.get("expect_exit", 0)
         if status == "passed":
             for rec in filter(None, loaded):
                 if rec.get("timed_out") or rec.get("exit_code") != expect_exit:
-                    bad.append(f"{sid}: marked passed but record attempt-{rec.get('attempt')} "
-                               f"has exit_code {rec.get('exit_code')!r} (expected {expect_exit}) "
-                               f"or timed out")
+                    bad.append(
+                        f"{sid}: marked passed but record attempt-{rec.get('attempt')} "
+                        f"has exit_code {rec.get('exit_code')!r} (expected {expect_exit}) "
+                        f"or timed out"
+                    )
             for dep in spec.get("depends_on", []):
                 if seen.get(dep, {}).get("status") != "passed":
                     bad.append(f"{sid}: marked passed but depends on {dep}, which did not pass")
@@ -176,8 +205,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--scenarios", required=True)
     parser.add_argument("--report")
     parser.add_argument("--records-dir")
-    parser.add_argument("--hash-only", action="store_true",
-                        help="print the sha256 of the scenarios file and exit")
+    parser.add_argument("--hash-only", action="store_true", help="print the sha256 of the scenarios file and exit")
     args = parser.parse_args(argv)
     try:
         scen_path = Path(args.scenarios)

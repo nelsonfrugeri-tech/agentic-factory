@@ -7,9 +7,9 @@
   ledger.py sync         push the ledger to the service in SYNC_URL
 State file: LEDGER_FILE (default ./ledger.txt), one amount in cents per line.
 """
+
 import os
 import sys
-from decimal import Decimal
 
 
 def state_path():

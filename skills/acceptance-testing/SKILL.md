@@ -57,7 +57,8 @@ The tester gives no approval. It reports. A person or the chosen gate decides.
    not rewrite it after seeing the output.
 6. **Run each scenario through the user interface.** Use the recorder, one call per attempt:
    `python3 scripts/record_scenario.py --id S-01 --out-dir EVIDENCE --sha SHA --cwd REPO -- COMMAND...`
-   The recorder stores facts and never judges. Pass `--artifact FILE` for screenshots, response
+   Run it from the work tree checked out at the SHA under test. The recorder reads that SHA with git, refuses
+   a `--sha` that differs, and refuses a directory that is not a git work tree. It stores facts and never judges. Pass `--artifact FILE` for screenshots, response
    dumps or outputs you want hashed. Use a fresh state for each scenario.
 7. **Decide the status by comparing the record with `expected`.**
    - `passed`: every attempt matches `expected`, including `expect_exit`.
@@ -75,6 +76,7 @@ The tester gives no approval. It reports. A person or the chosen gate decides.
     process or data is left.
 11. **Write `report.json`** and run the checker:
     `python3 scripts/check_report.py --scenarios scenarios.json --report report.json --records-dir EVIDENCE`
+    The checker also rejects an attempt file on disk that the report does not list, so list every attempt.
     Fix the report, never the scenarios, until it says `REPORT VALID`. Also list the contract
     gaps, the paths you could not exercise, and anything you did not verify.
 

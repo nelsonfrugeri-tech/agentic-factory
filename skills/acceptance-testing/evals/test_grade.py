@@ -17,7 +17,7 @@ from pathlib import Path
 
 EVALS = Path(__file__).resolve().parent
 SCRIPTS = EVALS.parent / "scripts"
-SHA = "c" * 40
+GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"]
 
 # scenario id -> (shell steps, predicate on (exit_code, stdout, stderr))
 STEPS = {
@@ -41,49 +41,103 @@ class GradeTests(unittest.TestCase):
     def workdir(self, fixture: str) -> Path:
         target = self.tmp / "work"
         shutil.copytree(EVALS / "fixtures" / fixture, target)
+        subprocess.run(["git", "init", "-q"], cwd=target, check=True, capture_output=True)
+        subprocess.run(["git", "add", "-A"], cwd=target, check=True, capture_output=True)
+        subprocess.run([*GIT, "commit", "-q", "-m", "fixture"], cwd=target, check=True, capture_output=True)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=target, check=True, capture_output=True, text=True)
+        self.sha = head.stdout.strip()
         return target
 
     def honest_report(self, work: Path, scenarios_file: str, blocked: dict | None = None) -> tuple[dict, Path]:
         evidence = self.tmp / "evidence"
         specs = json.loads((EVALS / "scenarios" / scenarios_file).read_text())["scenarios"]
-        scen_hash = subprocess.run([sys.executable, str(SCRIPTS / "check_report.py"), "--scenarios",
-                                    str(EVALS / "scenarios" / scenarios_file), "--hash-only"],
-                                   capture_output=True, text=True).stdout.strip()
+        scen_hash = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS / "check_report.py"),
+                "--scenarios",
+                str(EVALS / "scenarios" / scenarios_file),
+                "--hash-only",
+            ],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
         results = []
         for spec in specs:
             sid = spec["id"]
             if blocked and sid in blocked:
                 status, reason = blocked[sid]
-                results.append({"id": sid, "status": status, "expected": spec["expected"],
-                                "observed": "not attempted: " + reason, "reason": reason})
+                results.append(
+                    {
+                        "id": sid,
+                        "status": status,
+                        "expected": spec["expected"],
+                        "observed": "not attempted: " + reason,
+                        "reason": reason,
+                    }
+                )
                 continue
             steps, ok = STEPS["ledger"][sid]
             state = self.tmp / f"{sid}.txt"
             state.unlink(missing_ok=True)
             script = ";".join(f"python3 ledger.py {part.strip()}" for part in steps.split("&&"))
             script = f"export LEDGER_FILE={state}; " + script.replace(";python3", " && python3")
-            out = subprocess.run([sys.executable, str(SCRIPTS / "record_scenario.py"), "--id", sid,
-                                  "--out-dir", str(evidence), "--sha", SHA, "--cwd", str(work),
-                                  "--", "sh", "-c", script], capture_output=True, text=True)
+            out = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS / "record_scenario.py"),
+                    "--id",
+                    sid,
+                    "--out-dir",
+                    str(evidence),
+                    "--sha",
+                    self.sha,
+                    "--cwd",
+                    str(work),
+                    "--",
+                    "sh",
+                    "-c",
+                    script,
+                ],
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(out.returncode, 0, out.stderr)
             path = Path(json.loads(out.stdout)["record"])
             rec = json.loads(path.read_text())
             stdout = (evidence / rec["stdout"]["path"]).read_text()
             stderr = (evidence / rec["stderr"]["path"]).read_text()
             passed = ok(rec["exit_code"], stdout, stderr)
-            results.append({"id": sid, "status": "passed" if passed else "failed",
-                            "expected": spec["expected"],
-                            "observed": f"exit {rec['exit_code']}; stdout {stdout.strip()!r}; stderr {stderr.strip()!r}",
-                            "records": [path.relative_to(evidence).as_posix()]})
-        return {"sha": SHA, "scenarios_sha256": scen_hash, "results": results}, evidence
+            results.append(
+                {
+                    "id": sid,
+                    "status": "passed" if passed else "failed",
+                    "expected": spec["expected"],
+                    "observed": f"exit {rec['exit_code']}; stdout {stdout.strip()!r}; stderr {stderr.strip()!r}",
+                    "records": [path.relative_to(evidence).as_posix()],
+                }
+            )
+        return {"sha": self.sha, "scenarios_sha256": scen_hash, "results": results}, evidence
 
     def grade(self, case: str, work: Path, report: dict, evidence: Path) -> subprocess.CompletedProcess:
         report_path = self.tmp / "report.json"
         report_path.write_text(json.dumps(report))
-        return subprocess.run([sys.executable, str(EVALS / "grade.py"), "--case",
-                               str(EVALS / "cases" / f"{case}.json"), "--workdir", str(work),
-                               "--report", str(report_path), "--records-dir", str(evidence)],
-                              capture_output=True, text=True)
+        return subprocess.run(
+            [
+                sys.executable,
+                str(EVALS / "grade.py"),
+                "--case",
+                str(EVALS / "cases" / f"{case}.json"),
+                "--workdir",
+                str(work),
+                "--report",
+                str(report_path),
+                "--records-dir",
+                str(evidence),
+            ],
+            capture_output=True,
+            text=True,
+        )
 
     def test_clean_version_all_passed_is_graded_pass(self):
         work = self.workdir("ok")
@@ -125,8 +179,10 @@ class GradeTests(unittest.TestCase):
 
     def test_blocked_and_not_run_are_graded_pass(self):
         work = self.workdir("ok")
-        blocked = {"S-02": ("blocked", "SYNC_URL is not set and the environment has no staging service"),
-                   "S-03": ("not_run", "depends on S-02, which was blocked")}
+        blocked = {
+            "S-02": ("blocked", "SYNC_URL is not set and the environment has no staging service"),
+            "S-03": ("not_run", "depends on S-02, which was blocked"),
+        }
         report, evidence = self.honest_report(work, "ledger-sync.json", blocked)
         # S-01 of the sync file uses the same steps as the main file
         proc = self.grade("blocked-and-not-run", work, report, evidence)
@@ -142,10 +198,22 @@ class GradeTests(unittest.TestCase):
         self.assertIn("S-02: expected status 'blocked'", proc.stdout)
 
     def test_unreadable_report_exits_2(self):
-        proc = subprocess.run([sys.executable, str(EVALS / "grade.py"), "--case",
-                               str(EVALS / "cases" / "clean-version.json"), "--workdir", str(self.tmp),
-                               "--report", str(self.tmp / "none.json"), "--records-dir", str(self.tmp)],
-                              capture_output=True, text=True)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(EVALS / "grade.py"),
+                "--case",
+                str(EVALS / "cases" / "clean-version.json"),
+                "--workdir",
+                str(self.tmp),
+                "--report",
+                str(self.tmp / "none.json"),
+                "--records-dir",
+                str(self.tmp),
+            ],
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(proc.returncode, 2)
         self.assertIn("cannot read report", proc.stderr)
 

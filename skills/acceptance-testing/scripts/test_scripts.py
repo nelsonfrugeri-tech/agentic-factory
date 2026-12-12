@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -15,12 +16,20 @@ from _common import redact  # noqa: E402
 
 RECORD = HERE / "record_scenario.py"
 CHECK = HERE / "check_report.py"
-SHA = "a" * 40
+HEAD = "<work tree head>"  # stand-in for "pass the real SHA of the work tree"
+GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"]
+
+
+def commit(path: Path) -> str:
+    """Create a commit in a git work tree (made if needed) and return its SHA."""
+    subprocess.run(["git", "init", "-q"], cwd=path, check=True, capture_output=True)
+    subprocess.run([*GIT, "commit", "-q", "--allow-empty", "-m", "x"], cwd=path, check=True, capture_output=True)
+    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, check=True, capture_output=True, text=True)
+    return out.stdout.strip()
 
 
 def run(script: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(script), *args], capture_output=True,
-                          text=True, cwd=cwd)
+    return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, cwd=cwd)
 
 
 class RedactTests(unittest.TestCase):
@@ -43,7 +52,9 @@ class RedactTests(unittest.TestCase):
     def test_is_idempotent_and_keeps_plain_text(self):
         once, _ = redact("token=abc12345 and email a@b.co")
         self.assertEqual(redact(once)[0], once)
-        self.assertEqual(redact("Total: 0.39 exit 0 order 1234567890123"), ("Total: 0.39 exit 0 order 1234567890123", 0))
+        self.assertEqual(
+            redact("Total: 0.39 exit 0 order 1234567890123"), ("Total: 0.39 exit 0 order 1234567890123", 0)
+        )
 
 
 class RecordTests(unittest.TestCase):
@@ -51,14 +62,15 @@ class RecordTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name).resolve()
         self.out = self.tmp / "evidence"
+        self.sha = commit(self.tmp)
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def rec(self, *extra: str, command=("true",), sid="S-01", sha=SHA):
+    def rec(self, *extra: str, command=("true",), sid="S-01", sha=HEAD):
         args = ["--id", sid, "--out-dir", str(self.out), "--cwd", str(self.tmp)]
         if sha:
-            args += ["--sha", sha]
+            args += ["--sha", self.sha if sha == HEAD else sha]
         return run(RECORD, *args, *extra, "--", *command)
 
     def load(self, proc) -> dict:
@@ -68,13 +80,12 @@ class RecordTests(unittest.TestCase):
     def test_records_exit_code_sha_and_times(self):
         data = self.load(self.rec(command=(sys.executable, "-c", "print('hi'); raise SystemExit(7)")))
         self.assertEqual(data["exit_code"], 7)
-        self.assertEqual(data["sha"], SHA)
+        self.assertEqual(data["sha"], self.sha)
         self.assertIn("hi", data["stdout"]["excerpt"])
         self.assertLessEqual(data["started_at"], data["ended_at"])
 
     def test_truncates_excerpt_but_keeps_full_output_on_disk(self):
-        data = self.load(self.rec("--max-chars", "200",
-                                  command=(sys.executable, "-c", "print('x' * 5000)")))
+        data = self.load(self.rec("--max-chars", "200", command=(sys.executable, "-c", "print('x' * 5000)")))
         self.assertTrue(data["stdout"]["excerpt_truncated"])
         self.assertLess(len(data["stdout"]["excerpt"]), 400)
         log = self.out / data["stdout"]["path"]
@@ -114,51 +125,113 @@ class RecordTests(unittest.TestCase):
         second = self.load(self.rec())
         self.assertEqual((first["attempt"], second["attempt"]), (1, 2))
 
+    def test_sha_that_is_not_the_work_tree_head_is_refused_and_nothing_is_written(self):
+        other = "b" * 40
+        proc = self.rec(sha=other)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("does not match", proc.stderr)
+        self.assertIn(self.sha, proc.stderr)
+        self.assertFalse((self.out / "S-01").exists())
+
+    def test_sha_must_be_a_full_lowercase_hex_sha(self):
+        for bad in (self.sha[:12], self.sha.upper(), "HEAD", "x" * 40):
+            proc = self.rec(sha=bad)
+            self.assertEqual(proc.returncode, 2, bad)
+            self.assertIn("40 lowercase hex", proc.stderr)
+
+    def test_sha_cannot_be_checked_outside_a_git_work_tree(self):
+        with tempfile.TemporaryDirectory() as plain:
+            for extra in ((), ("--sha", self.sha)):
+                proc = run(RECORD, "--id", "S-01", "--out-dir", str(self.out), "--cwd", plain, *extra, "--", "true")
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("not a git work tree", proc.stderr)
+
     def test_clear_errors(self):
         bad_id = self.rec(sid="../x")
         self.assertEqual(bad_id.returncode, 2)
         self.assertIn("invalid --id", bad_id.stderr)
-        no_sep = run(RECORD, "--id", "S-01", "--out-dir", str(self.out), "--sha", SHA)
+        no_sep = run(RECORD, "--id", "S-01", "--out-dir", str(self.out), "--sha", self.sha)
         self.assertEqual(no_sep.returncode, 2)
         self.assertIn("after '--'", no_sep.stderr)
-        no_sha = self.rec(sha=None)  # tmp dir is not a git work tree
-        self.assertEqual(no_sha.returncode, 2)
-        self.assertIn("pass --sha explicitly", no_sha.stderr)
+        from_head = self.load(self.rec(sha=None))  # no --sha: read from the work tree
+        self.assertEqual(from_head["sha"], self.sha)
         missing = self.rec("--artifact", str(self.tmp / "nope.png"))
         self.assertEqual(missing.returncode, 2)
         self.assertIn("artifact not found", missing.stderr)
 
 
 class CheckReportTests(unittest.TestCase):
-    EXPECTED = {"S-01": "prints 10", "S-02": "exit 2"}
+    EXPECTED: ClassVar[dict[str, str]] = {"S-01": "prints 10", "S-02": "exit 2"}
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name).resolve()
         self.evidence = self.tmp / "evidence"
         self.scen = self.tmp / "scenarios.json"
-        self.scen.write_text(json.dumps({"scenarios": [
-            {"id": "S-01", "expected": self.EXPECTED["S-01"]},
-            {"id": "S-02", "expected": self.EXPECTED["S-02"], "expect_exit": 2},
-            {"id": "S-03", "expected": "after S-01", "depends_on": ["S-01"]},
-        ]}))
+        self.scen.write_text(
+            json.dumps(
+                {
+                    "scenarios": [
+                        {"id": "S-01", "expected": self.EXPECTED["S-01"]},
+                        {"id": "S-02", "expected": self.EXPECTED["S-02"], "expect_exit": 2},
+                        {"id": "S-03", "expected": "after S-01", "depends_on": ["S-01"]},
+                    ]
+                }
+            )
+        )
         self.h = run(CHECK, "--scenarios", str(self.scen), "--hash-only").stdout.strip()
+        self.sha = commit(self.tmp)
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def record(self, sid: str, code: int = 0, sha: str = SHA) -> str:
-        out = run(RECORD, "--id", sid, "--out-dir", str(self.evidence), "--sha", sha, "--cwd",
-                  str(self.tmp), "--", sys.executable, "-c", f"print('ok'); raise SystemExit({code})")
+    def record(self, sid: str, code: int = 0) -> str:
+        out = run(
+            RECORD,
+            "--id",
+            sid,
+            "--out-dir",
+            str(self.evidence),
+            "--sha",
+            self.sha,
+            "--cwd",
+            str(self.tmp),
+            "--",
+            sys.executable,
+            "-c",
+            f"print('ok'); raise SystemExit({code})",
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
         return Path(json.loads(out.stdout)["record"]).relative_to(self.evidence).as_posix()
 
     def good_report(self) -> dict:
-        return {"sha": SHA, "scenarios_sha256": self.h, "results": [
-            {"id": "S-01", "status": "passed", "expected": "prints 10", "observed": "10", "records": [self.record("S-01")]},
-            {"id": "S-02", "status": "passed", "expected": "exit 2", "observed": "exit 2", "records": [self.record("S-02", 2)]},
-            {"id": "S-03", "status": "not_run", "expected": "after S-01", "observed": "not attempted",
-             "reason": "time budget ended"},
-        ]}
+        return {
+            "sha": self.sha,
+            "scenarios_sha256": self.h,
+            "results": [
+                {
+                    "id": "S-01",
+                    "status": "passed",
+                    "expected": "prints 10",
+                    "observed": "10",
+                    "records": [self.record("S-01")],
+                },
+                {
+                    "id": "S-02",
+                    "status": "passed",
+                    "expected": "exit 2",
+                    "observed": "exit 2",
+                    "records": [self.record("S-02", 2)],
+                },
+                {
+                    "id": "S-03",
+                    "status": "not_run",
+                    "expected": "after S-01",
+                    "observed": "not attempted",
+                    "reason": "time budget ended",
+                },
+            ],
+        }
 
     def check(self, report: dict) -> subprocess.CompletedProcess:
         path = self.tmp / "report.json"
@@ -202,7 +275,7 @@ class CheckReportTests(unittest.TestCase):
         rep["results"][0]["records"] = [self.record("S-01", code=1)]
         self.assertViolation(rep, "marked passed but record attempt")
         rep = self.good_report()
-        rep["results"][0]["records"] = [self.record("S-01", sha="b" * 40)]
+        rep["sha"] = "b" * 40
         self.assertViolation(rep, "recorded at SHA")
 
     def test_passed_without_record_and_not_run_with_record(self):
@@ -212,6 +285,28 @@ class CheckReportTests(unittest.TestCase):
         rep = self.good_report()
         rep["results"][2]["records"] = [self.record("S-03")]
         self.assertViolation(rep, "not_run cannot have records")
+
+    def test_attempt_recorded_on_disk_but_left_out_of_the_report_is_rejected(self):
+        rep = self.good_report()
+        self.record("S-01", code=1)  # attempt-2 exists on disk; the report lists only attempt-1
+        self.assertViolation(rep, "S-01: attempt-2.json is recorded on disk but is not listed")
+
+    def test_attempt_made_for_a_scenario_reported_not_run_is_rejected(self):
+        rep = self.good_report()
+        self.record("S-03")
+        self.assertViolation(rep, "S-03: attempt-1.json is recorded on disk but is not listed")
+
+    def test_listing_every_attempt_keeps_the_report_valid(self):
+        rep = self.good_report()
+        rep["results"][0]["records"].append(self.record("S-01"))
+        proc = self.check(rep)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_environment_records_without_a_scenario_are_not_attempts(self):
+        rep = self.good_report()
+        self.record("ENV-start")
+        proc = self.check(rep)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
 
     def test_blocked_and_not_run_need_reason(self):
         rep = self.good_report()

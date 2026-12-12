@@ -33,14 +33,17 @@ Gerada a partir do `team-build.md`. Tempo de trabalho de **agente**, não de pes
 
 | Tarefa | Agente | Harness, modelo e esforço | Por que esta escolha | Otim. | Prov. | Pess. | Esperado |
 |---|---|---|---|---|---|---|---|
-| [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| [T1] | [agentes] | [harness, modelo, esforço] | [motivo] | [min] | [min] | [min] | [min] |
+| Total | - | - | - | [soma] | [soma] | [soma] | [esperado do total] |
 
 Base da estimativa: [runs anteriores parecidos, com o número de casos | sem histórico]
 
 ## Limites
 
 - Rodadas antes de parar: [n]
-- Tempo de agente antes de parar: [soma dos pessimistas]
+- Tempo de agente antes de parar: [n] min
+- Os dois números são o `limits` do `team-build.md`. Sem `limits`, valem 5 rodadas e 510 min. O limite próprio
+  pode ficar abaixo da soma dos pessimistas; diga o motivo em "Desenho e decisões".
 - Espera pelo GitHub e pela pessoa: medida à parte, não conta no limite.
 
 ## Ambiente e verificação
@@ -52,3 +55,12 @@ Base da estimativa: [runs anteriores parecidos, com o número de casos | sem his
 | Risco | Resposta |
 |---|---|
 | [ ] | [ ] |
+
+## Segurança
+
+Riscos de segurança deste trabalho e o cenário do `scenarios.json` que testa cada um. Todo cenário `security`
+aparece aqui.
+
+| Risco de segurança | Como se testa | Cenário |
+|---|---|---|
+| [ex.: dado de fora chega a um comando] | [o que o teste faz e o que deve acontecer] | [S-NN] |

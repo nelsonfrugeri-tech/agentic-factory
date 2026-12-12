@@ -1,0 +1,59 @@
+schema_version: "1.0"
+
+preset:
+  id: "factory-cycle"
+  name: "Agentic Factory cycle"
+  version: "1.1.0"
+  description: "Templates and commands of the factory: spec, plan, tasks and analyze, plus team-build.md and scenarios.json. No fork."
+  author: "agentic-factory"
+  license: "MIT"
+
+requires:
+  speckit_version: "==1.4.9"
+
+provides:
+  templates:
+    - type: "template"
+      name: "plan-template"
+      file: "templates/plan-template.md"
+      description: "Plan template of the factory (copy of templates/plan-template.md)"
+      replaces: "plan-template"
+
+    - type: "template"
+      name: "spec-template"
+      file: "templates/spec-template.md"
+      description: "Spec format of the factory (copy of templates/spec-template.md)"
+      replaces: "spec-template"
+
+    - type: "template"
+      name: "tasks-template"
+      file: "templates/tasks-template.md"
+      description: "Tasks format tied to acceptance criteria (copy of templates/tasks-template.md)"
+      replaces: "tasks-template"
+
+    - type: "command"
+      name: "speckit.specify"
+      file: "commands/speckit.specify.md"
+      description: "Specify in the factory spec format, with security criteria"
+      replaces: "speckit.specify"
+
+    - type: "command"
+      name: "speckit.plan"
+      file: "commands/speckit.plan.md"
+      description: "Plan, team-build.md and scenarios.json; no research, data-model, contracts or quickstart"
+      replaces: "speckit.plan"
+
+    - type: "command"
+      name: "speckit.tasks"
+      file: "commands/speckit.tasks.md"
+      description: "Tasks tied to acceptance criteria"
+      replaces: "speckit.tasks"
+
+    - type: "command"
+      name: "speckit.analyze"
+      file: "commands/speckit.analyze.md"
+      description: "Read-only consistency check across the five factory documents"
+      replaces: "speckit.analyze"
+
+tags:
+  - "factory"

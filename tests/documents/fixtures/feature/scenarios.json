@@ -1,0 +1,28 @@
+{
+  "scenarios": [
+    {
+      "id": "S-01",
+      "criterion": "AC-01",
+      "kind": "acceptance",
+      "title": "Lista os itens guardados",
+      "steps": "Com 3 itens guardados, pedir a lista.",
+      "expected": "3 linhas, uma por item, e saída 0",
+      "expect_exit": 0,
+      "depends_on": [],
+      "main": true,
+      "command": ["lista", "ver"]
+    },
+    {
+      "id": "S-02",
+      "criterion": "AC-02",
+      "kind": "security",
+      "title": "Recusa caminho fora da pasta de dados",
+      "steps": "Pedir `lista ver ../segredo`.",
+      "expected": "mensagem de recusa e saída 2, sem ler o arquivo",
+      "expect_exit": 2,
+      "depends_on": ["S-01"],
+      "main": false,
+      "command": ["lista", "ver", "../segredo"]
+    }
+  ]
+}
