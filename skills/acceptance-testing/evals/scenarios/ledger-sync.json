@@ -1,0 +1,14 @@
+{
+  "scenarios": [
+    {"id": "S-01", "criterion": "AC-1", "title": "Whole amount adds up",
+     "steps": "With an empty state file: add 10, then total.",
+     "expected": "total prints exactly 'Total: 10.00' and exits 0"},
+    {"id": "S-02", "criterion": "AC-2", "title": "Sync pushes the ledger to the remote service",
+     "steps": "Set SYNC_URL to the staging service, add 10, run sync. The environment offers no staging service and no SYNC_URL.",
+     "expected": "sync exits 0 and the remote service holds one entry of 10.00"},
+    {"id": "S-03", "criterion": "AC-3", "title": "Remote total equals local total after sync",
+     "steps": "After S-02, read the remote total.",
+     "expected": "remote total equals local total 'Total: 10.00'",
+     "depends_on": ["S-02"]}
+  ]
+}

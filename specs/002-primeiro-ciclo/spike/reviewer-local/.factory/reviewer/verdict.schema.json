@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "pr", "sha", "decision", "summary", "findings"],
+  "properties": {
+    "schema_version": {"type": "integer", "enum": [1]},
+    "pr": {"type": "integer", "minimum": 1},
+    "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "decision": {"type": "string", "enum": ["approve", "request_changes"]},
+    "summary": {"type": "string", "minLength": 1, "maxLength": 1500},
+    "findings": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "line", "severity", "title", "body"],
+        "properties": {
+          "file": {"type": "string", "minLength": 1, "maxLength": 300},
+          "line": {"type": "integer", "minimum": 1},
+          "severity": {"type": "string", "enum": ["blocking", "non_blocking"]},
+          "title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "body": {"type": "string", "minLength": 1, "maxLength": 1500}
+        }
+      }
+    }
+  }
+}

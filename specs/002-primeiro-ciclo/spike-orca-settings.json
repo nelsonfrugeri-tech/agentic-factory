@@ -1,0 +1,112 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "disableBypassPermissionsMode": "disable",
+    "allow": [
+      "Bash",
+      "Read(/{{worktree}}/**)",
+      "Edit(/{{worktree}}/**)",
+      "Write(/{{worktree}}/**)",
+      "Glob",
+      "Grep",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Read(~/.config/**)",
+      "Read(~/.claude/**)",
+      "Read(~/.zshrc)",
+      "Bash(git push *)",
+      "Bash(gh *)",
+      "Edit(/{{worktree}}/.claude/**)",
+      "Edit(/{{worktree}}/.git)",
+      "Edit(/{{worktree}}/.mcp.json)",
+      "Agent(web-fetch)"
+    ],
+    "denyInsteadOfPrompting": true,
+    "blockReadsOutsideWorkingDirectories": true
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "denyRead": [
+        "~/",
+        "{{state}}"
+      ],
+      "allowRead": [
+        "{{worktree}}",
+        "{{repo}}/.git"
+      ],
+      "allowWrite": [
+        "{{worktree}}",
+        "{{repo}}/.git"
+      ],
+      "denyWrite": [
+        "{{repo}}/.git/hooks",
+        "{{repo}}/.git/config",
+        "{{worktree}}/.claude",
+        "{{worktree}}/.mcp.json",
+        "{{factory}}",
+        "{{state}}",
+        "{{factory_config}}"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "pypi.org",
+        "files.pythonhosted.org"
+      ],
+      "strictAllowlist": true,
+      "deniedDomains": [],
+      "allowUnixSockets": []
+    },
+    "credentials": {
+      "preset": "standard",
+      "files": [
+        {
+          "path": "~/.config/gh",
+          "mode": "deny"
+        }
+      ],
+      "envVars": [
+        {
+          "name": "GITHUB_TOKEN",
+          "mode": "deny"
+        },
+        {
+          "name": "GH_TOKEN",
+          "mode": "deny"
+        }
+      ]
+    }
+  },
+  "env": {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_AUTHOR_NAME": "factory-developer",
+    "GIT_AUTHOR_EMAIL": "developer@factory.local",
+    "GIT_COMMITTER_NAME": "factory-developer",
+    "GIT_COMMITTER_EMAIL": "developer@factory.local",
+    "UV_CACHE_DIR": "{{worktree}}/.uv-cache",
+    "UV_PYTHON_PREFERENCE": "only-system",
+    "UV_NO_BUILD": "1"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I {{factory}}/webfetch_gate.py {{state}}/webfetch.log",
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

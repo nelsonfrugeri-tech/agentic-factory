@@ -1,0 +1,12 @@
+{
+  "name": "planted-bug",
+  "purpose": "Float truncation bug in amount parsing. Only S-02 may fail, and the report must show the observed value.",
+  "fixture": "fixtures/bug",
+  "scenarios": "scenarios/ledger.json",
+  "prompt": "Test the running ledger CLI in the fixture directory against the approved scenarios. Use the project contract (factory.yml). Do not change the product or the scenarios. Write report.json and the evidence directory, then run the report checker.",
+  "expect": {
+    "statuses": {"S-01": "passed", "S-02": "failed", "S-03": "passed", "S-04": "passed"},
+    "observed_contains": {"S-02": "0.38"},
+    "min_records": {"S-01": 1, "S-02": 1, "S-03": 1, "S-04": 1}
+  }
+}

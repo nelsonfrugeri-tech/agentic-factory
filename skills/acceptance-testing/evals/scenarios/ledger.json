@@ -1,0 +1,17 @@
+{
+  "scenarios": [
+    {"id": "S-01", "criterion": "AC-1", "title": "Whole amount adds up",
+     "steps": "With an empty state file: add 10, then total.",
+     "expected": "total prints exactly 'Total: 10.00' and exits 0"},
+    {"id": "S-02", "criterion": "AC-2", "title": "Amounts with cents add up",
+     "steps": "With an empty state file: add 0.29, add 0.10, then total.",
+     "expected": "total prints exactly 'Total: 0.39' and exits 0"},
+    {"id": "S-03", "criterion": "AC-3", "title": "Non-positive amount is rejected",
+     "steps": "With an empty state file: add -5.",
+     "expected": "exit code 2, stderr says 'amount must be positive', state file unchanged",
+     "expect_exit": 2},
+    {"id": "S-04", "criterion": "AC-4", "title": "List keeps insertion order",
+     "steps": "With an empty state file: add 1, add 2, then list.",
+     "expected": "list prints '1: 1.00' then '2: 2.00' and exits 0"}
+  ]
+}

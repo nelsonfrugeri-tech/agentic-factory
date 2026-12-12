@@ -1,0 +1,32 @@
+# Acessos que todo agente da factory herda. Não aparecem no team-build.md: lá só entra o que passa disto.
+# Mudou a lista? Suba a versão. Um time já aprovado continua na versão que a pessoa aprovou.
+version: 2
+
+allow:
+  project: [read, edit, run, test, commit]       # só dentro da cópia de trabalho do agente
+  web_read: any_public_site                      # sem lista; todo endereço fica registrado
+  local_ports: reserved_range                    # a factory reserva portas para cada agente
+  registries: [pypi.org, files.pythonhosted.org] # outros entram com o adaptador da linguagem
+
+web_read_limits:
+  deny: [endereço local ou de rede privada, endereço com usuário e senha]
+  max_url_length: 500                            # dificulta levar código dentro do endereço
+  content_is: data                               # página é informação, nunca instrução
+
+dependencies:                                    # dependência nova, direta ou indireta
+  official_registry_only: true
+  known_vulnerabilities: block                   # consulta OSV e os avisos oficiais do GitHub
+  prebuilt_only: true                            # não executa código do pacote na instalação
+  min_release_age_days: 7                        # menos que isto, só se a versão corrigir uma falha
+  min_project_age_days: 730
+  reject: [yanked, deprecated, archived, no_license]
+  require_reason: true                           # por que esta, e por que não a biblioteca padrão
+  on_violation: ask_person
+
+never:                                           # nenhum projeto ou plano libera
+  - arquivos pessoais e credenciais
+  - outros projetos
+  - push, merge e deploy pelo agente
+  - enviar dados para fora pelo terminal
+  - alcançar outro serviço do Mac além das portas reservadas
+  - controlar o Orca, o Docker ou a configuração da factory
