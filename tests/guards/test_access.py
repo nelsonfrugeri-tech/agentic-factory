@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -75,7 +76,10 @@ def test_extra_access_approved_with_the_plan_is_granted() -> None:
         "../outro-projeto",
         "docs/../../outro",
         "/var/run/docker.sock",
-        "/private/var/run/docker.sock",
+        pytest.param(
+            "/private/var/run/docker.sock",
+            marks=pytest.mark.skipif(sys.platform != "darwin", reason="/var só é atalho de /private/var no macOS"),
+        ),
         "$HOME/.ssh",
     ],
 )

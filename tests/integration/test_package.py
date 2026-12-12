@@ -53,6 +53,7 @@ def run(bin_dir: Path, home: Path, argv: Sequence[str]) -> subprocess.CompletedP
     """PATH só com o básico do sistema: o Docker, o gh, o Orca e os harnesses da pessoa ficam fora do alcance."""
     home.mkdir(exist_ok=True)
     env = {"HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin", "LC_ALL": "C.UTF-8"}
+    env["XDG_STATE_HOME"] = str(home.parent / "state")  # no Linux o gh fica em /usr/bin e grava o estado dele
     return subprocess.run(argv, cwd=home, env=env, capture_output=True, text=True, timeout=120)
 
 
@@ -81,4 +82,4 @@ def test_installed_help_and_doctor(installed: Path, tmp_path: Path) -> None:
     assert doctor.returncode == 1  # Mac vazio: falta quase tudo, e o comando diz o quê
     assert "Orca" in doctor.stdout
     assert "Traceback" not in doctor.stdout + doctor.stderr
-    assert list(home.iterdir()) == []  # diagnosticar não grava nada
+    assert list(home.rglob("*")) == []  # diagnosticar não grava nada
