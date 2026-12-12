@@ -38,7 +38,6 @@ from factory.mcp_server.envelope import ToolFailure, wrong_state
 
 PROBE_CACHE_MS: Final = 60_000
 PLAN_FILES: Final = ("spec.md", "plan.md", "tasks.md", "team-build.md", "scenarios.json")
-_FRONTMATTER: Final = re.compile(r"---\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _LOG: Final = logging.getLogger(__name__)
 
 
@@ -126,18 +125,6 @@ class Desk:
             return int(data["version"])
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
             raise InvalidContractError("access.yml da factory está ilegível; reinstale a factory") from error
-
-    def discovery_guide(self) -> str:
-        """O roteiro da conversa: o texto da skill discovery, sem o cabeçalho."""
-        try:
-            text = (self.assets / "agent-kit" / "skills" / "discovery" / "SKILL.md").read_text(encoding="utf-8")
-        except (OSError, ValueError) as error:
-            raise InvalidContractError("o roteiro da discovery está ilegível; reinstale a factory") from error
-        found = _FRONTMATTER.match(text)
-        guide = text[found.end() :].strip() if found else ""
-        if not guide:
-            raise InvalidContractError("o roteiro da discovery está incompleto; reinstale a factory")
-        return guide
 
     def report_page(self, run: Run, round_no: int | None) -> Path | None:
         folder = self.home / "runs" / run.run_id / "reports" / "security"

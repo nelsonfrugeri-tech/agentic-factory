@@ -33,10 +33,10 @@ A person can confirm all of this without trusting your summary:
 
 ## Steps
 
-1. **Start from the guide.** You are reading this text because `start_discovery` already opened the run. Keep its
-   `run_id`, the feature folder (`specs/NNN-name`), the available harnesses and models, the last approved team, the
-   access version and `project_ready`. Never choose another folder. On `wrong_state`, tell the person that a run is
-   active and stop.
+1. **Start from the run.** `start_discovery` opens the run and names this skill in its answer. If you reached this
+   text without that call, call it now with the project path and the idea. Keep its `run_id`, the feature folder
+   (`specs/NNN-name`), the available harnesses and models, the last approved team, the access version and
+   `project_ready`. Never choose another folder. On `wrong_state`, tell the person that a run is active and stop.
 2. **Understand and prepare.** Restate the goal in 1 sentence and confirm it. Ask 1 question at a time, and only
    when the answer changes the plan. If `project_ready` is false, explain in plain words that the project needs
    preparation: call `prepare_project`, ask the person to merge the PR it opens, and only then write documents.

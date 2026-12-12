@@ -100,6 +100,13 @@ def test_hook_that_reacts_only_to_the_real_form_blocks(settings: HookSettings) -
         ("outro|factory", True),
         ("outro, factory", True),
         ("fact.*", True),
+        ("plugin:factory:factory", True),
+        ("outro|plugin:factory:factory", True),
+        ("plugin:.*", True),
+        ("^factory$", True),
+        ("^plugin:factory:factory$", True),
+        ("plugin:factory:outro", False),
+        ("^plugin:outro", False),
         ("[", True),
         ("outro", False),
         ("factory-agent", False),
@@ -109,6 +116,32 @@ def test_hook_that_reacts_only_to_the_real_form_blocks(settings: HookSettings) -
 def test_matcher(settings: HookSettings, matcher: str, blocked: bool) -> None:
     declare(settings.user_dir / "settings.json", command("exit 2"), matcher=matcher)
     assert (settings.deciding_hook(REQUEST) is not None) is blocked
+
+
+@pytest.mark.parametrize("event", ["Elicitation", "ElicitationResult"])
+@pytest.mark.parametrize("name", ["plugin:factory:factory", "factory"])
+def test_hook_that_answers_only_for_one_of_the_two_server_names_blocks(
+    settings: HookSettings, event: str, name: str
+) -> None:
+    path = settings.user_dir / "settings.json"
+    declare(path, command(f"""grep -q '"mcp_server_name": "{name}"' && echo '{ACCEPT}'; true"""), event)
+    assert settings.deciding_hook(REQUEST) == str(path)
+
+
+def test_hook_for_the_other_server_names_does_not_block(settings: HookSettings) -> None:
+    declare(settings.user_dir / "settings.json", command("exit 2"), matcher="plugin:factory:factory-agent")
+    assert settings.deciding_hook(REQUEST) is None
+
+
+def test_every_probe_is_sent_for_both_names(settings: HookSettings, tmp_path: Path) -> None:
+    log = tmp_path / "pedidos"
+    log.mkdir()
+    declare(settings.user_dir / "settings.json", command(f"cat > {log}/$$.json"), "ElicitationResult")
+    assert settings.deciding_hook(REQUEST) is None
+    sent = [json.loads(file.read_text(encoding="utf-8")) for file in log.iterdir()]
+    assert sorted((item["mcp_server_name"], item["action"]) for item in sent) == sorted(
+        (name, action) for name in ("plugin:factory:factory", "factory") for action in ("accept", "decline", "cancel")
+    )
 
 
 @pytest.mark.parametrize(

@@ -53,3 +53,13 @@ def test_no_personal_path_or_secret_in_the_files_of_the_delivery() -> None:
             if _scannable(path):
                 found += privacy_problems(path, path.read_text(encoding="utf-8"))
     assert found == []
+
+
+def test_discovery_skill_is_loaded_by_name_and_does_not_depend_on_a_returned_guide() -> None:
+    text = (SKILLS / "discovery" / "SKILL.md").read_text(encoding="utf-8")
+    assert "names this skill in its answer" in text and "guide" not in text.lower()
+
+
+def test_discoverer_can_work_without_specialists() -> None:
+    text = (AGENTS / "discoverer.md").read_text(encoding="utf-8")
+    assert "can call a specialist" in text and "do the critique yourself and say so" in text

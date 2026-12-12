@@ -16,7 +16,6 @@ from mcp import Client, StdioServerParameters
 from mcp.shared.exceptions import MCPError
 from mcp_types import ElicitResult, ErrorData, Implementation
 
-from factory.assets import assets_dir
 from factory.contracts import (
     AgentChoice,
     AgentRole,
@@ -149,9 +148,6 @@ class Room:
         assets = tmp_path / "assets"
         (assets / "defaults").mkdir(parents=True)
         (assets / "defaults" / "access.yml").write_text("version: 3\n", encoding="utf-8")
-        self.skill = assets / "agent-kit" / "skills" / "discovery" / "SKILL.md"
-        self.skill.parent.mkdir(parents=True)
-        self.skill.write_text("---\nname: discovery\n---\n\n# Roteiro\n\na\n\n---\n\nb\n", encoding="utf-8")
         self.clock = FakeClock()
         self.registry = open_person_registry(self.home, self.clock)
         self.executor = open_executor_registry(self.home, self.clock)
@@ -558,37 +554,33 @@ def test_discovery_creates_the_next_feature(room: Room) -> None:
     assert data["access_version"] == 3 and data["last_approved_team"] is None
 
 
-def test_discovery_hands_over_the_guide_without_the_header(room: Room) -> None:
+def test_discovery_names_the_skill_and_hands_over_no_text(room: Room) -> None:
     arguments = {"project_path": str(room.project), "idea": "listar os runs"}
     data = room.call("start_discovery", arguments)["data"]
-    assert data["guide"] == "# Roteiro\n\na\n\n---\n\nb"
+    assert data["skill"] == "factory:discovery" and "guide" not in data
     assert data["project_ready"] is False and "prepare_project" in data["message"]
     room.setup.files = ()
     data = room.call("start_discovery", arguments)["data"]
     assert data["project_ready"] is True and data["message"] is None
 
 
-@pytest.mark.parametrize(
-    "content", [None, b"\xff\xfe", b"", b"# sem cabecalho", b"---\nname: x\n---\n", b"---\nname: x\n"]
-)
-def test_discovery_without_a_guide_creates_no_draft(
-    room: Room, monkeypatch: pytest.MonkeyPatch, content: bytes | None
-) -> None:
-    if content is None:
-        room.skill.unlink()
-    else:
-        room.skill.write_bytes(content)
-    created: list[object] = []
-    monkeypatch.setattr(room.registry, "create_draft", lambda *args: created.append(args))
-    error = room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["error"]
-    assert error["code"] == "invalid_input" and "reinstale a factory" in error["message"]
-    assert created == []
+def test_discovery_needs_no_skill_file_on_disk(room: Room) -> None:
+    assert not (room.home.parent / "assets" / "agent-kit").exists()
+    assert room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["ok"]
 
 
-def test_shipped_guide_is_readable(room: Room) -> None:
-    room.skill.write_bytes((assets_dir() / "agent-kit" / "skills" / "discovery" / "SKILL.md").read_bytes())
-    data = room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["data"]
-    assert data["guide"].startswith("# ") and "check_plan" in data["guide"]
+def test_instructions_send_the_person_to_install_when_the_skill_is_off(room: Room) -> None:
+    async def read() -> tuple[str, str]:
+        async with Client(room.server) as client:
+            tools = (await client.list_tools()).tools
+            docstring = next(tool.description or "" for tool in tools if tool.name == "start_discovery")
+            return client.instructions or "", docstring
+
+    instructions, docstring = anyio.run(read)
+    for text in (instructions, docstring):
+        assert "factory install" in text and "guide" not in text
+    assert "skill indicada em skill" in instructions and "Não improvise o roteiro" in instructions
+    assert "skill de skill" in docstring and "sem improvisar o roteiro" in docstring
 
 
 def test_discovery_waits_for_the_active_run_and_then_reuses_its_team(room: Room) -> None:

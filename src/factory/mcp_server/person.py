@@ -54,12 +54,16 @@ OWN_TOOL: Final = (DecisionKind.PLAN, DecisionKind.CANCEL)  # decisões que têm
 _INSTRUCTIONS: Final = """A factory constrói features com agentes de IA: planejamento, construção, revisão, testes, \
 segurança e entrega no Mac. A pessoa fala em linguagem natural e não conhece estas tools. Escolha pela intenção dela e \
 nunca peça que digite um comando.
-Ordem normal: prepare_project, uma vez por projeto; start_discovery; você segue o texto de guide e escreve os \
-documentos com a pessoa, na pasta indicada em folder; \
+Ordem normal: prepare_project, uma vez por projeto; start_discovery; você carrega a skill indicada em skill e a \
+segue, escrevendo os documentos com a pessoa na pasta indicada em folder; \
 check_plan, até não haver problema; confirm_plan; depois run_status e, quando algo esperar por ela, decide.
+Se não conseguir carregar a skill de skill, o plugin da factory está desligado. Diga isso à pessoa, em português, e \
+peça que rode `factory install` no terminal. Não improvise o roteiro.
 Aprovação e decisão só valem pelo formulário que a tool abre para a pessoa. Só diga que algo foi aprovado se vier \
 "ok": true. Se vier "ok": false, mostre a mensagem e espere a pessoa.
 null quer dizer "não informado". Nunca troque por zero."""
+
+DISCOVERY_SKILL: Final = "factory:discovery"
 
 _NOT_READY: Final = (
     "O projeto ainda não está preparado para a factory. Ofereça prepare_project à pessoa antes de seguir com o roteiro."
@@ -176,12 +180,14 @@ def _add_plan_tools(server: PersonServer, desk: Desk, hook_check: forms.HookChec
             str, Field(description="o que a pessoa quer, com as palavras dela", min_length=3, max_length=4000)
         ],
     ) -> Data:
-        """Começa uma feature nova: cria o rascunho e devolve o roteiro da conversa e a pasta dos documentos.
+        """Começa uma feature nova: cria o rascunho e devolve a skill da conversa e a pasta dos documentos.
 
         Use quando a pessoa pedir algo novo para o projeto, como "quero que o app liste os runs anteriores". Depois,
-        siga o roteiro de guide do começo ao fim e escreva spec, plano, tarefas, time e cenários exatamente na pasta de
-        folder, sem escolher outro nome. Se project_ready for false, ofereça prepare_project antes de seguir. Não use
-        para continuar uma feature que já tem run.
+        carregue a skill de skill, siga-a do começo ao fim e escreva spec, plano, tarefas, time e cenários exatamente
+        na pasta de folder, sem escolher outro nome. Se não conseguir carregar a skill, o plugin da factory está
+        desligado: diga isso à pessoa e peça que rode `factory install` no terminal, sem improvisar o roteiro. Se
+        project_ready for false, ofereça prepare_project antes de seguir. Não use para continuar uma feature que já
+        tem run.
         """
         active = desk.registry.active_run()
         if active is not None:
@@ -189,7 +195,7 @@ def _add_plan_tools(server: PersonServer, desk: Desk, hook_check: forms.HookChec
             raise ToolFailure(ErrorCode.WRONG_STATE, text)
         plan = desk.setup.plan(_folder(project_path))
         feature = desk.next_feature(plan.project_path, idea)
-        guide, access_version = desk.discovery_guide(), desk.access_version()  # antes do rascunho: podem falhar
+        access_version = desk.access_version()  # antes do rascunho: pode falhar
         with wrong_state():
             run = desk.registry.create_draft(plan.project_id, plan.project_path, feature)
         return ok(
@@ -201,7 +207,7 @@ def _add_plan_tools(server: PersonServer, desk: Desk, hook_check: forms.HookChec
             harnesses=desk.harness_infos(),
             last_approved_team=desk.last_team(plan.project_id),
             access_version=access_version,
-            guide=guide,
+            skill=DISCOVERY_SKILL,
         )
 
     @server.tool()

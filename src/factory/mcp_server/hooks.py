@@ -20,6 +20,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SERVER_NAME: Final = "factory"
+# O servidor vem de um plugin e o Claude Code o chama de plugin:factory:factory. A documentação não diz qual dos dois
+# nomes um hook de Elicitation recebe, então os dois contam, no matcher e no pedido de mentira.
+PLUGIN_SERVER_NAME: Final = "plugin:factory:factory"
+SERVER_NAMES: Final = (PLUGIN_SERVER_NAME, SERVER_NAME)
 TIMEOUT_S: Final = 5.0
 EVENTS: Final = ("Elicitation", "ElicitationResult")
 _PLAIN_MATCHER: Final = re.compile(r"[\w\-\s,|]*", re.ASCII)
@@ -153,28 +157,29 @@ def _matches(matcher: object) -> bool:
     if not isinstance(matcher, str) or matcher in ("", "*"):
         return True
     if _PLAIN_MATCHER.fullmatch(matcher):
-        return SERVER_NAME in {name.strip() for name in re.split(r"[|,]", matcher)}
+        return not set(SERVER_NAMES).isdisjoint(name.strip() for name in re.split(r"[|,]", matcher))
     try:
-        return re.search(matcher, SERVER_NAME) is not None
+        return any(re.search(matcher, name) for name in SERVER_NAMES)
     except re.error:
         return True
 
 
 def _probes(event: str, request: FormRequest, project_dir: Path) -> Iterator[Mapping[str, Any]]:
-    common = {
-        "session_id": "factory-form-check",
-        "transcript_path": os.devnull,
-        "cwd": str(project_dir),
-        "hook_event_name": event,
-        "mcp_server_name": SERVER_NAME,
-        "mode": "form",
-    }
-    if event == "Elicitation":
-        yield {**common, "message": request.message, "requested_schema": request.schema}
-        return
-    yield {**common, "action": "accept", "content": request.safe_answer}
-    yield {**common, "action": "decline"}  # um hook pode trocar a recusa por aceite
-    yield {**common, "action": "cancel"}
+    for server in SERVER_NAMES:
+        common = {
+            "session_id": "factory-form-check",
+            "transcript_path": os.devnull,
+            "cwd": str(project_dir),
+            "hook_event_name": event,
+            "mcp_server_name": server,
+            "mode": "form",
+        }
+        if event == "Elicitation":
+            yield {**common, "message": request.message, "requested_schema": request.schema}
+            continue
+        yield {**common, "action": "accept", "content": request.safe_answer}
+        yield {**common, "action": "decline"}  # um hook pode trocar a recusa por aceite
+        yield {**common, "action": "cancel"}
 
 
 def _read(path: Path) -> Mapping[str, Any]:
