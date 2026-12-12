@@ -33,8 +33,24 @@ class LocalGit:
 
     def is_clean(self, worktree: Path, ignore: Sequence[str]) -> bool:
         out = _git(worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
-        paths = [field[3:] for field in out.split("\0") if field]
-        return all(any(path == p or path.startswith(f"{p}/") for p in ignore) for path in paths)
+        for field in (f for f in out.split("\0") if f):
+            path = field[3:]
+            if any(path == p or path.startswith(f"{p}/") for p in ignore):
+                continue
+            if field.startswith("??") and _is_tool_artifact(path):
+                continue  # só arquivo NÃO rastreado: o que mudou em arquivo rastreado sempre invalida
+            return False
+        return True
+
+
+# Artefato comum de instalação e de teste. Lista fixa: o código não escreve no repositório da pessoa.
+_ARTIFACT_FILES = frozenset({".coverage", "coverage.json"})
+
+
+def _is_tool_artifact(path: str) -> bool:
+    parts = path.split("/")
+    in_dir = any(p == "__pycache__" or p.endswith(".egg-info") for p in parts[:-1])
+    return in_dir or parts[-1] in _ARTIFACT_FILES or parts[-1].endswith(".egg-info")
 
 
 def _git(worktree: Path, *args: str) -> str:

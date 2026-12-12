@@ -506,3 +506,41 @@ def test_real_git_a_rename_inside_the_evidence_folder_is_clean(real_git_repo: tu
     git("commit", "-q", "-m", "evidência rastreada")
     git("mv", ".factory-out/a.txt", ".factory-out/b.txt")
     assert LocalGit().is_clean(repo, [".factory-out"])
+
+
+def test_real_git_untracked_tool_artifacts_do_not_dirty_but_everything_else_does(
+    real_git_repo: tuple[Path, str],
+) -> None:
+    repo, _ = real_git_repo
+    git = LocalGit()
+    for rel in ("src/pkg.egg-info/PKG-INFO", "pkg/__pycache__/m.cpython-314.pyc", ".coverage", "sub/coverage.json"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("x")
+    assert git.is_clean(repo, [".factory-out"])  # nada foi escrito no repositório da pessoa
+    assert not (repo / ".gitignore").exists() and not (repo / ".git/info/exclude").read_text().count("coverage")
+    for dirty in ("novo.py", "coverage.json.bak", "outro.egg-info.txt", "src/coverage/data.py"):
+        (repo / dirty).parent.mkdir(parents=True, exist_ok=True)
+        (repo / dirty).write_text("x")
+        assert not git.is_clean(repo, [".factory-out"]), dirty
+        (repo / dirty).unlink()
+    assert git.is_clean(repo, [".factory-out"])
+
+
+def test_real_git_tracked_file_with_an_artifact_name_still_dirties(real_git_repo: tuple[Path, str]) -> None:
+    repo, _ = real_git_repo
+    env = {
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_SYSTEM": "/dev/null",
+        "PATH": "/usr/bin:/bin:/opt/homebrew/bin",
+    }
+    ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *ident, "-C", str(repo), *args], env=env, check=True, capture_output=True)
+
+    (repo / "coverage.json").write_text("{}")
+    git("add", "coverage.json")
+    git("commit", "-q", "-m", "rastreado")
+    assert LocalGit().is_clean(repo, [".factory-out"])
+    (repo / "coverage.json").write_text('{"mudou": true}')
+    assert not LocalGit().is_clean(repo, [".factory-out"])
