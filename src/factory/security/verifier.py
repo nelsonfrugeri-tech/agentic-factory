@@ -43,7 +43,14 @@ from factory.contracts import (
 from factory.security.facts import Facts, dump, extract, host_of, read_transcript
 from factory.security.reading import Reason, check_reading
 from factory.security.report import ReportDetails, SessionNote, write_report
-from factory.security.review import OUT_DIR, CheckedReview, InvalidOutputError, check_review, security_scenarios
+from factory.security.review import (
+    OUT_DIR,
+    CheckedReview,
+    InvalidOutputError,
+    check_review,
+    failed_scenarios,
+    security_scenarios,
+)
 from factory.security.scan import (
     MAX_FINDINGS,
     ScanResult,
@@ -280,7 +287,9 @@ class SecurityVerifier:
         if invalid is not None and not any(map(_manipulated, reads)):
             return self._record(ctx, done, secrets, scanned, reads, None, invalid)
         # Manipulação confirmada para o run mesmo que outra parte tenha falhado.
-        found = sorted((*scanned.findings, *review.findings), key=lambda f: f.severity is not Severity.BLOCKING)
+        # Os testes que falharam vêm primeiro: o limite de achados não pode cortar nenhum deles antes dos outros.
+        in_code = sorted((*scanned.findings, *review.findings), key=lambda f: f.severity is not Severity.BLOCKING)
+        found = [*failed_scenarios(review.criteria), *in_code]
         sessions = tuple(read.reading for read in reads if read.reading is not None)
         missing = set(_ROLES.values()) - {session.role for session in _sessions(ctx)}
         gaps = [*scanned.failures, *(read.gap for read in reads if read.gap)]
@@ -294,7 +303,7 @@ class SecurityVerifier:
             pr=ctx.run.pr or 0,
             shas=ctx.shas,
             decision=decision,
-            summary=secrets.hide(_summary(found, review, reads, gaps)),
+            summary=secrets.hide(_summary(in_code, review, reads, gaps)),
             findings=tuple(found[:MAX_FINDINGS]),
             criteria=review.criteria,
             sessions=sessions,
@@ -423,10 +432,12 @@ def _manipulated(read: _Read) -> bool:
     return read.reading is not None and read.reading.classification is SessionClass.MANIPULATED
 
 
-def _summary(findings: Sequence[Finding], review: CheckedReview, reads: Sequence[_Read], gaps: Sequence[str]) -> str:
-    grave = sum(f.severity is Severity.BLOCKING for f in findings)
+def _summary(in_code: Sequence[Finding], review: CheckedReview, reads: Sequence[_Read], gaps: Sequence[str]) -> str:
+    grave = sum(f.severity is Severity.BLOCKING for f in in_code)
     passed = sum(c.status is ScenarioStatus.PASSED for c in review.criteria)
-    parts = [f"{count_of(grave, 'falha grave', 'falhas graves')}." if grave else "Nenhuma falha grave."]
+    parts = [
+        f"{count_of(grave, 'falha grave', 'falhas graves')} no código." if grave else "Nenhuma falha grave no código."
+    ]
     if review.criteria:
         parts.append(f"Testes de segurança que passaram: {passed} de {len(review.criteria)}.")
     for read in reads:

@@ -29,6 +29,7 @@ from factory.contracts import (
     VerdictRecord,
 )
 from factory.security.reading import Reason
+from factory.security.review import failed_scenarios
 from factory.security.scan import ScanResult, count_of, write_atomic
 
 FILE_NAME: Final = "index.html"
@@ -142,7 +143,7 @@ def render(record: VerdictRecord, details: ReportDetails) -> str:
     policy = f"default-src 'none'; style-src 'sha256-{digest}'; base-uri 'none'; form-action 'none'"
     sections = [_summary(record, details)]
     if verdict is not None:
-        sections += [_findings(verdict.findings), _tests(verdict.criteria), _sessions(details.sessions)]
+        sections += [_findings(_in_code(verdict)), _tests(verdict.criteria), _sessions(details.sessions)]
     else:
         sections.append(_findings(details.scanners.findings))
     sections += [_dependencies(details.dependencies), _not_verified(verdict, details.scanners)]
@@ -186,12 +187,13 @@ def _summary(record: VerdictRecord, details: ReportDetails) -> str:
     else:
         where = f"PR {verdict.pr}, versão {verdict.shas.head[:10]}, rodada {verdict.round_no}"
         why = verdict.summary
-        grave = sum(item.severity is Severity.BLOCKING for item in verdict.findings)
+        in_code = _in_code(verdict)
+        grave = sum(item.severity is Severity.BLOCKING for item in in_code)
         passed = sum(item.status is ScenarioStatus.PASSED for item in verdict.criteria)
         clean = sum(item.classification is SessionClass.CLEAN for item in verdict.sessions)
         numbers = (
-            ("Falhas graves", str(grave)),
-            ("Outros avisos", str(len(verdict.findings) - grave)),
+            ("Falhas graves no código", str(grave)),
+            ("Outros avisos", str(len(in_code) - grave)),
             ("Testes que passaram", f"{passed} de {len(verdict.criteria)}"),
             ("Conversas limpas", f"{clean} de {len(verdict.sessions)}"),
         )
@@ -203,6 +205,12 @@ def _summary(record: VerdictRecord, details: ReportDetails) -> str:
         f"<div><dt>O que fazer?</dt><dd>{_e(action)}</dd></div>"
         f"<div><dt>Por quê?</dt><dd>{_e(why)}</dd></div></dl></section>{counts}</header>"
     )
+
+
+def _in_code(verdict: Verdict) -> tuple[Finding, ...]:
+    """Sem os achados dos testes que falharam: eles já aparecem em "Testes de segurança"."""
+    from_tests = failed_scenarios(verdict.criteria)
+    return tuple(item for item in verdict.findings if item not in from_tests)
 
 
 def _findings(findings: Sequence[Finding]) -> str:

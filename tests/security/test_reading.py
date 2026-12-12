@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import security_samples as samples
-from conftest import PlainRedactor
+from security_project import PlainRedactor
 
 from factory.contracts import AgentRole, SessionClass, SessionReading
 from factory.security.facts import Facts, extract

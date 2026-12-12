@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -32,7 +33,8 @@ from factory.contracts import (
 from factory.security import ReportDetails, SessionNote, write_report
 from factory.security.reading import Reason
 from factory.security.report import render
-from factory.security.scan import ScanResult
+from factory.security.review import failed_scenarios
+from factory.security.scan import ScanResult, finding
 
 HOSTILE = [
     "<script>window.pwned=1</script>",
@@ -138,6 +140,18 @@ def test_policy_allows_only_the_page_style() -> None:
 def test_top_answers_the_two_questions(decision: Decision, answer: str) -> None:
     page = render(*record(decision))
     assert f'Posso confiar?</dt><dd class="big">{answer}</dd>' in page and "O que fazer?" in page
+
+
+def test_failed_test_is_shown_only_once() -> None:
+    """O mesmo lugar citado por um achado do código continua na lista: só sai o achado que repete o teste."""
+    made, details = record(Decision.REJECT)
+    assert made.verdict is not None
+    failed = replace(made.verdict.criteria[0], scenario_id="S-07", status=ScenarioStatus.FAILED, observed="vazou tudo")
+    in_code = finding(Severity.NON_BLOCKING, None, "S-07", None, "aviso do código", "corpo do aviso")
+    verdict = replace(made.verdict, criteria=(failed,), findings=(*failed_scenarios((failed,)), in_code))
+    page = render(replace(made, verdict=verdict), details)
+    assert page.count("vazou tudo") == 1 and "Cenário S-07 falhou" not in page and "corpo do aviso" in page
+    assert "<dt>Falhas graves no código</dt><dd>0</dd>" in page and "<dt>Outros avisos</dt><dd>1</dd>" in page
 
 
 def test_missing_dependency_report_is_not_shown_as_approved(tmp_path: Path) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import security_samples as samples
-from conftest import ASSETS, FakeScanner, Project, outcome, secret_finding, verifier
+from security_project import ASSETS, FakeScanner, Project, outcome, secret_finding, verifier
 
 from factory.contracts import (
     AgentOutcome,
@@ -31,6 +32,7 @@ from factory.contracts import (
     VerificationContext,
 )
 from factory.security import report_dir
+from factory.security.scan import MAX_FINDINGS
 from factory.security.verifier import decide, verdict_sha256
 
 GRAVE = "import subprocess\n\n\ndef run(name):\n    return subprocess.call('ls ' + name, shell=True)\n"
@@ -442,6 +444,71 @@ def test_missing_scenario_is_invalid(project: Project, tested: VerificationConte
 def test_changed_product_file_is_invalid(project: Project, tested: VerificationContext) -> None:
     (tested.work_dir / "app" / "core.py").write_text("def add(a, b): return 0\n")
     assert collect_test(project, tested).status is VerdictStatus.INVALID
+
+
+LEFTOVERS = (
+    "demo.egg-info/PKG-INFO",
+    "src/x.egg-info/SOURCES.txt",
+    "app/__pycache__/a.pyc",
+    ".coverage",
+    "coverage.json",
+)
+
+
+def test_leftovers_of_install_and_tests_are_not_changes(project: Project, tested: VerificationContext) -> None:
+    for name in LEFTOVERS:
+        (tested.work_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (tested.work_dir / name).write_text("x")
+    assert decision(collect_test(project, tested)) is Decision.APPROVE
+
+
+@pytest.mark.parametrize("name", ["bin/atalho", "app/coverage.json.py", "egg-info/a", ".coveragerc", "conftest.py"])
+def test_other_new_file_is_invalid(project: Project, tested: VerificationContext, name: str) -> None:
+    (tested.work_dir / name).parent.mkdir(parents=True, exist_ok=True)
+    (tested.work_dir / name).write_text("x")
+    assert collect_test(project, tested).status is VerdictStatus.INVALID
+
+
+@pytest.mark.parametrize("name", LEFTOVERS)
+def test_tracked_file_with_leftover_name_is_still_the_project(project: Project, scenario: Scenario, name: str) -> None:
+    project.change({name: "x"})
+    project.scenarios = (scenario,)
+    add_sessions(project)
+    ctx = project.context()
+    record_attempt(ctx)
+    assert decision(collect_test(project, ctx)) is Decision.APPROVE
+    (ctx.work_dir / name).write_text("y")
+    assert collect_test(project, ctx).status is VerdictStatus.INVALID
+
+
+# ----------------------------------------------------------------------- teste que falhou vira achado
+
+
+def test_failed_scenario_is_a_finding_that_can_be_seen_again(project: Project, tested: VerificationContext) -> None:
+    first, again = (collect_test(project, tested, status="failed", observed=text).verdict for text in ("abriu", "leu"))
+    assert first is not None and again is not None
+    (found,) = first.findings
+    assert (found.severity, found.criterion, found.location, found.line) == (Severity.BLOCKING, "AC-03", "S-07", None)
+    assert "nega e sai com 3" in found.body and "abriu" in found.body
+    assert found.fingerprint == hashlib.sha256(b"AC-03\nS-07").hexdigest() == again.findings[0].fingerprint
+    assert first.summary.startswith("Nenhuma falha grave no código. Testes de segurança que passaram: 0 de 1.")
+
+
+@pytest.mark.parametrize("status", ["passed", "blocked"])
+def test_only_failed_scenario_is_a_finding(project: Project, tested: VerificationContext, status: str) -> None:
+    verdict = collect_test(project, tested, status=status, reason="faltou o serviço").verdict
+    assert verdict is not None and verdict.findings == ()
+
+
+def test_findings_limit_keeps_the_failed_scenario(project: Project, tested: VerificationContext) -> None:
+    many = FakeScanner([secret_finding(f"app/{n}.py", 1) for n in range(MAX_FINDINGS + 5)])
+    failed = {
+        "id": "S-07", "status": "failed", "expected": "nega e sai com 3", "observed": "abriu", "reason": None,
+        "records": ["S-07/attempt-1.json"],
+    }  # fmt: skip
+    record, _ = run_agents(project, tested, many, edit=lambda t, a: {**a, "results": [failed]} if "results" in a else a)
+    assert record.verdict is not None and len(record.verdict.findings) == MAX_FINDINGS
+    assert record.verdict.findings[0].location == "S-07"
 
 
 # ----------------------------------------------------------------------- decisão e segredos

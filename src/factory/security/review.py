@@ -68,6 +68,22 @@ def check_review(output: Mapping[str, object] | None, ctx: VerificationContext, 
     return CheckedReview(secrets.hide(data["summary"]), findings, _criteria(data["results"], ctx, secrets))
 
 
+def failed_scenarios(criteria: Sequence[CriterionEvidence]) -> tuple[Finding, ...]:
+    """Um achado grave por teste que falhou, com a impressão digital igual entre rodadas, como no tester.
+
+    É o que permite ver que a mesma falha voltou. O relatório não lista estes achados: ele já mostra o teste.
+    """
+    return tuple(
+        finding(
+            Severity.BLOCKING, c.criterion, c.scenario_id or c.criterion, None,
+            f"Cenário {c.scenario_id or c.criterion} falhou",
+            f"Esperado: {c.expected[:600]}\nObservado: {c.observed[:600]}",
+        )
+        for c in criteria
+        if c.status is ScenarioStatus.FAILED
+    )  # fmt: skip
+
+
 def _criteria(
     results: Sequence[Mapping[str, Any]], ctx: VerificationContext, secrets: Secrets
 ) -> tuple[CriterionEvidence, ...]:

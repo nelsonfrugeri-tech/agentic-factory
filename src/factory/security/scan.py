@@ -166,12 +166,22 @@ def worktree_problem(repo: Path, sha: str) -> str | None:
     if git(repo, "rev-parse", "HEAD").decode().strip() != sha:
         return "a pasta testada não está no SHA do PR"
     status = git(repo, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").decode(errors="replace")
-    leftovers = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
     for entry in filter(None, status.split("\0")):
-        parts = PurePosixPath(entry[3:]).parts
-        if parts[0] != ".factory-out" and not (entry.startswith("??") and set(parts) & set(leftovers)):
+        path = entry[3:]
+        leftover = entry.startswith("??") and _is_tool_artifact(path)  # arquivo rastreado que mudou sempre invalida
+        if path.split("/")[0] != ".factory-out" and not leftover:
             return "o agente mudou arquivos do projeto durante o teste"
     return None
+
+
+# Cópia da regra de factory/verify/worktree.py, que este módulo não pode importar. Mude as duas juntas.
+_ARTIFACT_FILES: Final = frozenset({".coverage", "coverage.json"})
+
+
+def _is_tool_artifact(path: str) -> bool:
+    parts = path.split("/")
+    in_dir = any(p == "__pycache__" or p.endswith(".egg-info") for p in parts[:-1])
+    return in_dir or parts[-1] in _ARTIFACT_FILES or parts[-1].endswith(".egg-info")
 
 
 # --------------------------------------------------------------------------- Bandit

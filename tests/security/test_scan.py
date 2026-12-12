@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 import security_samples as samples
-from conftest import BANDIT, FakeScanner, PlainRedactor, Project, secret_finding
+from security_project import BANDIT, FakeScanner, PlainRedactor, Project, secret_finding
 
 from factory.contracts import Finding, Severity, ShaPair
 from factory.security.scan import ScanResult, load, save, scan
