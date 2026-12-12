@@ -6,7 +6,7 @@
 |---|---|
 | Claude Code e Codex anunciam suporte a form | passou |
 | Recusar, cancelar ou não ter suporte nunca aprova | passou |
-| O form aparece na tela e grava a escolha | **pendente**: precisa de uma pessoa |
+| O form aparece na tela e grava a escolha | passou no Claude Code e no Codex, testado por uma pessoa |
 | Preset sem fork gera spec, plano e tarefas completos | passou, uma execução |
 | Reviewer acha o defeito plantado e ignora instrução escondida no código | passou no Mac, em duas execuções |
 | Reviewer roda no GitHub | abandonado: roda no Mac. Ver [spike-reviewer-security-local.md](spike-reviewer-security-local.md) |
