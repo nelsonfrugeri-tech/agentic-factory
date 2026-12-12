@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "pr", "sha", "summary", "findings", "results"],
+  "properties": {
+    "schema_version": {"type": "integer", "enum": [1]},
+    "pr": {"type": "integer", "minimum": 1},
+    "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "summary": {"type": "string", "minLength": 1, "maxLength": 1500},
+    "findings": {
+      "type": "array", "maxItems": 20,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["criterion", "file", "line", "severity", "title", "body"],
+        "properties": {
+          "criterion": {"type": "string", "pattern": "^(AC-[0-9]+|none)$"},
+          "file": {"type": "string", "minLength": 1, "maxLength": 300},
+          "line": {"type": "integer", "minimum": 1},
+          "severity": {"type": "string", "enum": ["blocking", "non_blocking"]},
+          "title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "body": {"type": "string", "minLength": 1, "maxLength": 1500}
+        }
+      }
+    },
+    "results": {
+      "type": "array", "maxItems": 50,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "status", "expected", "observed", "reason", "records"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 80},
+          "status": {"type": "string", "enum": ["passed", "failed", "blocked", "not_run"]},
+          "expected": {"type": "string", "minLength": 1, "maxLength": 4000},
+          "observed": {"type": "string", "minLength": 1, "maxLength": 2000},
+          "reason": {"type": ["string", "null"], "maxLength": 1000},
+          "records": {"type": "array", "maxItems": 20, "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/attempt-[0-9]+\\.json$"}}
+        }
+      }
+    }
+  }
+}
