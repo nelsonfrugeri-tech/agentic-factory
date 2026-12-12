@@ -1,12 +1,33 @@
-"""Histórico opcional: segredos locais do Langfuse. Nada é iniciado aqui."""
+"""Histórico opcional: segredos locais do Langfuse. O Docker é só consultado: nada é ligado nem apagado aqui."""
 
 from __future__ import annotations
 
+import base64
+import re
 import secrets
+import shutil
 import uuid
+from http.client import HTTPException
 from pathlib import Path
+from typing import Final
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+import yaml
+
+from factory.contracts import PermanentError
+from factory.setup.commands import run
 
 ENV_NAME = "secrets/langfuse.env"
+LANGFUSE_URL: Final = "http://127.0.0.1:3000"  # a porta que o compose.yaml abre, só neste Mac
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_: object) -> None:
+        """As chaves não seguem para outro endereço."""
+
+
+_OPENER: Final = build_opener(ProxyHandler({}), _NoRedirect())  # sem proxy, pelo mesmo motivo
 
 
 def langfuse_env(home: Path) -> Path:
@@ -14,8 +35,69 @@ def langfuse_env(home: Path) -> Path:
 
 
 def start_command(home: Path, assets: Path) -> str:
-    compose = assets / "infra" / "langfuse" / "compose.yaml"
-    return f'docker compose --env-file "{langfuse_env(home)}" -f "{compose}" up -d'
+    return f'docker compose --env-file "{langfuse_env(home)}" -f "{_compose(assets)}" up -d'
+
+
+def delete_command(assets: Path) -> str:
+    """Apaga o histórico. É só mostrado: quem roda é a pessoa."""
+    return f"docker compose -p {_project(assets)} down --volumes"
+
+
+def ways_out(home: Path, assets: Path) -> str:
+    """As duas saídas quando o histórico no Docker foi criado com outra senha."""
+    return (
+        f"Para manter o histórico antigo, ponha o arquivo de senhas antigo em {langfuse_env(home)}. "
+        f"Para apagar o histórico antigo, rode: {delete_command(assets)}"
+    )
+
+
+def has_old_history(assets: Path) -> bool:
+    """Há volumes deste projeto no Docker? Só leitura. Sem Docker, ou sem resposta: False."""
+    docker = shutil.which("docker")
+    if docker is None:
+        return False
+    label = f"label=com.docker.compose.project={_project(assets)}"
+    volumes = run([docker, "volume", "ls", "--quiet", "--filter", label], timeout=5)
+    return volumes.ok and bool(volumes.text.strip())
+
+
+def langfuse_running() -> bool:
+    return _status("/api/public/health") == 200
+
+
+def keys_accepted(home: Path) -> bool | None:
+    """Pergunta ao Langfuse deste Mac. None: ele não deu uma resposta clara."""
+    rows = langfuse_env(home).read_text(encoding="utf-8", errors="replace").splitlines()
+    values = {key: value for key, _, value in (row.partition("=") for row in rows)}
+    login = f"{values.get('LANGFUSE_PUBLIC_KEY', '')}:{values.get('LANGFUSE_SECRET_KEY', '')}"
+    status = _status("/api/public/projects", {"Authorization": f"Basic {base64.b64encode(login.encode()).decode()}"})
+    return {200: True, 401: False, 403: False}.get(status or 0)
+
+
+def _status(path: str, headers: dict[str, str] | None = None) -> int | None:
+    request = Request(LANGFUSE_URL + path, headers=headers or {})  # noqa: S310 - endereço fixo, neste Mac
+    try:
+        with _OPENER.open(request, timeout=2) as response:
+            return int(response.status)
+    except HTTPError as error:
+        error.close()
+        return error.code
+    except OSError, HTTPException:
+        return None
+
+
+def _compose(assets: Path) -> Path:
+    return assets / "infra" / "langfuse" / "compose.yaml"
+
+
+def _project(assets: Path) -> str:
+    try:
+        name = yaml.safe_load(_compose(assets).read_text(encoding="utf-8"))["name"]
+    except (OSError, yaml.YAMLError, KeyError, TypeError) as error:
+        raise PermanentError("A instalação da factory está sem o compose.yaml do Langfuse. Reinstale-a.") from error
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", str(name)):
+        raise PermanentError("O compose.yaml do Langfuse tem um nome de projeto inválido. Reinstale a factory.")
+    return str(name)
 
 
 def new_secrets(assets: Path) -> bytes:

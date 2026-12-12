@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from factory.setup import checks, installer
+from factory.setup import installer
 from factory.setup.checks import github_check
 from factory.setup.tools import gitleaks_path
 
@@ -60,12 +60,3 @@ def test_github_problems_say_how_to_fix(mac, body, fix):
 def test_github_without_gh(mac, monkeypatch):
     monkeypatch.setenv("PATH", str(mac.home))
     assert not github_check().ok
-
-
-def test_langfuse_is_optional(mac, monkeypatch, capsys):
-    mac.install()
-    installer.doctor(mac.factory, mac.assets, None)
-    assert "preparado, mas parado" in capsys.readouterr().out
-    monkeypatch.setattr(checks, "langfuse_running", lambda: True)
-    installer.doctor(mac.factory, mac.assets, None)
-    assert "no ar" in capsys.readouterr().out

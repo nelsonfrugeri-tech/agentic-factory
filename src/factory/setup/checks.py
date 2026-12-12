@@ -5,7 +5,6 @@ from __future__ import annotations
 import platform
 import re
 import shutil
-import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -14,7 +13,7 @@ from factory.documents import load_factory_config
 from factory.setup.commands import run
 from factory.setup.files import read, sha256
 from factory.setup.harnesses import HARNESSES, SERVER, find_harnesses
-from factory.setup.langfuse import ENV_NAME, langfuse_env, start_command
+from factory.setup.langfuse import ENV_NAME, keys_accepted, langfuse_env, langfuse_running, start_command, ways_out
 from factory.setup.project import CI_PATH, CONFIG_PATH, PRESETS_PATH, github_project, repository_root
 from factory.setup.state import load_state
 from factory.setup.tools import GITLEAKS_VERSION, SPECIFY_VERSION, gitleaks_path, specify_ready
@@ -127,24 +126,24 @@ def _orca() -> CheckItem:
 
 
 def _langfuse(home: Path, assets: Path) -> CheckItem:
-    """Opcional: a falta dele nunca reprova o diagnóstico, mas segredo aberto a outras contas reprova."""
+    """Opcional: a falta dele não reprova. Senha aberta a outras contas, ou que o Langfuse não aceita, reprova."""
     name = "Langfuse (opcional)"
     path = langfuse_env(home)
     if not path.exists():
         return CheckItem(name, True, "não preparado; a factory funciona sem ele", None)
     if path.stat().st_mode & 0o077:
         return CheckItem(name, False, f"outras contas conseguem ler {ENV_NAME}", f"Rode: chmod 600 {path}")
-    if langfuse_running():
-        return CheckItem(name, True, "no ar", None)
-    return CheckItem(name, True, "preparado, mas parado", f"Para ligar: {start_command(home, assets)}")
-
-
-def langfuse_running() -> bool:
-    try:
-        with urllib.request.urlopen("http://localhost:3000/api/public/health", timeout=2) as response:
-            return bool(response.status == 200)
-    except OSError:
-        return False
+    start = start_command(home, assets)
+    if not langfuse_running():
+        return CheckItem(name, True, "preparado, mas parado", f"Para ligar: {start}")
+    accepted = keys_accepted(home)
+    if accepted:
+        return CheckItem(name, True, "no ar, e aceita as senhas da factory", None)
+    ways = f"{ways_out(home, assets)}\n      Depois, ligue de novo: {start}"
+    if accepted is None:
+        hint = "Tente de novo em um minuto. Se continuar, o histórico pode ter sido criado com outra senha. "
+        return CheckItem(name, False, "no ar, mas não consegui conferir as senhas", hint + ways)
+    return CheckItem(name, False, f"no ar, mas não aceita as senhas de {ENV_NAME}", ways)
 
 
 def _item(name: str, ok: bool, good: str, bad: str, fix: str) -> CheckItem:

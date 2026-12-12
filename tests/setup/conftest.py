@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from factory.setup import checks, installer, tools
+from factory.setup import checks, installer, langfuse, tools
 
 REPOSITORY = Path(__file__).parents[2]
 FACTORY_PROGRAM = b"#!/bin/sh\necho gitleaks\n"
@@ -25,6 +25,7 @@ FAKES = {
     "codex": 'echo "codex-cli 0.175.0"',
     "factory": "exit 0",
     "orca": "exit 0",
+    "docker": "exit 1",
     "gh": "echo \"  - Token: gho_SEGREDO\"; echo \"  - Token scopes: 'gist', 'repo', 'workflow'\"",
     "uv": """
 mkdir -p "$UV_TOOL_DIR/specify-cli/bin" "$UV_TOOL_BIN_DIR"
@@ -114,6 +115,7 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     (assets / "infra" / "langfuse" / ".env.example").write_bytes(
         (REPOSITORY / "infra" / "langfuse" / ".env.example").read_bytes()
     )
+    (assets / "infra" / "langfuse" / "compose.yaml").write_text("name: historico-de-teste\nservices: {}\n")
     fake_specify = tmp_path / "specify.py"
     fake_specify.write_text(SPECIFY)
     machine = Mac(home, home / ".agentic-factory", programs, assets, tmp_path / "calls.txt")
@@ -128,7 +130,8 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     monkeypatch.setenv("CALLS", str(machine.calls_file))
     monkeypatch.setenv("FAKE_SPECIFY", str(fake_specify))
     monkeypatch.setattr(checks.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(checks, "langfuse_running", lambda: False)
+    monkeypatch.setattr(installer, "assets_dir", lambda: assets)
+    monkeypatch.setattr(langfuse, "LANGFUSE_URL", "http://127.0.0.1:1")  # ninguém escuta: nunca o Langfuse real
     monkeypatch.setattr(tools.platform, "machine", lambda: "arm64")
     data = archive()
     monkeypatch.setattr(tools, "GITLEAKS_SHA256", {"arm64": ("gitleaks.tar.gz", hashlib.sha256(data).hexdigest())})

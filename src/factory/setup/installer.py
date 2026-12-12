@@ -11,11 +11,20 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from factory.assets import assets_dir
 from factory.contracts import FactoryError, PermanentError
 from factory.setup.checks import github_check, is_macos, machine_checks, project_checks, render
 from factory.setup.files import private_dir, read, sha256, write
 from factory.setup.harnesses import HARNESSES, Found, Server, find_harnesses
-from factory.setup.langfuse import ENV_NAME, langfuse_env, new_secrets, start_command
+from factory.setup.langfuse import (
+    ENV_NAME,
+    delete_command,
+    has_old_history,
+    langfuse_env,
+    new_secrets,
+    start_command,
+    ways_out,
+)
 from factory.setup.register import apply_change, plan_change, remove_server
 from factory.setup.state import DATA, State, check_home, home_names, load_state, save_state, state_path
 from factory.setup.tools import (
@@ -56,7 +65,9 @@ def install(home: Path, assets: Path, argv: Sequence[str]) -> int:
         server = _server(home)
         state = load_state(home) or State(made_home=not home_names(home))
         history = langfuse_env(home).exists() or not ask or _yes("Preparar o histórico local? Opcional, usa Docker.")
-        actions = _install_actions(home, assets, chosen, server, state, history)
+        # Senha nova não abre histórico antigo: os volumes do Docker guardam a senha de quando foram criados.
+        blocked = history and not langfuse_env(home).exists() and has_old_history(assets)
+        actions = _install_actions(home, assets, chosen, server, state, history and not blocked)
     except (FactoryError, OSError) as error:
         return _stop(error)
 
@@ -65,6 +76,10 @@ def install(home: Path, assets: Path, argv: Sequence[str]) -> int:
         print("\n".join(f"{number}. {action.shown}" for number, action in enumerate(actions, 1)))
     else:
         print("\nJá está tudo instalado. Nada a mudar.")
+    if blocked:
+        print("\nNão vou preparar o histórico: o Docker já tem um, criado com outra senha. O resto segue sem ele.")
+        print(ways_out(home, assets))
+        print("Depois, rode de novo: factory install")
     if options.dry_run:
         print("\nSó mostrei. Nada foi mudado.")
         return 0
@@ -208,6 +223,9 @@ def uninstall(home: Path, argv: Sequence[str]) -> int:
         print(f"- Apagar as ferramentas que a factory baixou em {home}/tools")
         if data:
             print(f"- Runs e registro em {home}: {'apagar' if options.delete_runs else 'manter'}")
+        delete_history = delete_command(assets_dir()) if langfuse_env(home).exists() else None
+        if delete_history and (options.delete_runs or not data):
+            print(f"- Apagar as senhas do histórico. Para reusá-lo um dia, guarde antes {langfuse_env(home)}")
         if options.dry_run:
             print("\nSó mostrei. Nada foi mudado.")
             return 0
@@ -217,15 +235,18 @@ def uninstall(home: Path, argv: Sequence[str]) -> int:
             return 1
         delete = options.delete_runs
         if data and ask and not delete:
-            delete = _answer("Para apagar também os runs, digite apagar. Enter mantém: ") == "apagar"
-        _remove(home, state, data, delete)
+            delete = (
+                _answer("Para apagar também os runs e as senhas do histórico, digite apagar. Enter mantém: ")
+                == "apagar"
+            )
+        _remove(home, state, data, delete, delete_history)
     except (FactoryError, OSError) as error:
         return _stop(error)
     print("\nPara tirar o programa: uv tool uninstall agentic-factory")
     return 0
 
 
-def _remove(home: Path, state: State, data: Sequence[Path], delete: bool) -> None:
+def _remove(home: Path, state: State, data: Sequence[Path], delete: bool, delete_history: str | None) -> None:
     configs = {config.name: config for config in HARNESSES}
     edited = False
     for name, registration in list(state.harnesses.items()):
@@ -244,6 +265,8 @@ def _remove(home: Path, state: State, data: Sequence[Path], delete: bool) -> Non
         secret = read(langfuse_env(home))
         if secret is not None and sha256(secret) == state.files.get(ENV_NAME):
             langfuse_env(home).unlink()
+            print("Apaguei as senhas do histórico. Se você já o ligou, os dados dele continuam no Docker.")
+            print(f"Para apagar esses dados: {delete_history}")
         elif secret is not None:
             print(f"Você editou {langfuse_env(home)}. Deixei como está.")
     if edited:
