@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Final
 
 from factory.contracts import PermanentError, VerificationContext
+from factory.verify.lockfiles import is_lockfile, strip_lockfiles
 from factory.verify.verdict import canonical_json
 
 MAX_FILES: Final = 50
@@ -64,8 +65,10 @@ def _file_entries(ctx: VerificationContext) -> tuple[list[dict[str, object]], di
             raise PermanentError("caminho inseguro no PR")
         file_id = f"{n:04d}"
         entry: dict[str, object] = {"id": file_id, "path": path, "status": "changed", "content": None}
-        raw = _read_regular(root / path, root)
-        if raw is None:
+        raw = None if is_lockfile(path, ctx.lockfile) else _read_regular(root / path, root)
+        if is_lockfile(path, ctx.lockfile):
+            entry["status"] = "checked_by_code"
+        elif raw is None:
             entry["status"] = "removed" if not (root / path).exists() else "not_a_regular_file"
         elif len(raw) > MAX_FILE_BYTES:
             raise PermanentError(f"arquivo alterado maior que {MAX_FILE_BYTES} bytes")
@@ -81,6 +84,8 @@ def _file_entries(ctx: VerificationContext) -> tuple[list[dict[str, object]], di
 def line_count(ctx: VerificationContext, path: str) -> int | None:
     """Linhas do arquivo no SHA. None quando não há texto para conferir: removido, binário ou fora do snapshot."""
     root = ctx.work_dir / "files"
+    if is_lockfile(path, ctx.lockfile):
+        return None
     raw = _read_regular(root / path, root)
     return len(raw.decode("utf-8").splitlines()) if raw is not None and _is_text(raw) else None
 
@@ -113,7 +118,7 @@ def build_tree(ctx: VerificationContext, pr: int) -> dict[str, bytes]:
     index, contents = _file_entries(ctx)
     text = (body or b"(no title or body informed)").decode("utf-8", errors="replace")[:MAX_BODY_CHARS]
     tree = {
-        "pr.diff": diff,
+        "pr.diff": strip_lockfiles(diff, ctx.lockfile),
         "pr.md": (NO_AUTHORITY + text + "\n").encode(),
         "spec.md": _required(ctx.frozen_dir / "spec.md", "spec.md congelado"),
         "scenarios.json": _scenarios(ctx),

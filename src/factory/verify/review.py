@@ -29,6 +29,7 @@ from factory.contracts import (
     VerdictRecord,
     VerificationContext,
 )
+from factory.verify.lockfiles import checked_by_code
 from factory.verify.review_input import build_input, line_count, safe_path
 from factory.verify.schema import REVIEW_SCHEMA_VERSION, check_schema, review_schema
 from factory.verify.verdict import (
@@ -131,7 +132,9 @@ class ReviewVerifier:
             findings=findings,
             criteria=(),
             sessions=(),
-            not_verified=NOT_VERIFIED + (() if ctx.coverage.available else ("cobertura das linhas novas",)),
+            not_verified=NOT_VERIFIED
+            + (() if ctx.coverage.available else ("cobertura das linhas novas",))
+            + checked_by_code(ctx.changed_paths, ctx.lockfile),
         )
 
     def _finding(self, raw: dict[str, Any], ctx: VerificationContext) -> Finding:

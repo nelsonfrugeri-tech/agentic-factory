@@ -953,6 +953,14 @@ class Workspace(Protocol):
 
     def is_clean(self, worktree: Path, ignore: Sequence[str]) -> bool: ...
 
+    def uncommitted(self, worktree: Path) -> Sequence[str]:
+        """Arquivos rastreados com mudança sem commit. O que não é rastreado fica de fora: não vai no push."""
+        ...
+
+    def file_at(self, worktree: Path, sha: str, name: str) -> bytes | None:
+        """O arquivo como está no commit. None se não existe ou não é um arquivo comum."""
+        ...
+
     def changed_paths(self, worktree: Path, shas: ShaPair) -> Sequence[str]: ...
 
     def commit_frozen_spec(self, worktree: Path, files: Mapping[str, Path]) -> str: ...
@@ -1140,6 +1148,7 @@ class VerificationContext:
     ended_sessions: tuple[AgentOutcome, ...]
     other_verifiers_ended: bool
     accepted_alerts: tuple[SessionReading, ...]
+    lockfile: str = ""  # caminho que o LockfileGuard já conferiu antes do push; vazio se não há
 
 
 @dataclass(frozen=True, slots=True)
