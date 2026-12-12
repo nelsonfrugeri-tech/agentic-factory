@@ -506,7 +506,7 @@ status: draft
 history: none
 if_unavailable: stop_and_ask
 access:
-  inherits: factory-defaults@2
+  inherits: factory-defaults@3
   extra: []
 limits: {max_rounds: 5, max_agent_minutes: 510}
 stages:
@@ -613,7 +613,7 @@ Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "mes
 |---|---|---|---|---|
 | `diagnose` | `project_path?` | itens, situação e como resolver | não | |
 | `prepare_project` | `project_path` | URL do PR e pendências | sim, com o que vai mudar | `not_confirmed` |
-| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos | não | `wrong_state` se já há run |
+| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready` e `guide`, o texto da skill `discovery` | não | `wrong_state` se já há run |
 | `check_plan` | `run_id` | problemas por arquivo | não | |
 | `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: aprovar, time e dois gates | `not_confirmed`, `stale_subject` |
 | `run_status` | `run_id?` | 3.1, decisões abertas, limites e links | não | |
@@ -622,6 +622,10 @@ Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "mes
 | `talk_to_agent` | `run_id`, `step_id`, `message` | resposta, ou "entregue ao agente ativo" | não | `session_not_found`, `timeout` |
 | `search_history` | `query`, `run_id?`, `limit` até 50 | linhas ou `unavailable` | não | `unavailable` |
 | `open_security_report` | `run_id`, `round_no?` | abriu no Orca | não | `not_found` |
+
+O que o servidor grava para o orquestrador: recado a agente ativo em `{"step_id", "message"}`; em `PersonAnswer.fields`,
+`comment` sempre que houver, e `rounds` e `agent_minutes` só em `limit`. `confirm_plan` copia os arquivos para
+`frozen/<revisão>/` antes de abrir o form: a pessoa aprova a cópia.
 
 Aprovar vem desmarcado, e os gates vêm em `manual`. Recusa, fechamento, erro e tempo esgotado não mudam nada.
 
@@ -647,6 +651,9 @@ $FACTORY_HOME/
 ├── factory.db                         registro
 ├── secrets/langfuse.env               chaves do histórico
 ├── backups/                           cópias feitas pelo instalador
+├── install.json                       o que o instalador pôs, com hash
+├── tools/                             Gitleaks e specify-cli
+├── setup/                             repositório próprio da preparação de projetos
 ├── mirrors/<owner>__<repo>.git        espelho usado no push
 └── runs/<run_id>/
     ├── executor.lock

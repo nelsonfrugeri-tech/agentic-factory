@@ -36,6 +36,13 @@ aparecem no relatório final para confirmação.
 | D16 | Perguntar a agente encerrado usa cópia da sessão | retomar a original | a conversa é evidência do security |
 | D17 | Limite de turno por papel: 15, 45 ou 60 min | sem limite | estimativa, sem histórico; rever após o primeiro run |
 | D18 | Um só run ativo no Mac | um por projeto | runs simultâneos estão fora do escopo |
+| D19 | Projeto com menos de 730 dias entra só como dependência indireta de uma direta aprovada, com aviso | recusar sempre | o SDK oficial do MCP, o pydantic e o mypy dependem de projetos novos dos mesmos autores |
+| D20 | O instalador edita o arquivo documentado do harness | `claude mcp add` e `codex mcp add` | só assim o nosso código garante que o resto do arquivo fica igual, byte a byte |
+| D21 | Aviso de dependência vai em `problems`, com o prefixo `aviso: ` | campo novo | quem decide é o `status`; o aviso só informa |
+| D22 | Lockfile ilegível ou ausente é `VIOLATION` | `UNVERIFIABLE` | tentar de novo não resolve; a pessoa decide |
+| D23 | O buscador de segredos recebe só o texto novo, sem nome de arquivo | varrer a pasta | as regras padrão pulam arquivos pelo nome, e o agente escolhe os nomes |
+| D24 | `start_discovery` devolve em `guide` o texto da skill `discovery` | instalar a skill no harness ou no projeto da pessoa | funciona em qualquer harness, e a versão é sempre a da factory |
+| D25 | A pasta da feature é a que `start_discovery` informa | o comando do spec-kit escolhe o nome | a conferência e a aprovação leem essa pasta |
 
 ## Contradições e critérios que não dão para testar como escritos
 
