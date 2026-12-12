@@ -16,9 +16,11 @@ from typing import Any, Final
 from urllib.parse import quote
 
 from factory.contracts import (
+    REQUIRED_CHECK,
     CiResult,
     CiState,
     CoverageReport,
+    ExternalCheck,
     InvalidContractError,
     MergeOutcome,
     PermanentError,
@@ -32,6 +34,7 @@ from factory.contracts import (
 from factory.github.api import GhApi, NotFoundError, RefusedError
 from factory.github.mirror import Mirror
 
+ACTIONS_APP: Final = "github-actions"
 COVERAGE_ARTIFACT: Final = "coverage-json"
 COVERAGE_FILE: Final = "coverage.json"
 MAX_ZIP_BYTES: Final = 20_000_000
@@ -40,12 +43,15 @@ MAX_LOG_BYTES: Final = 200_000
 MAX_FILES: Final = 300
 MAX_FILE_BYTES: Final = 2_000_000
 MAX_TOTAL_BYTES: Final = 20_000_000
+MAX_LINK_CHARS: Final = 300
 MAX_BODY_CHARS: Final = 60_000  # o GitHub aceita 65.536
 
 _PROJECT: Final = re.compile(r"(?!\.)[A-Za-z0-9_.-]+/(?!\.)[A-Za-z0-9_.-]+")
 _SHA: Final = re.compile(r"[0-9a-f]{40}")
 _BRANCH: Final = re.compile(r"(?![-/.])(?!.*(?:\.\.|//|@\{|\.lock(?:/|$)))[A-Za-z0-9_./-]+(?<![/.])")
 _GOOD: Final = frozenset({"success", "neutral", "skipped"})
+# Sem usuário antes do host, espaço, aspas nem colchetes: o link aparece no form da pessoa.
+_LINK: Final = re.compile(r"https://[A-Za-z0-9.-]+(?::\d{1,5})?(?:/[A-Za-z0-9._~:/?#@!$&*+,;=%-]*)?")
 _HUNK: Final = re.compile(rb"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 
@@ -169,25 +175,32 @@ class GhCli:
     def ci(self, project_id: str, sha: str, out_dir: Path) -> CiResult:
         commit = f"repos/{_project(project_id)}/commits/{_sha(sha)}"
         runs = self._api.pages(f"{commit}/check-runs?per_page=100", "check_runs")
-        statuses = self._api.get(f"{commit}/status")["statuses"]
-        failed_runs = [r for r in runs if r["status"] == "completed" and r["conclusion"] not in _GOOD]
-        failed = [str(r["name"]) for r in failed_runs]
-        failed += [str(s["context"]) for s in statuses if s["state"] in ("failure", "error")]
-        pending = any(r["status"] != "completed" for r in runs) or any(s["state"] == "pending" for s in statuses)
-        passed = any(r["conclusion"] == "success" for r in runs) or any(s["state"] == "success" for s in statuses)
-        if pending:
-            return CiResult(sha, CiState.PENDING, (), ())
-        if failed:
-            return CiResult(sha, CiState.FAILED, tuple(failed), self._logs(project_id, failed_runs, out_dir))
-        # Só verificações puladas não provam nada: contam como ausentes.
-        return CiResult(sha, CiState.PASSED if passed else CiState.MISSING, (), ())
+        statuses = self._api.pages(f"{commit}/status?per_page=100", "statuses")
+        ours = [r for r in runs if _app(r) == ACTIONS_APP]
+        if any(r["status"] != "completed" for r in runs) or any(s["state"] == "pending" for s in statuses):
+            return CiResult(sha, CiState.PENDING, (), (), ())
+        outside = [
+            ExternalCheck(str(r["name"]), _link(r.get("html_url")))
+            for r in runs
+            if _app(r) != ACTIONS_APP and r["conclusion"] not in _GOOD
+        ]
+        outside += [
+            ExternalCheck(str(s["context"]), _link(s.get("target_url")))
+            for s in statuses
+            if s["state"] in ("failure", "error")
+        ]
+        if failed := [r for r in ours if r["conclusion"] not in _GOOD]:
+            names = tuple(str(r["name"]) for r in failed)
+            return CiResult(sha, CiState.FAILED, names, self._logs(project_id, failed, out_dir), tuple(outside))
+        # Outro app pode usar o mesmo nome, e um check pulado não prova nada.
+        if not any(r["name"] == REQUIRED_CHECK and r["conclusion"] == "success" for r in ours):
+            return CiResult(sha, CiState.MISSING, (), (), ())
+        return CiResult(sha, CiState.FAILED if outside else CiState.PASSED, (), (), tuple(outside))
 
     def _logs(self, project_id: str, runs: Sequence[Mapping[str, Any]], out_dir: Path) -> tuple[Path, ...]:
         out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         paths = []
         for number, check in enumerate(runs[:10], 1):
-            if (check.get("app") or {}).get("slug") != "github-actions":
-                continue
             try:
                 raw = self._api.read([f"repos/{project_id}/actions/jobs/{int(check['id'])}/logs"])
             except NotFoundError, TransientError:
@@ -314,6 +327,15 @@ def _sha(value: str) -> str:
     if not isinstance(value, str) or not _SHA.fullmatch(value):
         raise PermanentError("SHA deve ter 40 caracteres hexadecimais minúsculos")
     return value
+
+
+def _app(check: Mapping[str, Any]) -> str | None:
+    return (check.get("app") or {}).get("slug")
+
+
+def _link(value: object) -> str | None:
+    """Link de terceiro. O que não é https comum é descartado, e não consertado."""
+    return value if isinstance(value, str) and len(value) <= MAX_LINK_CHARS and _LINK.fullmatch(value) else None
 
 
 def _raw_entries(raw: bytes) -> list[tuple[str, str, str]]:

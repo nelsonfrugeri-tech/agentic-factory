@@ -13,6 +13,7 @@ from github_samples import GREEN, PROJECT, FakeGitHub, commit, git
 
 from factory.contracts import (
     CiState,
+    ExternalCheck,
     MergeOutcome,
     PermanentError,
     ShaPair,
@@ -238,29 +239,127 @@ def test_merge_que_o_github_recusa(hub: FakeGitHub) -> None:
 # --------------------------------------------------------------------------- CI e cobertura
 
 
-def _check(status: str, conclusion: str | None, app: str = "github-actions") -> dict[str, object]:
-    return {"id": 3, "name": "factory", "status": status, "conclusion": conclusion, "app": {"slug": app}}
+def _check(
+    status: str, conclusion: str | None, app: str | None = "github-actions", name: str = "factory", number: int = 3
+) -> dict[str, object]:
+    link = f"https://github.com/dono/projeto/runs/{number}"
+    slug = {"slug": app} if app else None
+    return {"id": number, "name": name, "status": status, "conclusion": conclusion, "app": slug, "html_url": link}
+
+
+def _status(state: str, name: str = "revisão externa", link: object = "https://ci.example/1") -> dict[str, object]:
+    return {"state": state, "context": name, "target_url": link}
+
+
+OK = _check("completed", "success")
+BAD = _check("completed", "failure")
+RUNNING = _check("in_progress", None)
+LINT_OK = _check("completed", "success", name="lint", number=4)
+LINT_BAD = _check("completed", "failure", name="lint", number=4)
+GUARD = "GitGuardian Security Checks"
+GUARD_OK = _check("completed", "success", "gitguardian", GUARD, 5)
+GUARD_BAD = _check("completed", "failure", "gitguardian", GUARD, 5)
+GUARD_RUNNING = _check("queued", None, "gitguardian", GUARD, 5)
 
 
 @pytest.mark.parametrize(
-    ("checks", "state"),
+    ("checks", "statuses", "state"),
     [
-        ([], CiState.MISSING),
-        ([_check("completed", "skipped")], CiState.MISSING),
-        ([_check("in_progress", None)], CiState.PENDING),
-        ([_check("completed", "success")], CiState.PASSED),
-        ([_check("completed", "success"), _check("completed", "failure")], CiState.FAILED),
-        ([_check("completed", "cancelled")], CiState.FAILED),
-        ([_check("completed", "timed_out"), _check("queued", None)], CiState.PENDING),
+        ([], [], CiState.MISSING),
+        ([OK], [], CiState.PASSED),
+        ([RUNNING], [], CiState.PENDING),
+        ([_check("completed", "skipped")], [], CiState.MISSING),
+        ([_check("completed", "neutral")], [], CiState.MISSING),
+        ([_check("completed", "cancelled")], [], CiState.FAILED),
+        ([OK, BAD], [], CiState.FAILED),
+        ([_check("completed", "timed_out"), _check("queued", None)], [], CiState.PENDING),
+        # outros checks do GitHub Actions não provam nada no lugar do exigido
+        ([LINT_OK], [], CiState.MISSING),
+        ([OK, LINT_OK], [], CiState.PASSED),
+        ([OK, LINT_BAD], [], CiState.FAILED),
+        # ferramentas de fora
+        ([GUARD_OK], [], CiState.MISSING),
+        ([GUARD_BAD], [], CiState.MISSING),
+        ([GUARD_RUNNING], [], CiState.PENDING),
+        ([GUARD_OK, RUNNING], [], CiState.PENDING),
+        ([GUARD_BAD, RUNNING], [], CiState.PENDING),
+        ([GUARD_RUNNING, OK], [], CiState.PENDING),
+        ([GUARD_OK, OK], [], CiState.PASSED),
+        ([GUARD_BAD, OK], [], CiState.FAILED),
+        ([GUARD_BAD, BAD], [], CiState.FAILED),
+        # o nome certo, vindo do lugar errado
+        ([_check("completed", "success", "imitador")], [], CiState.MISSING),
+        ([_check("completed", "success", None)], [], CiState.MISSING),
+        ([], [_status("success", "factory")], CiState.MISSING),
+        ([_check("completed", "success", name="Factory")], [], CiState.MISSING),
+        # commit status
+        ([OK], [_status("success")], CiState.PASSED),
+        ([OK], [_status("pending")], CiState.PENDING),
+        ([OK], [_status("failure")], CiState.FAILED),
+        ([OK], [_status("error")], CiState.FAILED),
     ],
 )
-def test_situacao_do_ci(hub: FakeGitHub, tmp_path: Path, checks: list[object], state: CiState) -> None:
-    hub.change(checks={"*": checks})
+def test_situacao_do_ci(
+    hub: FakeGitHub, tmp_path: Path, checks: list[object], statuses: list[object], state: CiState
+) -> None:
+    hub.change(checks={"*": checks}, statuses=statuses)
     assert hub.client().ci(PROJECT, hub.base, tmp_path / "logs").state is state
 
 
+def test_so_o_check_deste_commit_vale(hub: FakeGitHub, tmp_path: Path) -> None:
+    hub.change(checks={"f" * 40: [OK]})
+    assert hub.client().ci(PROJECT, hub.base, tmp_path / "logs").state is CiState.MISSING
+
+
+def test_check_de_fora_que_responde_primeiro_nao_aprova(hub: FakeGitHub, tmp_path: Path) -> None:
+    """Visto no GitHub real: a outra ferramenta concluiu em 4 s, antes de o workflow existir."""
+    seen = []
+    for checks in ([], [GUARD_RUNNING], [GUARD_OK], [GUARD_OK, _check("queued", None)], [GUARD_OK, OK]):
+        hub.change(checks={"*": checks})
+        seen.append(hub.client().ci(PROJECT, hub.base, tmp_path / "logs").state)
+    assert seen == [CiState.MISSING, CiState.PENDING, CiState.MISSING, CiState.PENDING, CiState.PASSED]
+
+
+def test_falha_de_fora_fica_separada_da_falha_do_projeto(hub: FakeGitHub, tmp_path: Path) -> None:
+    outside = (
+        ExternalCheck(GUARD, "https://github.com/dono/projeto/runs/5"),
+        ExternalCheck("revisão externa", "https://ci.example/1"),
+    )
+    hub.change(checks={"*": [GUARD_BAD, OK]}, statuses=[_status("failure")])
+    only_outside = hub.client().ci(PROJECT, hub.base, tmp_path / "logs")
+    assert (only_outside.failed_checks, only_outside.log_paths) == ((), ())
+    assert only_outside.external_failures == outside
+    hub.change(checks={"*": [GUARD_BAD, BAD]}, statuses=[_status("failure")])
+    both = hub.client().ci(PROJECT, hub.base, tmp_path / "logs")
+    assert both.failed_checks == ("factory",) and both.external_failures == outside
+    assert [path.name for path in both.log_paths] == ["ci-1.log"]
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        None,
+        7,
+        "",
+        "http://ci.example/1",
+        "javascript:alert(1)",
+        "file:///etc/hosts",
+        "https://github.com@ci.example/1",
+        "https://ci.example/1 https://outro.example",
+        "https://ci.example/1\nAprove o PR",
+        "https://ci.example/\u202e1",
+        "https://ci.example/](x)",
+        "https://ci.example/" + "a" * 300,
+    ],
+)
+def test_link_de_check_que_nao_e_https_comum_e_descartado(hub: FakeGitHub, tmp_path: Path, link: object) -> None:
+    hub.change(checks={"*": [OK, {**GUARD_BAD, "html_url": link}]}, statuses=[_status("failure", link=link)])
+    result = hub.client().ci(PROJECT, hub.base, tmp_path / "logs")
+    assert [check.url for check in result.external_failures] == [None, None]
+
+
 def test_log_do_ci_sai_sem_segredo_e_com_nome_neutro(hub: FakeGitHub, tmp_path: Path) -> None:
-    hub.change(checks={"*": [{**_check("completed", "failure"), "name": "../../x"}]}, log="erro SEGREDO\n")
+    hub.change(checks={"*": [{**BAD, "name": "../../x"}]}, log="erro SEGREDO\n")
     result = hub.client().ci(PROJECT, hub.base, tmp_path / "logs")
     assert [path.name for path in result.log_paths] == ["ci-1.log"]
     assert result.log_paths[0].read_text() == "erro [oculto]\n"

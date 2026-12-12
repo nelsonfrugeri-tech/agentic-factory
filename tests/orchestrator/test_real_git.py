@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from factory.contracts import ActionKind, CrashPoint, RunState
-from tests.github.github_samples import git
+from tests.github.github_samples import GREEN, git
 from tests.orchestrator.real_git import create_real
 from tests.orchestrator.test_kill import SCENARIOS, spawn
 
@@ -66,3 +66,29 @@ def test_merge_e_reversao_com_git_real_depois_de_quedas(tmp_path: Path) -> None:
     assert git(world.hub.remote, "show", f"{branch}:app.py") == "um"
     assert git(world.hub.remote, "show", "main:app.py").startswith("versão")
     assert int(git(world.hub.remote, "rev-list", "--count", f"main..{branch}")) == 1
+
+
+def test_so_a_outra_ferramenta_respondeu_e_o_run_espera_o_check_da_factory(tmp_path: Path) -> None:
+    """Com o `GhCli` de verdade: a ferramenta de fora conclui antes de o workflow aparecer."""
+    world = create_real(tmp_path / "mundo")
+    outside = {"id": 5, "name": "GitGuardian Security Checks", "status": "completed", "app": {"slug": "gitguardian"}}
+    link = "https://github.com/dono/projeto/runs/5"
+    good = {**outside, "conclusion": "success", "html_url": link}
+    world.hub.change(checks={"*": [good]})
+    states: list[RunState] = []
+
+    def workflow_starts() -> None:
+        if world.run.state is RunState.PUBLISHING:
+            states.append(world.run.state)
+            if len(states) == 20:
+                assert world.disk.effects("agent_start")[-1]["title"].split("/")[2] == "build"
+                world.hub.change(checks={"*": [{**good, "conclusion": "failure"}, *GREEN]})
+
+    world.before_sleep = workflow_starts
+    assert world.execute().state is RunState.WAITING_PERSON
+    assert len(states) >= 20
+    (question,) = world.person.open_decisions(world.run_id)
+    assert "GitGuardian Security Checks" in question.context and link in question.context
+    world.hub.change(checks={"*": [good, *GREEN]})
+    world.decide("tentar de novo")
+    assert world.execute().state is RunState.DELIVERED

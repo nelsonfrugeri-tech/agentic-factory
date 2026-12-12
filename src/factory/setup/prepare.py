@@ -14,6 +14,7 @@ from typing import Final
 import yaml
 
 from factory.contracts import (
+    REQUIRED_CHECK,
     CheckItem,
     Clock,
     FactoryConfig,
@@ -44,7 +45,6 @@ from factory.setup.tools import SPECIFY_VERSION, specify_path, specify_python
 AGENTS_PATH: Final = "AGENTS.md"
 MANIFEST_PATH: Final = ".factory/managed.json"
 MANAGED_VERSION: Final = 1
-REQUIRED_CHECK: Final = "factory"  # nome do job no CI gerado
 TITLE: Final = "Preparar o projeto para a agentic-factory"
 AUTHOR: Final = ("agentic-factory", "agentic-factory@localhost.invalid")
 TEMPLATES: Final = Path(__file__).parent / "templates"

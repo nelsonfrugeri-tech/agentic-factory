@@ -11,6 +11,7 @@ from typing import Any, Final
 
 from factory.contracts import (
     Decision,
+    ExternalCheck,
     FactoryConfig,
     Run,
     ScenarioStatus,
@@ -23,6 +24,7 @@ from factory.contracts import (
 )
 
 MAX_TEXT: Final = 60_000
+MAX_CHECK_NAME: Final = 80
 _ZERO_WIDTH: Final = "\u200b"
 _CONTROL: Final = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _TITLES: Final = {StepName.REVIEW: "Revisão da factory", StepName.TEST: "Teste de aceite da factory"}
@@ -155,6 +157,13 @@ def rejection(records: Iterable[VerdictRecord]) -> str:
                 lines.append(f"- [blocking] {c.criterion}, {name}: esperado {c.expected}; observado {c.observed}")
         lines.append("")
     return "\n".join(lines)
+
+
+def external_checks(checks: Sequence[ExternalCheck], limit: int = 3) -> str:
+    lines = [
+        f"- {clean(check.name, MAX_CHECK_NAME)}\n  link: {check.url or 'não informado'}" for check in checks[:limit]
+    ]
+    return "\n".join([*lines, f"- e mais {len(checks) - limit}"] if len(checks) > limit else lines)
 
 
 def with_comment(text: str, comment: str) -> str:

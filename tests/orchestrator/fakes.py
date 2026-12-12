@@ -46,6 +46,7 @@ from factory.contracts import (
     DependencyStatus,
     Event,
     EvidenceRecord,
+    ExternalCheck,
     ExtraAccess,
     Finding,
     Gates,
@@ -57,9 +58,11 @@ from factory.contracts import (
     Lease,
     MergeOutcome,
     NextTasks,
+    PendingDecision,
     PersonAnswer,
     PullRequest,
     Run,
+    RunEvent,
     RunState,
     ScenarioStatus,
     SessionClass,
@@ -89,6 +92,7 @@ PROJECT = "dono/projeto"
 FEATURE = "003-listar-itens"
 PLAN = Path(__file__).parents[1] / "documents" / "fixtures" / "feature"
 SECRET = "SEGREDO-123"
+GUARD_LINK = "https://github.com/dono/projeto/runs/5"
 CONFIG = """schema: 1
 language: python
 base_branch: main
@@ -326,8 +330,11 @@ class FakeGitHub:
             self.disk.write(state)
         log = out_dir / "ci.log"
         log.write_text("erro na linha 3")
-        failed = results[sha] == "failed"
-        return CiResult(sha, CiState(results[sha]), ("factory",) if failed else (), (log,) if failed else ())
+        outcome = state["ci_now"] or results[sha]
+        ours, outside = outcome in ("failed", "both"), outcome in ("external", "both")
+        external = (ExternalCheck("GitGuardian Security Checks", GUARD_LINK),) if outside else ()
+        found = CiState.FAILED if ours or outside else CiState(outcome)
+        return CiResult(sha, found, ("factory",) if ours else (), (log,) if ours else (), external)
 
     def coverage(self, project_id: str, shas: ShaPair, out_dir: Path) -> CoverageReport:
         return CoverageReport(shas.head, True, {})
@@ -787,6 +794,36 @@ class ShortLivedRegistry:
         return counted
 
 
+class AskingRegistry:
+    """Morre uma vez, antes ou depois de uma escrita ligada à pergunta: abrir a decisão, parar ou seguir."""
+
+    def __init__(self, inner: Any, write: str, when: str, mark: Path) -> None:
+        self._inner = inner
+        self._write = write
+        self._when = when
+        self._mark = mark
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def _around(self, write: str, act: Callable[[], Any]) -> Any:
+        chosen = write == self._write and not self._mark.exists()
+        if chosen:
+            self._mark.write_text(json.dumps([self._write, self._when]))
+        if chosen and self._when == "before":
+            os.kill(os.getpid(), signal.SIGKILL)
+        done = act()
+        if chosen:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return done
+
+    def open_decision(self, lease: Lease, decision: PendingDecision) -> None:
+        self._around("open_decision", lambda: self._inner.open_decision(lease, decision))
+
+    def transition(self, lease: Lease, state: RunState, event: RunEvent, to: RunState, reason: str | None) -> Any:
+        return self._around(event, lambda: self._inner.transition(lease, state, event, to, reason))
+
+
 # --------------------------------------------------------------------------- o mundo
 
 
@@ -856,8 +893,8 @@ class World:
         for decision in self.person.open_decisions(self.run_id):
             answers = state["answers"].get(decision.kind, [])
             if answers:
-                option, fields = answers.pop(0)
-                self.disk.write(state)
+                option, fields, *outside = answers.pop(0)  # o terceiro item é o que ela resolveu fora da factory
+                self.disk.write(state | (outside[0] if outside else {}))
                 self.answer(decision.decision_id, decision.subject_sha256, option, fields)
                 return
         idle = self.run.state in (RunState.WAITING_PERSON, RunState.REVIEW_GATE, RunState.UAT_GATE)
@@ -913,7 +950,8 @@ def create(root: Path, gates: str = "auto", max_rounds: int = 5, **state: object
         (source / path.name).write_text(path.read_text().replace("max_rounds: 5", f"max_rounds: {max_rounds}"))
     (root / "repo" / "factory.yml").write_text(CONFIG)
     world: dict[str, Any] = {
-        "commits": {}, "branches": {}, "prs": [], "comments": [], "ci": {}, "ci_script": [], "terminals": {},
+        "commits": {}, "branches": {}, "prs": [], "comments": [], "ci": {}, "ci_script": [], "ci_now": "",
+        "terminals": {},
         "opened": 0, "script": {}, "answers": {}, "leaks": {}, "agent_ms": 60_000, "installed": None, "good": None,
         "bad_deliveries": 0, "packages_down": 0, "history_down": False, "run_id": "",
     }  # fmt: skip
@@ -937,6 +975,8 @@ def main(arguments: Sequence[str]) -> None:
         world = World(root)
     if arguments[2:3] == ["every"]:
         world.registry = ShortLivedRegistry(world.registry, int(arguments[3]))
+    elif arguments[2:3] == ["asking"]:
+        world.registry = AskingRegistry(world.registry, arguments[3], arguments[4], world.disk.sim / "crashed")
     elif arguments[2:]:
         mark = world.disk.sim / "crashed"
         world.registry = MortalRegistry(world.registry, arguments[2], arguments[3], mark)

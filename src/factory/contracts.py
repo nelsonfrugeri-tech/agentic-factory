@@ -27,6 +27,7 @@ DEFAULT_MAX_AGENT_MINUTES: Final = 510  # 8,5 h
 POLL_SECONDS: Final = 30
 MAX_ATTEMPTS_PER_STEP: Final = 2
 TERMINAL_PREFIX: Final = "factory"
+REQUIRED_CHECK: Final = "factory"  # job do CI gerado, no GitHub Actions; sem ele o PR não segue
 
 
 # --------------------------------------------------------------------------- enums
@@ -882,11 +883,20 @@ class PullRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class ExternalCheck:
+    """Check ou commit status que não é do GitHub Actions. Nome e link são dados de terceiros."""
+
+    name: str  # como veio: quem mostra limpa e corta
+    url: str | None  # só https, já conferido; None: sem link confiável
+
+
+@dataclass(frozen=True, slots=True)
 class CiResult:
     sha: str
     state: CiState
-    failed_checks: tuple[str, ...]
+    failed_checks: tuple[str, ...]  # só do GitHub Actions: o developer corrige
     log_paths: tuple[Path, ...]
+    external_failures: tuple[ExternalCheck, ...]  # FAILED só com estes: REQUIRED_CHECK passou, e a pessoa resolve
 
 
 @dataclass(frozen=True, slots=True)
@@ -927,7 +937,12 @@ class GitHub(Protocol):
 
     def add_comment(self, project_id: str, pr: int, body: str) -> str: ...
 
-    def ci(self, project_id: str, sha: str, out_dir: Path) -> CiResult: ...
+    def ci(self, project_id: str, sha: str, out_dir: Path) -> CiResult:
+        """PASSED exige REQUIRED_CHECK, do GitHub Actions, com success neste SHA, e nenhum outro pendente ou com falha.
+
+        MISSING: nada pendente, e REQUIRED_CHECK não apareceu ou foi pulado, mesmo que outros checks tenham concluído.
+        """
+        ...
 
     def coverage(self, project_id: str, shas: ShaPair, out_dir: Path) -> CoverageReport:
         """Lê o artefato do CI como dado. Ausente ou ilegível: available=False."""

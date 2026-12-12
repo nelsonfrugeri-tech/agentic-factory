@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from factory.contracts import ActionKind, ActionStatus, CrashPoint, RunState
+from factory.contracts import ActionKind, ActionStatus, CrashPoint, DecisionKind, RunState
 from tests.orchestrator import fakes
 from tests.orchestrator.fakes import World
 
@@ -103,6 +103,37 @@ def test_morrer_em_pontos_arbitrarios_ate_terminar(make: Make, calls: int) -> No
     assert (counts["merge"], counts["verdict_comment"]) == (1, 2)
     opened = Counter((e["title"], e["prompt"]) for e in world.disk.effects("agent_start"))
     assert set(opened.values()) == {1} and len(opened) == 5
+
+
+@pytest.mark.parametrize("fixed", [True, False])
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("write", ["open_decision", "person_needed", "person_answered"])
+def test_queda_na_pergunta_sobre_check_de_fora(make: Make, write: str, when: str, fixed: bool) -> None:
+    """Resolvida a falha, o run segue; sem isso, a pergunta volta. Nunca há duas abertas nem correção pedida."""
+    done_outside = {"ci_now": "passed"} if fixed else {}
+    world = make(ci_script=["external"], answers={"unforeseen": [["tentar de novo", {}, done_outside]]})
+    crash = ("asking", write, when)
+    assert spawn(world, *crash) == -signal.SIGKILL
+    assert spawn(world, *crash) == 0
+    if fixed:
+        assert world.run.state is RunState.DELIVERED, world.run.state_reason
+        assert world.decisions() == []
+    else:
+        assert (world.run.state, world.decisions()) == (RunState.WAITING_PERSON, [DecisionKind.UNFORESEEN])
+        assert world.disk.effects("merge") == []
+    counts = Counter(item["kind"] for item in world.disk.effects())
+    assert (counts["push"], counts["pr_open"], counts["pr_body"]) == (1, 1, 1)
+    assert len(world.started("build")) == 1 and world.run.round_no == 1
+
+
+def test_falha_resolvida_antes_da_retomada_nao_deixa_pergunta_velha(make: Make) -> None:
+    """A decisão foi gravada, e o executor morreu antes de parar o run. Na volta, o check já está verde."""
+    world = make(gates="manual", ci_script=["external"])
+    assert spawn(world, "asking", "open_decision", "after") == -signal.SIGKILL
+    assert (world.run.state, world.decisions()) == (RunState.PUBLISHING, [DecisionKind.UNFORESEEN])
+    world.disk.change(ci_now="passed")
+    assert world.execute().state is RunState.REVIEW_GATE
+    assert world.decisions() == [DecisionKind.REVIEW_GATE]
 
 
 @pytest.mark.parametrize("calls", [71, 97])

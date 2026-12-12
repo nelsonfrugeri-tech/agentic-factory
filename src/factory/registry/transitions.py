@@ -48,6 +48,7 @@ def allowed(state: RunState, event: RunEvent, to: RunState, resume: RunState | N
 GATES: Final = (DecisionKind.REVIEW_GATE, DecisionKind.UAT_GATE)
 # Estas respostas valem em qualquer estado, e por isso só são consumidas pelo próprio efeito.
 _OWN_EFFECT: Final = (*GATES, DecisionKind.PLAN, DecisionKind.CANCEL, DecisionKind.ACCESS)
+_STOPS_THE_RUN: Final = tuple(kind for kind in DecisionKind if kind not in _OWN_EFFECT)
 
 
 def answered_kinds(state: RunState, event: RunEvent, to: RunState) -> tuple[DecisionKind, ...]:
@@ -56,10 +57,11 @@ def answered_kinds(state: RunState, event: RunEvent, to: RunState) -> tuple[Deci
         return tuple(DecisionKind)
     if event is E.PLAN_CONFIRMED:
         return (DecisionKind.PLAN,)
+    used: tuple[DecisionKind, ...] = ()
     if event in (E.GATE_ACCEPTED, E.GATE_REFUSED):
-        return (DecisionKind(state.value),)
-    if event in (E.HEAD_CHANGED, E.BASE_CHANGED):
-        return GATES
-    if event in (E.PERSON_ANSWERED, E.PLAN_CHANGE_CHOSEN):
-        return tuple(kind for kind in DecisionKind if kind not in _OWN_EFFECT)
-    return ()
+        used = (DecisionKind(state.value),)
+    elif event in (E.HEAD_CHANGED, E.BASE_CHANGED):
+        used = GATES
+    # Uma queda entre abrir a pergunta e parar o run a deixa solta. Se o run seguiu sem ela, ela não vale mais.
+    went_on = state in ACTIVE and to in ACTIVE
+    return (*used, *_STOPS_THE_RUN) if went_on or event in (E.PERSON_ANSWERED, E.PLAN_CHANGE_CHOSEN) else used

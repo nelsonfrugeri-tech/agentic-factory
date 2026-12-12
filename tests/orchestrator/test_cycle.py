@@ -6,7 +6,7 @@ from collections.abc import Callable
 import pytest
 
 from factory.contracts import DecisionKind, InboxKind, RunState, StepName, TimeKind
-from tests.orchestrator.fakes import SECRET, World, add_commit
+from tests.orchestrator.fakes import GUARD_LINK, SECRET, World, add_commit
 
 Make = Callable[..., World]
 
@@ -310,6 +310,62 @@ def test_ci_que_nunca_comeca_pergunta_a_pessoa(make: Make) -> None:
     world = make(ci_script=["missing"])
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
+    (question,) = world.person.open_decisions(world.run_id)
+    assert "`factory`" in question.context
+
+
+def test_falha_de_check_de_fora_para_na_pessoa_e_nao_volta_ao_developer(make: Make) -> None:
+    world = make(ci_script=["external"])
+    world.execute()
+    assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
+    assert len(world.started("build")) == 1 and world.started("review") == []
+    (question,) = world.person.open_decisions(world.run_id)
+    assert question.options == ("tentar de novo", "mudar o plano", "encerrar")
+    for expected in ("GitGuardian Security Checks", GUARD_LINK, *(f'"{option}"' for option in question.options)):
+        assert expected in question.context
+
+
+def test_tentar_de_novo_com_a_falha_ainda_la_pergunta_outra_vez(make: Make) -> None:
+    world = make(ci_script=["external"])
+    asked = set()
+    for _ in range(3):
+        world.execute()
+        assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
+        asked.add(world.person.open_decisions(world.run_id)[0].decision_id)
+        world.decide("tentar de novo")
+    assert len(asked) == 3
+    world.execute()
+    assert world.run.round_no == 1 and world.run.rounds_used == 0
+    assert len(world.started("build")) == 1 and world.started("review") == []
+    assert len(world.disk.effects("push")) == 1 and world.disk.effects("merge") == []
+
+
+def test_tentar_de_novo_com_a_falha_resolvida_segue(make: Make) -> None:
+    world = make(ci_script=["external"])
+    world.execute()
+    world.decide("tentar de novo")
+    world.disk.change(ci_now="passed")
+    run = world.execute()
+    assert run.state is RunState.DELIVERED, run.state_reason
+    assert (run.round_no, run.rounds_used, len(world.started("build"))) == (1, 1, 1)
+
+
+@pytest.mark.parametrize(("option", "state"), [("encerrar", RunState.NOT_DELIVERED), ("mudar o plano", RunState.DRAFT)])
+def test_check_de_fora_com_problema_real(make: Make, option: str, state: RunState) -> None:
+    world = make(ci_script=["external"])
+    world.execute()
+    world.decide(option)
+    assert world.execute().state is state
+    assert world.disk.effects("merge") == []
+
+
+def test_falha_dos_dois_volta_ao_developer_so_com_a_do_projeto(make: Make) -> None:
+    world = make(ci_script=["both"])
+    run = world.execute()
+    assert run.state is RunState.DELIVERED and (run.round_no, run.rounds_used) == (2, 1)
+    prompt = world.started("build")[1]["prompt"]
+    assert "O CI falhou em: factory." in prompt and "erro na linha 3" in prompt
+    assert "GitGuardian" not in prompt
 
 
 # --------------------------------------------------------------------------- verificação

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from factory.contracts import (
     VERDICT_SCHEMA,
     Decision,
+    ExternalCheck,
     ScenarioStatus,
     ShaPair,
     StepName,
@@ -48,3 +49,14 @@ def test_pedido_de_correcao_diz_qual_cenario_falhou() -> None:
     text = texts.rejection(records)
     assert "AC-02, S-02: esperado recusa; observado leu" in text
     assert "passou tudo" not in text
+
+
+def test_lista_de_checks_de_fora_limpa_e_corta_o_nome() -> None:
+    checks = [ExternalCheck(HOSTILE + "\n- outro item\n" + "n" * 5000, None)]
+    checks += [ExternalCheck(f"check {number}", f"https://ci.example/{number}") for number in range(40)]
+    text = texts.external_checks(checks)
+    assert text.splitlines()[-1] == "- e mais 38"
+    assert text.count("\n- ") == 3 and "link: não informado" in text and "https://ci.example/0" in text
+    assert len(text) < 1000
+    for bad in ("<!--", "@time", "[x](http", "`rm`", "outro item"):
+        assert bad not in text

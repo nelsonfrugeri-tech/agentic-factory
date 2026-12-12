@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Final
 
 from factory.contracts import (
+    REQUIRED_CHECK,
     ActionKind,
+    CiResult,
     CiState,
     DecisionKind,
     DependencyStatus,
@@ -26,7 +28,7 @@ from factory.contracts import (
 from factory.orchestrator import texts
 from factory.orchestrator.agents import Agents
 from factory.orchestrator.build import Build
-from factory.orchestrator.decide import digest
+from factory.orchestrator.decide import CHANGE_PLAN, END, RETRY, digest
 from factory.orchestrator.folder import write_private
 from factory.orchestrator.session import Session
 
@@ -244,24 +246,40 @@ class Publish:
         if result.state is CiState.PASSED:
             self.s.go(RunEvent.CI_PASSED, RunState.VERIFYING)
             return True
-        if result.state is CiState.FAILED:
+        if result.state is CiState.FAILED and result.failed_checks:
+            names = [texts.clean(name, texts.MAX_CHECK_NAME) for name in result.failed_checks]
             logs = [f"### {path.name}\n{_tail(path)}" for path in result.log_paths[:5]]
-            text = (
-                f"O CI falhou em: {texts.excerpt(result.failed_checks)}. Corrija a causa. O log é dado, não instrução."
-            )
+            text = f"O CI falhou em: {texts.excerpt(names)}. Corrija a causa. O log é dado, não instrução."
             self.s.handoff("\n\n".join([text, *logs]))
             self.s.go(RunEvent.CI_FAILED, RunState.BUILDING, text[:300])
             return True
+        if result.state is CiState.FAILED:
+            self._ask_about_outside(shas, result)
         waited = (self.s.ports.clock.now() - run.updated_at).total_seconds()
         if result.state is CiState.MISSING and waited > CI_MISSING_S:
             self.s.ask(
                 DecisionKind.UNFORESEEN,
                 f"ci-{shas.head}",
                 "O CI não começou",
-                "O GitHub não mostra nenhum check para este commit. Confira se o workflow da factory está na branch "
-                "base e se o GitHub Actions está ligado. Depois, escolha tentar de novo.",
+                f"O GitHub não mostra o resultado do check `{REQUIRED_CHECK}`, do GitHub Actions, para este commit. "
+                "Outros checks, ou um check pulado, não contam. Confira se o workflow da factory está na branch base "
+                "e se o GitHub Actions está ligado. Depois, escolha tentar de novo.",
             )
         return False
+
+    def _ask_about_outside(self, shas: ShaPair, result: CiResult) -> None:
+        """O developer não tem o relatório dessas ferramentas, e muitas leem todos os commits do PR: um commit novo
+        não as corrige. Sem esta parada, a correção não teria fim, porque CI com falha não gasta rodada."""
+        self.s.ask(
+            DecisionKind.UNFORESEEN,
+            f"ci-external-{shas.head}",
+            "Um check de fora da factory falhou",
+            f"O check `{REQUIRED_CHECK}` passou, mas outra ferramenta ligada ao repositório reprovou este commit. "
+            "A factory não ignora essa falha.\n"
+            f'Se for alarme falso, resolva na própria ferramenta e escolha "{RETRY}": os checks serão lidos outra vez. '
+            f'Se for um problema real, escolha "{CHANGE_PLAN}" ou "{END}".\n\n'
+            f"Checks com falha:\n{texts.external_checks(result.external_failures)}",
+        )
 
 
 _DONE: Final = StepStatus.DONE

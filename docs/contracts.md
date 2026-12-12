@@ -210,8 +210,8 @@ O diagrama mostra o caminho principal; a tabela é a regra completa.
 | `draft` | `plan_confirmed` | `building` | pessoa, no form |
 | `building` | `developer_done` | `publishing` | agente chama `finish_step`; o código confere que há commit novo |
 | `publishing` | `change_refused` | `building` | código: segredo no commit ou conflito com a base |
-| `publishing` | `ci_failed` | `building` | GitHub |
-| `publishing` | `ci_passed` | `verifying` | GitHub |
+| `publishing` | `ci_failed` | `building` | GitHub: falha de check do GitHub Actions |
+| `publishing` | `ci_passed` | `verifying` | GitHub: check `factory` aprovado e nenhum outro pendente ou com falha |
 | `verifying` | `all_approved` | `review_gate` | código: três vereditos válidos do mesmo par de SHAs |
 | `verifying` | `rejected` | `building` | código, após os três terminarem |
 | `review_gate` | `gate_accepted` | `uat_gate` | pessoa, ou `auto` escolhido por ela |
@@ -237,6 +237,12 @@ Só o executor muda o estado. Os MCPs gravam pedidos e respostas, que ele consom
 - **Rodada.** `round_no` sobe a cada volta a `building` e a cada SHA novo. `rounds_used` conta os SHAs de head
   que receberam veredito válido de review ou teste. O limite usa `rounds_used`. CI com falha e veredito
   inválido não gastam rodada.
+- **CI.** O PR só passa com o check `factory` (`REQUIRED_CHECK`), do app `github-actions`, com `success` neste SHA,
+  e nenhum outro check ou commit status pendente ou com falha. Outro app ou um commit status com o mesmo nome não
+  serve. Sem ele por 10 min, o run vai a `waiting_person`.
+- **CI com falha.** Falha do GitHub Actions volta ao developer, só com os checks dele. Falha só de ferramenta de fora,
+  com o `factory` aprovado, abre a decisão `unforeseen`, com nome e link do check. "Tentar de novo" lê os checks outra
+  vez e nunca ignora a falha. Não há opção de passar por cima.
 - **SHA novo.** Os vereditos antigos ficam no registro, mas não valem. Agentes de verificação abertos são
   encerrados. Os três rodam de novo.
 - **Antes do push:** nenhum segredo nos commits, dependências aprovadas e nenhum caminho protegido. Dependência
@@ -283,6 +289,8 @@ Toda ação segue: grava a intenção → procura o efeito → age, se não acho
 | merge | PR já mesclado; o pedido leva o SHA esperado do head |
 | instalar ou voltar atrás | o comando pode repetir; depois roda o teste principal |
 | PR de reversão | PR na branch `factory/<run_id>-revert` |
+
+Pergunta que ficou aberta em uma queda, antes de o run parar, perde o valor se o run seguir sem ela.
 
 Na retomada, o executor fecha todo terminal `factory/<run_id>/...` que não corresponde a uma etapa em aberto.
 
