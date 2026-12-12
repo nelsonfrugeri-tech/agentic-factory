@@ -57,8 +57,8 @@ for line in sys.stdin:
 @pytest.fixture
 def harness(lab: Lab) -> ClaudeCodeHarness:
     """Usa os agentes, as skills e a política de verdade da factory, e mais uma skill de teste."""
-    for folder in ("agents", "defaults", "skills"):
-        if folder != "skills":
+    for folder in ("agent-kit/agents", "defaults", "agent-kit/skills"):
+        if folder != "agent-kit/skills":
             shutil.rmtree(lab.assets / folder)
         shutil.copytree(ROOT / folder, lab.assets / folder, dirs_exist_ok=True)
     server = script(lab.root / "mcp-falso", MCP_SERVER)
@@ -173,7 +173,7 @@ def test_headless_with_skill_specialist_denial_and_question(lab: Lab, harness: C
     assert outcome.transcript_path is not None
     (specialist_log,) = (outcome.transcript_path.with_suffix("") / "subagents").glob("agent-*.jsonl")
     skill_title = next(
-        line for line in (ROOT / "skills/implement/SKILL.md").read_text().splitlines() if line[:2] == "# "
+        line for line in (ROOT / "agent-kit/skills/implement/SKILL.md").read_text().splitlines() if line[:2] == "# "
     )
     assert skill_title in specialist_log.read_text()  # recebeu o conteúdo da skill, e não só o nome
 

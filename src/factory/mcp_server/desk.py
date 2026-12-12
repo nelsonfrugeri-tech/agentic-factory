@@ -130,7 +130,7 @@ class Desk:
     def discovery_guide(self) -> str:
         """O roteiro da conversa: o texto da skill discovery, sem o cabeçalho."""
         try:
-            text = (self.assets / "skills" / "discovery" / "SKILL.md").read_text(encoding="utf-8")
+            text = (self.assets / "agent-kit" / "skills" / "discovery" / "SKILL.md").read_text(encoding="utf-8")
         except (OSError, ValueError) as error:
             raise InvalidContractError("o roteiro da discovery está ilegível; reinstale a factory") from error
         found = _FRONTMATTER.match(text)

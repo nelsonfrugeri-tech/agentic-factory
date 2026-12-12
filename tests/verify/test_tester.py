@@ -430,7 +430,7 @@ def test_evidence_made_by_the_real_recorder_script_and_the_real_git_is_accepted(
     world: World, redactor: FakeRedactor, real_git_repo: tuple[Path, str]
 ) -> None:
     repo, sha = real_git_repo
-    script = assets_dir() / "skills/acceptance-testing/scripts/record_scenario.py"
+    script = assets_dir() / "agent-kit/skills/acceptance-testing/scripts/record_scenario.py"
     tw = OutWorld(world, sha=sha)
     shutil.rmtree(tw.out)
     tw.out.mkdir()

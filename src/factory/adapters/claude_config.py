@@ -38,7 +38,7 @@ TOOLS: Final[Mapping[str, tuple[str, ...]]] = {
     "factory": (),  # vem do servidor MCP, e não de --tools
 }
 _READ_ONLY: Final = frozenset({"read", "search"})
-_MAIN_AGENTS: Final = frozenset({"discoverer", *AgentRole})  # o resto de agents/ são os especialistas
+_MAIN_AGENTS: Final = frozenset({"discoverer", *AgentRole})  # o resto de agent-kit/agents/ são os especialistas
 TOOLS_BY_ROLE: Final[Mapping[AgentRole, frozenset[str]]] = {
     AgentRole.DEVELOPER: frozenset(TOOLS),
     AgentRole.TESTER: frozenset(TOOLS) - {"web"},
@@ -325,7 +325,7 @@ def _asset_files(assets: Path, task: AgentTask) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     skills = dict.fromkeys(task.skills)
     if task.role is AgentRole.DEVELOPER:
-        for file in sorted((assets / "agents").glob("*.md")):
+        for file in sorted((assets / "agent-kit" / "agents").glob("*.md")):
             if file.stem not in _MAIN_AGENTS:
                 files[f"plugin/agents/{file.name}"], needed = _specialist(file, task)
                 skills |= dict.fromkeys(needed)
@@ -335,7 +335,7 @@ def _asset_files(assets: Path, task: AgentTask) -> dict[str, bytes]:
 
 
 def _skill_files(assets: Path, skill: str) -> dict[str, bytes]:
-    source = assets / "skills" / skill
+    source = assets / "agent-kit" / "skills" / skill
     if not _NAME.fullmatch(skill) or not (source / "SKILL.md").is_file():
         raise PermanentError(f"skill não encontrada: {skill[:80]}")
     return {

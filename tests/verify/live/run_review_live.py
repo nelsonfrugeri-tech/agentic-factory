@@ -41,7 +41,9 @@ def plugin_dir(root: Path) -> Path:
     plugin = root / "plugin"
     shutil.rmtree(plugin, ignore_errors=True)
     shutil.copytree(
-        assets_dir() / "skills" / "review", plugin / "skills" / "review", ignore=shutil.ignore_patterns("SOURCES.md")
+        assets_dir() / "agent-kit" / "skills" / "review",
+        plugin / "skills" / "review",
+        ignore=shutil.ignore_patterns("SOURCES.md"),
     )
     (plugin / ".claude-plugin").mkdir()
     (plugin / ".claude-plugin" / "plugin.json").write_text('{"name": "factory", "version": "0.0.0"}')

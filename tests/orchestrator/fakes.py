@@ -938,10 +938,10 @@ def _access_rule(kind: AccessKind, target: str, extra: Sequence[ExtraAccess]) ->
 def create(root: Path, gates: str = "auto", max_rounds: int = 5, **state: object) -> World:
     """Projeto preparado, plano aprovado e nenhum executor ainda."""
     disk = Disk(root)
-    for folder in (disk.sim, disk.home, root / "assets" / "agents"):
+    for folder in (disk.sim, disk.home, root / "assets" / "agent-kit" / "agents"):
         folder.mkdir(parents=True)
     for role in AgentRole:
-        (root / "assets" / "agents" / f"{role}.md").write_text(
+        (root / "assets" / "agent-kit" / "agents" / f"{role}.md").write_text(
             f"---\nname: {role}\nskills:\n  - test\n---\nVocê é {role}.\n"
         )
     source = root / "repo" / "specs" / FEATURE

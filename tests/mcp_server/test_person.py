@@ -149,7 +149,7 @@ class Room:
         assets = tmp_path / "assets"
         (assets / "defaults").mkdir(parents=True)
         (assets / "defaults" / "access.yml").write_text("version: 3\n", encoding="utf-8")
-        self.skill = assets / "skills" / "discovery" / "SKILL.md"
+        self.skill = assets / "agent-kit" / "skills" / "discovery" / "SKILL.md"
         self.skill.parent.mkdir(parents=True)
         self.skill.write_text("---\nname: discovery\n---\n\n# Roteiro\n\na\n\n---\n\nb\n", encoding="utf-8")
         self.clock = FakeClock()
@@ -586,7 +586,7 @@ def test_discovery_without_a_guide_creates_no_draft(
 
 
 def test_shipped_guide_is_readable(room: Room) -> None:
-    room.skill.write_bytes((assets_dir() / "skills" / "discovery" / "SKILL.md").read_bytes())
+    room.skill.write_bytes((assets_dir() / "agent-kit" / "skills" / "discovery" / "SKILL.md").read_bytes())
     data = room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["data"]
     assert data["guide"].startswith("# ") and "check_plan" in data["guide"]
 

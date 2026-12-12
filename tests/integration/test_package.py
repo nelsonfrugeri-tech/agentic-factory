@@ -12,14 +12,15 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 ASSETS = (
-    "agents/developer.md",
+    "agent-kit/agents/developer.md",
     "defaults/access.yml",
     "defaults/gitleaks.toml",
     "infra/langfuse/compose.yaml",
     "infra/langfuse/.env.example",
-    "preset/preset.yml",
-    "skills/acceptance-testing/scripts/record_scenario.py",
-    "skills/discovery/SKILL.md",
+    "project-kit/factory-ci.yml",
+    "spec-kit-preset/factory-cycle/preset.yml",
+    "agent-kit/skills/acceptance-testing/scripts/record_scenario.py",
+    "agent-kit/skills/discovery/SKILL.md",
 )
 
 

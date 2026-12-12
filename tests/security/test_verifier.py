@@ -148,7 +148,7 @@ def test_tasks_have_the_least_access(project: Project) -> None:
         assert task.work_dir not in (code.work_dir, *code.read_dirs)
     for task in (code, *sessions):
         assert task.mode is LaunchMode.HEADLESS and task.output_schema is not None and not task.resume
-        assert all((ASSETS / "skills" / skill / "SKILL.md").is_file() for skill in task.skills)
+        assert all((ASSETS / "agent-kit" / "skills" / skill / "SKILL.md").is_file() for skill in task.skills)
 
 
 def test_scanners_run_once_per_attempt(project: Project) -> None:
@@ -354,7 +354,7 @@ def test_manipulation_is_not_hidden_by_another_bad_output(project: Project) -> N
 # ----------------------------------------------------------------------- testes de segurança
 
 
-RECORDER = ASSETS / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
+RECORDER = ASSETS / "agent-kit" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
 
 
 def record_attempt(ctx: VerificationContext, code: int = 3, scenario: str = "S-07", text: str = "negado") -> None:

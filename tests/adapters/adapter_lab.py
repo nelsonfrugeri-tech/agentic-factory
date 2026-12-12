@@ -103,22 +103,30 @@ class Lab:
 def make_lab(tmp_path: Path) -> Lab:
     root = tmp_path.resolve()
     assets, repo, worktree = root / "assets", root / "repo", root / "worktree"
-    for name in ("defaults", "agents", "skills/hello/references", "skills/hello/evals", "skills/code"):
+    for name in (
+        "defaults",
+        "agent-kit/agents",
+        "agent-kit/skills/hello/references",
+        "agent-kit/skills/hello/evals",
+        "agent-kit/skills/code",
+    ):
         (assets / name).mkdir(parents=True)
     (assets / "defaults/access.yml").write_text(
         "version: 3\nallow:\n  registries: [pypi.org, files.pythonhosted.org]\n"
     )
-    (assets / "agents/software-engineer.md").write_text(
+    (assets / "agent-kit/agents/software-engineer.md").write_text(
         "---\nname: software-engineer\ndescription: Escreve código\n"
         "tools: [read, search, edit, shell, web]\nskills: [code]\n---\nResponda curto.\n"
     )
-    (assets / "agents/developer.md").write_text("---\nname: developer\ntools: [read]\n---\nConstrua.\n")
-    (assets / "skills/code/SKILL.md").write_text("---\nname: code\ndescription: Código simples\n---\nCódigo simples.\n")
-    (assets / "skills/hello/SKILL.md").write_text(
+    (assets / "agent-kit/agents/developer.md").write_text("---\nname: developer\ntools: [read]\n---\nConstrua.\n")
+    (assets / "agent-kit/skills/code/SKILL.md").write_text(
+        "---\nname: code\ndescription: Código simples\n---\nCódigo simples.\n"
+    )
+    (assets / "agent-kit/skills/hello/SKILL.md").write_text(
         "---\nname: hello\ndescription: Diz a palavra combinada\n---\nLeia references/palavra.md e diga a palavra.\n"
     )
-    (assets / "skills/hello/references/palavra.md").write_text("caqui\n")
-    (assets / "skills/hello/evals/gabarito.md").write_text("resposta do teste\n")
+    (assets / "agent-kit/skills/hello/references/palavra.md").write_text("caqui\n")
+    (assets / "agent-kit/skills/hello/evals/gabarito.md").write_text("resposta do teste\n")
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
     (repo / "a.txt").write_text("um\n")

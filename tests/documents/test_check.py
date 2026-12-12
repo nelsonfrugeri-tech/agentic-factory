@@ -14,6 +14,8 @@ from factory.documents.check import PLAN_HEADINGS, SPEC_HEADINGS, TASKS_HEADINGS
 
 Edit = Callable[[Path, str, str], None]
 FILES = ("spec.md", "plan.md", "tasks.md", "team-build.md", "scenarios.json")
+PRESET_TEMPLATES = Path("spec-kit-preset") / "factory-cycle" / "templates"
+FIXTURES = Path(__file__).parent / "fixtures" / "templates"
 
 
 def _problems(feature: Path, harness: HarnessInfo) -> tuple[str, ...]:
@@ -176,7 +178,7 @@ def test_scenarios_file_can_be_checked_after_json_edit(feature: Path, harness: H
 
 
 def test_section_lists_agree_with_the_templates(repo: Path) -> None:
-    templates = repo / "templates"
+    templates = repo / PRESET_TEMPLATES
     assert tuple(md.titles((templates / "spec-template.md").read_text(encoding="utf-8"), 3)) == SPEC_HEADINGS
     assert tuple(md.titles((templates / "plan-template.md").read_text(encoding="utf-8"), 2)) == PLAN_HEADINGS
     assert tuple(md.titles((templates / "tasks-template.md").read_text(encoding="utf-8"), 2)) == TASKS_HEADINGS
@@ -184,10 +186,10 @@ def test_section_lists_agree_with_the_templates(repo: Path) -> None:
 
 def test_an_untouched_template_is_not_ready(repo: Path, harness: HarnessInfo, tmp_path: Path) -> None:
     for name in ("spec", "plan", "tasks"):
-        (tmp_path / f"{name}.md").write_text((repo / "templates" / f"{name}-template.md").read_text(encoding="utf-8"))
-    (tmp_path / "team-build.md").write_text((repo / "templates" / "team-build-template.md").read_text(encoding="utf-8"))
-    (tmp_path / "scenarios.json").write_text(
-        (repo / "templates" / "scenarios-template.json").read_text(encoding="utf-8")
-    )
+        (tmp_path / f"{name}.md").write_text(
+            (repo / PRESET_TEMPLATES / f"{name}-template.md").read_text(encoding="utf-8")
+        )
+    (tmp_path / "team-build.md").write_text((FIXTURES / "team-build-template.md").read_text(encoding="utf-8"))
+    (tmp_path / "scenarios.json").write_text((FIXTURES / "scenarios-template.json").read_text(encoding="utf-8"))
     found = check_feature(tmp_path, [harness])
     assert any("marcador" in p for p in found)

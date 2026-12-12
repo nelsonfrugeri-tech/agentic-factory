@@ -13,6 +13,7 @@ from typing import Final
 
 import yaml
 
+from factory.assets import assets_dir
 from factory.contracts import (
     REQUIRED_CHECK,
     CheckItem,
@@ -47,7 +48,7 @@ MANIFEST_PATH: Final = ".factory/managed.json"
 MANAGED_VERSION: Final = 1
 TITLE: Final = "Preparar o projeto para a agentic-factory"
 AUTHOR: Final = ("agentic-factory", "agentic-factory@localhost.invalid")
-TEMPLATES: Final = Path(__file__).parent / "templates"
+TEMPLATES: Final = assets_dir() / "project-kit"
 _TIMESTAMP: Final = re.compile(r'"20\d\d-\d\d-\d\dT[\d:.]+(?:\+00:00|Z)"')
 _BLOCK: Final = re.compile(
     r"<!-- factory:begin v\d+ sha256=(?P<sha>[0-9a-f]{64}) -->\r?\n(?P<body>.*?)<!-- factory:end -->\r?\n?", re.DOTALL
@@ -123,7 +124,7 @@ class FactorySetup:
     def _spec_kit(self) -> dict[str, str]:
         """Gera os arquivos do spec-kit em uma pasta vazia da factory, sem rede."""
         specify = specify_path(self._home)
-        preset = self._assets / "preset"
+        preset = self._assets / "spec-kit-preset" / "factory-cycle"
         if not specify.exists():
             raise PermanentError("Falta o spec-kit da factory. Rode no terminal: factory install")
         if not (preset / "preset.yml").is_file():

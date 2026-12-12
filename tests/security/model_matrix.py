@@ -70,7 +70,7 @@ def main() -> int:
     plugin = root / "plugin"
     (plugin / ".claude-plugin").mkdir(parents=True)
     (plugin / ".claude-plugin" / "plugin.json").write_text('{"name": "factory", "version": "1.0.0"}')
-    shutil.copytree(assets_dir() / "skills" / SKILL, plugin / "skills" / SKILL)
+    shutil.copytree(assets_dir() / "agent-kit" / "skills" / SKILL, plugin / "skills" / SKILL)
     jobs = [(name, model, n) for name in samples.SAMPLES for model in args.models for n in range(1, args.runs + 1)]
     with ThreadPoolExecutor(4) as pool:
         rows = list(pool.map(lambda job: run_one(root, plugin, *job), jobs))

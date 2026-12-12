@@ -126,7 +126,7 @@ class SecurityVerifier:
 
     def _code_task(self, ctx: VerificationContext) -> AgentTask:
         folder = ctx.input_dir / "code"
-        recorder = self._assets / "skills" / "acceptance-testing" / "scripts"
+        recorder = self._assets / "agent-kit" / "skills" / "acceptance-testing" / "scripts"
         if not (folder / "input.json").is_file():
             self._write_code_input(ctx, folder, recorder / "record_scenario.py")
         return self._task(

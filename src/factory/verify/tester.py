@@ -72,7 +72,7 @@ class TestVerifier:
         step_id = step_id_of(ctx, StepName.TEST)
         if any(o.step_id == step_id for o in done):
             return NextTasks(tasks=())
-        if not (self._assets / "skills" / SKILL / "SKILL.md").is_file():
+        if not (self._assets / "agent-kit" / "skills" / SKILL / "SKILL.md").is_file():
             raise PermanentError(f"a skill {SKILL} não está nos assets")
         scenarios = ctx.frozen_dir / "scenarios.json"
         prompt = PROMPT.format(sha=ctx.shas.head, skill=SKILL, scenarios=scenarios, out=OUT_DIR)

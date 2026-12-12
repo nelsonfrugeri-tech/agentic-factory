@@ -16,7 +16,7 @@ from github_samples import git
 
 from factory.assets import assets_dir
 
-RECORDER = assets_dir() / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
+RECORDER = assets_dir() / "agent-kit" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
 
 GOOD_APP = """#!/usr/bin/env python3
 import sys

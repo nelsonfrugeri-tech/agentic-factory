@@ -352,7 +352,9 @@ def test_new_factory_version_updates_only_untouched_files(project, mac):
     project.merge()
     edited = ".claude/skills/speckit-plan/SKILL.md"
     project.commit({edited: "plano da pessoa\n", "AGENTS.md": (project.root / "AGENTS.md").read_text() + "\nFim.\n"})
-    (mac.assets / "preset" / "preset.yml").write_text("preset: {id: factory-cycle, version: 2}\n")
+    (mac.assets / "spec-kit-preset" / "factory-cycle" / "preset.yml").write_text(
+        "preset: {id: factory-cycle, version: 2}\n"
+    )
     plan = project.plan()
     changed = {item.path: item.replaces for item in plan.files}
     assert changed == {".specify/presets/factory-cycle/preset.yml": True, ".factory/managed.json": True}
@@ -390,7 +392,7 @@ def test_missing_workflow_scope_stops_before_push(project, mac):
 
 
 def test_missing_preset_or_specify_is_explained(project, mac):
-    (mac.assets / "preset" / "preset.yml").unlink()
+    (mac.assets / "spec-kit-preset" / "factory-cycle" / "preset.yml").unlink()
     with pytest.raises(PermanentError, match="preset"):
         project.plan()
     specify_path(mac.factory).unlink()

@@ -122,14 +122,14 @@ class Agents:
 
     def role_brief(self, role: AgentRole) -> tuple[str, tuple[str, ...]]:
         """O texto do papel e as skills dele, que existem nos assets."""
-        path = self.s.ports.assets / "agents" / f"{role}.md"
+        path = self.s.ports.assets / "agent-kit" / "agents" / f"{role}.md"
         try:
             _, front, body = path.read_text("utf-8").split("---\n", 2)
             names = yaml.safe_load(front).get("skills") or []
         except (OSError, ValueError, AttributeError, yaml.YAMLError) as error:
-            raise PermanentError(f"agents/{role}.md ausente ou ilegível; reinstale a factory") from error
+            raise PermanentError(f"agent-kit/agents/{role}.md ausente ou ilegível; reinstale a factory") from error
         return body.strip(), tuple(
-            name for name in names if (self.s.ports.assets / "skills" / name / "SKILL.md").is_file()
+            name for name in names if (self.s.ports.assets / "agent-kit" / "skills" / name / "SKILL.md").is_file()
         )
 
     def start(self, task: AgentTask, sha: str) -> None:

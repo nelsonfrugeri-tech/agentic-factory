@@ -11,7 +11,7 @@ import yaml
 from factory.documents import load_factory_config
 
 ROOT = Path(__file__).parents[2]
-TEMPLATE = ROOT / "src" / "factory" / "setup" / "templates" / "factory-ci.yml"
+TEMPLATE = ROOT / "project-kit" / "factory-ci.yml"
 CI = ROOT / ".github" / "workflows" / "factory.yml"
 
 

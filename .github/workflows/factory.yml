@@ -1,4 +1,4 @@
-# O check "factory" é exigido antes do merge. Mesma forma de src/factory/setup/templates/factory-ci.yml,
+# O check "factory" é exigido antes do merge. Mesma forma de project-kit/factory-ci.yml,
 # com os tipos, o lint e o motivo de cada teste pulado.
 name: factory
 

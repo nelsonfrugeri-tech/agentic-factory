@@ -16,19 +16,19 @@ provides:
     - type: "template"
       name: "plan-template"
       file: "templates/plan-template.md"
-      description: "Plan template of the factory (copy of templates/plan-template.md)"
+      description: "Plan template of the factory"
       replaces: "plan-template"
 
     - type: "template"
       name: "spec-template"
       file: "templates/spec-template.md"
-      description: "Spec format of the factory (copy of templates/spec-template.md)"
+      description: "Spec format of the factory"
       replaces: "spec-template"
 
     - type: "template"
       name: "tasks-template"
       file: "templates/tasks-template.md"
-      description: "Tasks format tied to acceptance criteria (copy of templates/tasks-template.md)"
+      description: "Tasks format tied to acceptance criteria"
       replaces: "tasks-template"
 
     - type: "command"

@@ -109,9 +109,14 @@ def archive(program: bytes = FACTORY_PROGRAM) -> bytes:
 @pytest.fixture
 def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     home, programs, assets = tmp_path / "home", tmp_path / "bin", tmp_path / "assets"
-    for folder in (home / ".codex", programs, assets / "preset", assets / "infra" / "langfuse"):
+    for folder in (
+        home / ".codex",
+        programs,
+        assets / "spec-kit-preset" / "factory-cycle",
+        assets / "infra" / "langfuse",
+    ):
         folder.mkdir(parents=True)
-    (assets / "preset" / "preset.yml").write_text("preset: {id: factory-cycle}\n")
+    (assets / "spec-kit-preset" / "factory-cycle" / "preset.yml").write_text("preset: {id: factory-cycle}\n")
     (assets / "infra" / "langfuse" / ".env.example").write_bytes(
         (REPOSITORY / "infra" / "langfuse" / ".env.example").read_bytes()
     )

@@ -14,17 +14,17 @@ REPO = Path(__file__).resolve().parents[2]
 
 def _skill(tmp_path: Path) -> Path:
     folder = tmp_path / "skills" / "implement"
-    shutil.copytree(REPO / "skills" / "implement", folder)
+    shutil.copytree(REPO / "agent-kit" / "skills" / "implement", folder)
     return folder
 
 
 def _agent(tmp_path: Path) -> tuple[Path, Path]:
     skills = tmp_path / "skills"
     for name in ("implement", "python", "test", "answer-review", "environment"):
-        shutil.copytree(REPO / "skills" / name, skills / name)
+        shutil.copytree(REPO / "agent-kit" / "skills" / name, skills / name)
     target = tmp_path / "agents" / "developer.md"
     target.parent.mkdir()
-    shutil.copy(REPO / "agents" / "developer.md", target)
+    shutil.copy(REPO / "agent-kit" / "agents" / "developer.md", target)
     return target, skills
 
 

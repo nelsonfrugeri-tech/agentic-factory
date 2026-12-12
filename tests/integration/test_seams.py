@@ -55,6 +55,7 @@ def test_every_module_hashes_a_verdict_the_same_way() -> None:
 @pytest.mark.parametrize("module", sorted(path.name for path in SOURCE.iterdir() if (path / "__init__.py").is_file()))
 def test_modules_import_only_what_the_contract_allows(module: str) -> None:
     allowed = {"contracts", module} | ({"documents"} if module in DOCUMENTS_READERS else set())
+    allowed |= {"assets"} if module == "setup" else set()
     for path in (SOURCE / module).rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = [node.module or ""] if isinstance(node, ast.ImportFrom) else []

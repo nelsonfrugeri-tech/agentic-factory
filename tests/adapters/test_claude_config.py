@@ -156,7 +156,7 @@ def test_specialist_gets_real_tool_names_and_never_more_than_the_developer(lab: 
         lab.developer()
     )
     assert "tools:\n- Read\n" in header(lab.task(AgentRole.DEVELOPER, ("read",)))
-    (lab.assets / "agents/software-engineer.md").write_text("sem cabeçalho")
+    (lab.assets / "agent-kit/agents/software-engineer.md").write_text("sem cabeçalho")
     with pytest.raises(PermanentError):
         prepare(lab, claude, lab.developer())
 
