@@ -43,6 +43,8 @@ aparecem no relatório final para confirmação.
 | D23 | O buscador de segredos recebe só o texto novo, sem nome de arquivo | varrer a pasta | as regras padrão pulam arquivos pelo nome, e o agente escolhe os nomes |
 | D24 | `start_discovery` devolve em `guide` o texto da skill `discovery` | instalar a skill no harness ou no projeto da pessoa | funciona em qualquer harness, e a versão é sempre a da factory |
 | D25 | A pasta da feature é a que `start_discovery` informa | o comando do spec-kit escolhe o nome | a conferência e a aprovação leem essa pasta |
+| D26 | O agente pode compilar pacote dentro da sandbox; a regra "só pacote pronto" é cobrada no `uv.lock`, antes do push | `UV_NO_BUILD=1` no agente | com ela, nem o próprio projeto instala; a sandbox já limita o que a compilação alcança |
+| D27 | A pessoa confia na pasta do projeto abrindo o Claude Code nela uma vez | responder ao aviso por ela, ou login próprio da factory | a confiança é da pessoa; quem conversa no projeto já passou por isso |
 
 ## Contradições e critérios que não dão para testar como escritos
 
@@ -86,14 +88,14 @@ Por isso `run_status` mostra só o run ativo ou o informado.
 
 ## A confirmar na construção
 
-| Inferência ou lacuna | Teste | Dona | Se falhar |
+| Inferência ou lacuna | Teste | Dona | Se falhar, ou resposta |
 |---|---|---|---|
-| O Orca abre terminal em pasta que não é worktree | abrir o reviewer em `work/` | T4 | worktree vazio só para ele |
-| `--session-id` funciona com a configuração isolada | abrir, matar e retomar | T4 | ler o ID na saída |
-| O reviewer continua isolado com a sessão gravada | repetir as 5 tentativas de fuga | T7 | voltar a decidir o AC-04 |
-| Tokens e especialistas aparecem na conversa interativa | comparar com uma execução sem interação | T4 | "não informado" |
-| Teste de fuga cabe nos 60 s do AC-03 | medir | T4 | rodar antes do form |
-| Listas da configuração global não se somam às da factory | config global com permissão e hook plantados | T4 | o agente não abre |
+| O Orca abre terminal em pasta que não é worktree | abrir o reviewer em `work/` | T4 | **Respondido:** não abre sozinho; funciona com a pasta `runs/` registrada no Orca, o que o adaptador faz |
+| `--session-id` funciona com a configuração isolada | abrir, matar e retomar | T4 | **Respondido:** sim, sem interação, inclusive matar e retomar; falta o modo interativo |
+| O reviewer continua isolado com a sessão gravada | repetir as 5 tentativas de fuga | T7 | **Respondido:** sim, 5 de 5 fugas negadas |
+| Tokens e especialistas aparecem na conversa interativa | comparar com uma execução sem interação | T4 | **Em parte:** aparecem sem interação e batem com o total do harness; falta o modo interativo |
+| Teste de fuga cabe nos 60 s do AC-03 | medir | T4 | **Respondido:** 3 a 6 s por papel; o pior caso foi 8,5 s |
+| Listas da configuração global não se somam às da factory | config global com permissão e hook plantados | T4 | **Respondido:** permissão, hook e MCP plantados não entraram |
 | O relógio monotônico para quando o Mac dorme | pôr para dormir durante um run | T3 | detectar por salto entre ciclos |
 | A proteção da branch existe no plano do GitHub em uso | `configure_repository` | T5 | o código confere a base antes do merge, com uma janela curta de risco |
 
