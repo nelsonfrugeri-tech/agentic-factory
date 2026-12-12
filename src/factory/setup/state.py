@@ -12,7 +12,7 @@ from factory.contracts import InvalidContractError, PermanentError
 from factory.setup.files import read, write
 
 STATE_SCHEMA = 1
-DATA = ("runs", "mirrors", "factory.db", "factory.db-wal", "factory.db-shm")
+DATA = ("runs", "deliveries", "mirrors", "factory.db", "factory.db-wal", "factory.db-shm")
 
 
 @dataclass(slots=True)

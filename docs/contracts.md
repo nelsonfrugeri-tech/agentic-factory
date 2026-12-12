@@ -44,11 +44,15 @@ def open_person_registry(home: Path, clock: Clock) -> PersonRegistry: ...
 def open_agent_registry(home: Path, step_id: str, clock: Clock) -> AgentRegistry: ...
 def open_executor_registry(home: Path, clock: Clock) -> ExecutorRegistry: ...
 
+
 # github
-class GhCli:         # GitHub
+class GhCli:  # GitHub
     def __init__(self, home: Path, redactor: Redactor, gh: str = "gh", git: str = "git") -> None: ...
+
+
 class GitWorkspace:  # Workspace
     def __init__(self, git: str = "git") -> None: ...
+
 
 # orchestrator
 @dataclass(frozen=True)
@@ -68,55 +72,99 @@ class Ports:
     redactor: Redactor
     commands: CommandRunner
     access_rule: Callable[[AccessKind, str, Sequence[ExtraAccess]], AccessStatus]
+
+
 def run_executor(ports: Ports, run_id: str) -> None: ...
+
+
 class ProcessLauncher:  # ExecutorLauncher
     def __init__(self, home: Path, argv: Sequence[str], clock: Clock) -> None: ...  # argv recebe o run_id no fim
+
+
 class SubprocessRunner: ...  # CommandRunner, sem argumentos
+
 
 # adapters
 class SystemClock: ...  # Clock, sem argumentos
+
+
 class ClaudeCodeHarness:
-    def __init__(self, home: Path, assets: Path, agent_mcp_argv: Sequence[str], redactor: Redactor,
-                 claude: str = "claude") -> None: ...  # agent_mcp_argv recebe o step_id no fim
+    def __init__(
+        self, home: Path, assets: Path, agent_mcp_argv: Sequence[str], redactor: Redactor, claude: str = "claude"
+    ) -> None: ...  # agent_mcp_argv recebe o step_id no fim
+
+
 class OrcaCli:
     def __init__(self, executable: Path | None = None) -> None: ...
+
+
 class LangfuseHistory:
     def __init__(self, env_file: Path, redactor: Redactor, clock: Clock) -> None: ...
 
+
 # guards
 class TextRedactor: ...  # Redactor, sem argumentos
+
+
 class LockfileGuard:
     def __init__(self, policy_file: Path, clock: Clock) -> None: ...
+
+
 class GitleaksScanner:
     def __init__(self, executable: Path, config: Path) -> None: ...
+
+
 def access_rule(policy_file: Path) -> Callable[[AccessKind, str, Sequence[ExtraAccess]], AccessStatus]: ...
 
+
 # mcp_server
-def serve_person(home: Path, assets: Path, registry: PersonRegistry, launcher: ExecutorLauncher,
-                 harnesses: Mapping[str, Harness], orca: Orca, history: History, setup: ProjectSetup,
-                 workspace: Workspace, clock: Clock) -> None: ...  # stdio
+def serve_person(
+    home: Path,
+    assets: Path,
+    registry: PersonRegistry,
+    launcher: ExecutorLauncher,
+    harnesses: Mapping[str, Harness],
+    orca: Orca,
+    history: History,
+    setup: ProjectSetup,
+    workspace: Workspace,
+    clock: Clock,
+) -> None: ...  # stdio
 def serve_agent(registry: AgentRegistry, history: History, project_id: str) -> None: ...  # stdio
+
 
 # setup
 class FactorySetup:  # ProjectSetup
     def __init__(self, home: Path, assets: Path, github: GitHub, clock: Clock) -> None: ...
-def install(home: Path, assets: Path, argv: Sequence[str]) -> int: ...  # interativo no terminal; --yes, --harness, --dry-run
+
+
+def install(
+    home: Path, assets: Path, argv: Sequence[str]
+) -> int: ...  # interativo no terminal; --yes, --harness, --dry-run
 def uninstall(home: Path, argv: Sequence[str]) -> int: ...
 def doctor(home: Path, assets: Path, project: Path | None) -> int: ...
+
 
 # documents: erro de formato levanta InvalidContractError, com arquivo e campo
 def load_team_build(path: Path) -> TeamBuild: ...
 def render_team_build(team: TeamBuild, status: str) -> str: ...
 def load_factory_config(path: Path) -> FactoryConfig: ...
 def load_scenarios(path: Path) -> tuple[Scenario, ...]: ...
-def check_feature(feature_dir: Path, harnesses: Sequence[HarnessInfo]) -> tuple[str, ...]: ...  # vazio: pronto para aprovar
+def check_feature(
+    feature_dir: Path, harnesses: Sequence[HarnessInfo]
+) -> tuple[str, ...]: ...  # vazio: pronto para aprovar
 def plan_snapshot(feature_dir: Path, revision: int, gates: Gates) -> PlanSnapshot: ...
+
 
 # verify e security: Verifier
 class ReviewVerifier:
     def __init__(self, assets: Path, redactor: Redactor) -> None: ...
+
+
 class TestVerifier:
     def __init__(self, assets: Path, redactor: Redactor) -> None: ...
+
+
 class SecurityVerifier:
     def __init__(self, assets: Path, secrets: SecretScanner, redactor: Redactor, bandit: Sequence[str]) -> None: ...
 ```
@@ -542,7 +590,7 @@ lockfile: uv.lock
 coverage_artifact: coverage-json
 protected_paths: [".github/**", ".factory/**", ".claude/**", ".mcp.json", "factory.yml", "AGENTS.md", "CLAUDE.md"]
 delivery:
-  install: "uv tool install --force git+https://github.com/OWNER/REPO@{ref}"
+  install: "uv tool install --force --exclude-newer '7 days' git+https://github.com/OWNER/REPO@{ref}"
   smoke: "app --version"
   uninstall: "uv tool uninstall app"
 ```
@@ -655,6 +703,7 @@ $FACTORY_HOME/
 ├── tools/                             Gitleaks e specify-cli
 ├── setup/                             repositório próprio da preparação de projetos
 ├── mirrors/<owner>__<repo>.git        espelho usado no push
+├── deliveries/<owner>__<repo>.json    última versão que funcionou, para voltar atrás
 └── runs/<run_id>/
     ├── executor.lock
     ├── frozen/<revisão>/              spec, plano, tarefas, time e cenários aprovados

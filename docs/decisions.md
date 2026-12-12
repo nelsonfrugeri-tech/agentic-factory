@@ -45,6 +45,7 @@ aparecem no relatório final para confirmação.
 | D25 | A pasta da feature é a que `start_discovery` informa | o comando do spec-kit escolhe o nome | a conferência e a aprovação leem essa pasta |
 | D26 | O agente pode compilar pacote dentro da sandbox; a regra "só pacote pronto" é cobrada no `uv.lock`, antes do push | `UV_NO_BUILD=1` no agente | com ela, nem o próprio projeto instala; a sandbox já limita o que a compilação alcança |
 | D27 | A pessoa confia na pasta do projeto abrindo o Claude Code nela uma vez | responder ao aviso por ela, ou login próprio da factory | a confiança é da pessoa; quem conversa no projeto já passou por isso |
+| D28 | A entrega instala com `--exclude-newer '7 days'` | seguir o `uv.lock` | `uv tool install` ignora o lock; assim a espera mínima vale também na entrega |
 
 ## Contradições e critérios que não dão para testar como escritos
 

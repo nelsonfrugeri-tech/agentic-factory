@@ -8,7 +8,8 @@ Você precisa de um Mac com [uv](https://docs.astral.sh/uv/), [gh](https://cli.g
 Abra o terminal e rode:
 
 ```sh
-uv tool install git+https://github.com/nelsonfrugeri-tech/agentic-factory && factory install
+uv tool install --exclude-newer '7 days' git+https://github.com/nelsonfrugeri-tech/agentic-factory
+factory install
 ```
 
 O instalador:

@@ -154,7 +154,7 @@ def test_factory_yml_has_every_field_of_the_contract(project, tmp_path):
     assert data["health"] == "uv run demo --help"
     assert data["coverage_artifact"] == "coverage-json"
     assert data["delivery"] == {
-        "install": "uv tool install --force git+https://github.com/OWNER/demo@{ref}",
+        "install": "uv tool install --force --exclude-newer '7 days' git+https://github.com/OWNER/demo@{ref}",
         "smoke": "demo --help",
         "uninstall": "uv tool uninstall demo",
     }

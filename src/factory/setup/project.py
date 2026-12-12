@@ -18,6 +18,8 @@ from factory.setup.commands import Done, run
 CONFIG_PATH: Final = "factory.yml"
 CI_PATH: Final = ".github/workflows/factory.yml"
 PRESETS_PATH: Final = ".specify/presets"
+# O uv não lê o uv.lock nesta instalação: a espera de 7 dias vai no comando.
+UV_TOOL_INSTALL: Final = "uv tool install --force --exclude-newer '7 days'"
 PROTECTED: Final = (
     ".github/**",
     ".factory/**",
@@ -169,7 +171,7 @@ def detect(tree: Tree, project_id: str, base_branch: str) -> FactoryConfig:
         coverage_artifact="coverage-json",
         protected_paths=PROTECTED,
         delivery=DeliveryConfig(
-            install=f"uv tool install --force git+https://github.com/{project_id}@{{ref}}" if script else "",
+            install=f"{UV_TOOL_INSTALL} git+https://github.com/{project_id}@{{ref}}" if script else "",
             smoke=f"{script} --help" if script else "",
             uninstall=f"uv tool uninstall {name}" if script else "",
         ),

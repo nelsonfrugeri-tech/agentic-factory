@@ -447,6 +447,27 @@ def test_runs_leave_only_with_explicit_confirmation(mac, answers: Callable[..., 
     assert not mac.factory.exists()
 
 
+def test_delivery_records_follow_the_runs(mac):
+    """`deliveries/` diz qual foi a última versão boa: some só com os runs e nunca impede reinstalar."""
+    record = mac.factory / "deliveries" / "OWNER__REPO.json"
+    mac.install()
+    record.parent.mkdir()
+    record.write_text("{}")
+    assert mac.uninstall() == 0
+    assert record.read_text() == "{}"
+
+    assert mac.install() == 0
+    assert record.exists()
+    assert mac.uninstall("--yes", "--delete-runs") == 0
+    assert not mac.factory.exists()
+
+
+def test_install_accepts_a_folder_with_only_delivery_records(mac):
+    """Sobra de uma versão que não apagava esta pasta."""
+    (mac.factory / "deliveries").mkdir(parents=True)
+    assert mac.install() == 0
+
+
 def test_uninstall_waits_for_a_live_run(mac):
     mac.install()
     run = mac.factory / "runs" / "r-1"

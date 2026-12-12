@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from github_samples import FakeGitHub, commit, git
+
+from factory.contracts import PermanentError, ShaPair
+from factory.github import GitWorkspace
+
+
+@pytest.fixture
+def tree(hub: FakeGitHub) -> Path:
+    return hub.worktree("run-1", hub.base)
+
+
+def test_worktree_limpo_ignora_so_o_pedido(hub: FakeGitHub, tree: Path) -> None:
+    space = GitWorkspace()
+    assert space.head(tree) == hub.base
+    assert space.is_clean(tree, ())
+    (tree / ".factory-out").mkdir()
+    (tree / ".factory-out" / "r.json").write_text("{}")
+    assert space.is_clean(tree, (".factory-out",))
+    assert not space.is_clean(tree, ())
+    (tree / ".factory-outro").write_text("x")
+    assert not space.is_clean(tree, (".factory-out",))
+
+
+def test_caminhos_alterados_com_renomeacao_e_acento(hub: FakeGitHub, tree: Path) -> None:
+    git(tree, "mv", "app.py", "ação nova.py")
+    sha = commit(tree, {"b.py": "b"})
+    assert sorted(GitWorkspace().changed_paths(tree, ShaPair(sha, hub.base))) == ["app.py", "ação nova.py", "b.py"]
+
+
+def test_spec_congelada_entra_uma_vez_e_nao_leva_o_resto(hub: FakeGitHub, tree: Path, tmp_path: Path) -> None:
+    source = tmp_path / "spec.md"
+    source.write_text("spec")
+    (tree / "solto.py").write_text("não entra")
+    space = GitWorkspace()
+    first = space.commit_frozen_spec(tree, {"specs/003-x/spec.md": source})
+    assert first != hub.base
+    assert space.commit_frozen_spec(tree, {"specs/003-x/spec.md": source}) == first
+    assert space.changed_paths(tree, ShaPair(first, hub.base)) == ["specs/003-x/spec.md"]
+
+
+@pytest.mark.parametrize("name", ["../fora.md", "/abs.md", ".git/config", "link/spec.md", "arquivo-link"])
+def test_spec_congelada_nao_sai_do_worktree(tree: Path, tmp_path: Path, name: str) -> None:
+    outside = tmp_path / "fora"
+    outside.mkdir()
+    (outside / "alvo").write_text("original")
+    (tree / "link").symlink_to(outside)
+    (tree / "arquivo-link").symlink_to(outside / "alvo")
+    source = tmp_path / "spec.md"
+    source.write_text("spec")
+    with pytest.raises(PermanentError):
+        GitWorkspace().commit_frozen_spec(tree, {name: source})
+    assert [path.name for path in outside.iterdir()] == ["alvo"]
+    assert (outside / "alvo").read_text() == "original"
+
+
+def test_juntar_a_base(hub: FakeGitHub, tree: Path) -> None:
+    space = GitWorkspace()
+    mine = commit(tree, {"novo.py": "n"})
+    base = commit(hub.clone, {"base.py": "b"})
+    merged = space.merge_base_into(tree, base)
+    assert merged not in (None, mine, base)
+    assert (tree / "base.py").exists() and (tree / "novo.py").exists()
+    assert space.merge_base_into(tree, base) == merged
+
+
+def test_conflito_desfaz_a_tentativa(hub: FakeGitHub, tree: Path) -> None:
+    space = GitWorkspace()
+    mine = commit(tree, {"app.py": "meu"})
+    base = commit(hub.clone, {"app.py": "dela"})
+    assert space.merge_base_into(tree, base) is None
+    assert space.head(tree) == mine and space.is_clean(tree, ())
+
+
+def test_juncao_interrompida_e_refeita(hub: FakeGitHub, tree: Path) -> None:
+    commit(tree, {"novo.py": "n"})
+    base = commit(hub.clone, {"base.py": "b"})
+    git(tree, "merge", "--no-commit", "--no-ff", base)
+    assert GitWorkspace().merge_base_into(tree, base) is not None
+    assert GitWorkspace().is_clean(tree, ())
+
+
+def test_commit_ausente_nao_vira_conflito(tree: Path) -> None:
+    with pytest.raises(PermanentError, match="não está no repositório"):
+        GitWorkspace().merge_base_into(tree, "f" * 40)
+
+
+def test_nada_configurado_no_repositorio_executa(hub: FakeGitHub, tree: Path, tmp_path: Path) -> None:
+    trap = tmp_path / "executou"
+    command = f"touch {trap}; cat"
+    for key in ("filter.x.clean", "filter.x.smudge", "filter.x.process", "merge.x.driver", "diff.x.textconv"):
+        git(hub.clone, "config", key, command)
+    for key in ("diff.external", "core.fsmonitor", "gpg.program", "core.pager", "core.editor"):
+        git(hub.clone, "config", key, command)
+    git(hub.clone, "config", "filter.x.required", "true")
+    git(hub.clone, "config", "commit.gpgSign", "true")
+    hooks = hub.clone / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    for name in ("pre-commit", "post-commit", "commit-msg", "pre-merge-commit", "post-merge", "reference-transaction"):
+        (hooks / name).write_text(f"#!/bin/sh\ntouch {trap}\n")
+        (hooks / name).chmod(0o755)
+    (hub.clone / ".git" / "info").mkdir(exist_ok=True)
+    (hub.clone / ".git" / "info" / "attributes").write_text("* filter=x diff=x merge=x\n")
+    trap.unlink(missing_ok=True)
+
+    space = GitWorkspace()
+    (tree / "app.py").write_text("um\ndois\nquatro\n")
+    source = tmp_path / "spec.md"
+    source.write_text("spec")
+    sha = space.commit_frozen_spec(tree, {"app.py": source})
+    space.is_clean(tree, ())
+    space.changed_paths(tree, ShaPair(sha, hub.base))
+    other = git(hub.clone, "commit-tree", f"{hub.base}^{{tree}}", "-p", hub.base, "-m", "outra")
+    trap.unlink(missing_ok=True)
+    space.merge_base_into(tree, other)
+    space.head(tree)
+    assert not trap.exists()
+
+
+def test_mudanca_rastreada_sem_commit_e_diferente_de_arquivo_solto(hub: FakeGitHub, tree: Path) -> None:
+    space = GitWorkspace()
+    (tree / "app.egg-info").mkdir()
+    (tree / "app.egg-info" / "PKG-INFO").write_text("gerado")
+    (tree / ".coverage").write_text("gerado")
+    assert space.uncommitted(tree) == []
+    (tree / "app.py").write_text("sem commit")
+    assert space.uncommitted(tree) == ["app.py"]
+
+
+def test_arquivo_lido_do_commit_e_nao_da_pasta(hub: FakeGitHub, tree: Path) -> None:
+    sha = commit(tree, {"uv.lock": "do commit\n", "ação nova.lock": "x"})
+    (tree / "uv.lock").write_text("da pasta")
+    space = GitWorkspace()
+    assert space.file_at(tree, sha, "uv.lock") == b"do commit\n"
+    assert space.file_at(tree, sha, "ação nova.lock") == b"x"
+    assert space.file_at(tree, sha, "nao-existe.lock") is None
+    assert space.file_at(tree, sha, "*.lock") is None
+
+
+def test_link_no_lugar_do_arquivo_nao_e_lido(hub: FakeGitHub, tree: Path) -> None:
+    (tree / "uv.lock").symlink_to("/etc/hosts")
+    git(tree, "add", "--all")
+    git(tree, "commit", "--quiet", "--message", "link")
+    assert GitWorkspace().file_at(tree, git(tree, "rev-parse", "HEAD"), "uv.lock") is None
