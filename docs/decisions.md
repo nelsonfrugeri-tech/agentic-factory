@@ -1,0 +1,103 @@
+# Decisões e pontos em aberto da T2
+
+Base: specs 001 e 002, testes de risco, protótipos e documentação oficial lida em 2026-12-12.
+"Fato" foi lido na fonte citada. "Inferência" ainda precisa do teste indicado.
+
+## Precisam da opinião do usuário
+
+| # | O que a pessoa vê | Proposta | Alternativa |
+|---|---|---|---|
+| U1 | Se o executor morrer com a conversa fechada, o run espera até ela abrir o Claude Code ou o Codex | aceitar nesta entrega | serviço do macOS que religa sozinho: mais uma coisa instalada no Mac |
+| U2 | No reviewer e no security, a pessoa lê ao vivo, mas só conversa depois do veredito | aceitar: é o modo que passou no teste de isolamento | modo interativo: cumpre o AC-31 ao pé da letra, mas exige repetir esse teste |
+| U3 | Sessão em "alerta" para o run e pergunta à pessoa | aceitar: corrigir o código não apaga o alerta, e houve 1 alarme falso em 12 | devolver ao developer: repetiria o alerta até o limite |
+
+Em 2026-12-12 a pessoa deu autonomia para terminar a entrega. A construção segue as três propostas, e elas
+aparecem no relatório final para confirmação.
+
+## Decisões tomadas
+
+| # | Decisão | Descartado | Motivo |
+|---|---|---|---|
+| D1 | Trava por `flock`, mais número de época | prazo com renovação | o sistema solta na hora da morte, e a época barra escrita atrasada |
+| D2 | Só o executor muda o estado; os MCPs gravam pedidos | cada processo escreve | uma só ordem de eventos |
+| D3 | Dois servidores MCP, com interfaces diferentes | um servidor com parâmetro de papel | o agente não pode se declarar pessoa |
+| D4 | Tool de aprovação não recebe a resposta | parâmetro `approve` | a conversa principal também é um modelo |
+| D5 | Testar hooks de `Elicitation` e recusar o form se algum decidir | recusar sempre que houver hook | fato: um hook pode aceitar sem diálogo. Fato: o Orca instala um que só observa, e recusar pela presença impediria todo form |
+| D6 | Veredito só no SQLite | arquivo JSON do protótipo | uma só fonte; o método de hash é o mesmo |
+| D7 | Push sai de um espelho da factory | push a partir do worktree | o agente escreve no `.git` do projeto |
+| D8 | Cobertura vem do artefato do CI | rodar `pytest` no orquestrador | código do PR não roda fora da proteção |
+| D9 | Base nova é juntada ao PR, o que cria outro SHA | só refazer os vereditos | testa o que de fato vai para a base |
+| D10 | Caminhos protegidos param na pessoa | confiar na instrução ao developer | ele não pode mudar as regras de quem o avalia |
+| D11 | Developer e tester interativos; os outros com saída por schema | todos interativos | fato: `--json-schema` só funciona no modo sem interação |
+| D12 | O código faz a entrega; o deployer só explica a falha | deployer executa | agente não recebe deploy |
+| D13 | Um developer por run, com especialistas | uma sessão por tarefa | um worktree, um PR e um contexto |
+| D14 | `review_gate` manual pergunta só quando os três aprovam | perguntar a cada reprovação | mantém a correção automática do AC-07 |
+| D15 | Custo só quando o harness informa | tabela de preços própria | a tabela envelhece e vira número falso |
+| D16 | Perguntar a agente encerrado usa cópia da sessão | retomar a original | a conversa é evidência do security |
+| D17 | Limite de turno por papel: 15, 45 ou 60 min | sem limite | estimativa, sem histórico; rever após o primeiro run |
+| D18 | Um só run ativo no Mac | um por projeto | runs simultâneos estão fora do escopo |
+
+## Contradições e critérios que não dão para testar como escritos
+
+| # | Ponto | Resolução no contrato | Quem age |
+|---|---|---|---|
+| C1 | AC-06 diz `reject`; o protótipo usa `request_changes` | vale a spec; schema do reviewer sobe para a versão 2 | T7 |
+| C2 | "Mesmo achado" é critério mais arquivo, mas o schema testado não tem critério | campo `criterion` obrigatório | T7 |
+| C3 | O reviewer lê os critérios no corpo do PR, escrito pelo developer | recebe spec e cenários do registro | T7 |
+| C4 | Achado repetido: o AC-11 manda parar, e o AC-30 chama o advisor | para na pessoa, com a recomendação do advisor | T3 |
+| C5 | AC-17: a soma das etapas não fecha com a duração quando três agentes rodam juntos | duas contas: relógio e tempo de agente | T3 |
+| C6 | AC-31 pede escrever ao agente; o reviewer testado não aceita texto durante o trabalho | ver U2 | usuário |
+| C7 | AC-04 exige sessão retomável; o protótipo usa `--no-session-persistence` | a factory não usa essa opção; repetir o teste de isolamento | T7, T10 |
+| C8 | O security roda em paralelo, mas lê sessões que ainda não acabaram | duas fases | T10 |
+| C9 | O protótipo bloqueia sessão em alerta; a spec só trata falha grave e manipulação | ver U3 | usuário |
+| C10 | `team-build.md` não traz modelo por etapa, e o AC-21 exige isso | novo bloco `stages` | T6 |
+| C11 | O `team-build.md` da 002 usa "sessão principal" e `model: session` | vale só para esta construção; o leitor recusa em runs | T6 |
+| C12 | O template pede limite igual à soma dos pessimistas; o plano aprovado usa 8,5 h contra 10,4 h | limite próprio em `limits`; corrigir o template e o verificador de documentos | T6 |
+| C13 | O tester precisa de `scenarios.json`, que nenhuma etapa cria | nasce na discovery e é aprovado com o plano | T6 |
+| C14 | AC-37 pede testes de segurança no plano; o template não tem esse lugar | cenários com `kind: security` | T6 |
+| C15 | AC-13 cita o comando do `plan.md`; o plano manda usar `factory.yml` e voltar pela tag, que ninguém cria | comando no `factory.yml` e volta pelo SHA da última entrega boa | T3, T5 |
+| C16 | `access.yml` versão 2 libera portas, mas o AC-40 está fora | `local_service` negado; a T4 publica uma versão nova do padrão sem portas | T4 |
+| C17 | A decisão 17 da 001 prevê página local se o form falhar | fora desta entrega; sem form, nada é aprovado | T4 |
+| C18 | O plano não dá dona ao adaptador do Claude Code, ao veredito do tester, à entrega local e ao `pyproject.toml` | T4, T7, T3 e T8 | T8 |
+| C19 | `access.yml` exige licença, abandono e avisos do GitHub; o protótipo não confere | construir e testar | T4 |
+| C20 | O teste do protótipo do reviewer importa `mkgh`, que não está no repositório | recriar o GitHub falso | T7 |
+| C21 | `access.yml` proíbe enviar dados pelo terminal, mas o terminal alcança o PyPI | risco residual: um endereço pode levar dados; o security lê os comandos | T10 |
+
+### Leitura testável de cada critério
+
+| Critério | Como medir |
+|---|---|
+| AC-03 | do horário da resposta no form até a confirmação de que o primeiro turno do developer começou |
+| AC-12 | "antes, durante e depois" são os quatro `CrashPoint`, em cada `ActionKind` |
+| AC-12, retomada | começa com a conversa aberta, conforme U1 |
+| AC-34, hash global | `settings.json` e `CLAUDE.md` do Claude Code e `config.toml` do Codex. Inferência: `~/.claude.json` muda com o uso normal e fica fora |
+| AC-35 | zero pedidos nas sessões abertas pela factory; a conversa principal segue a configuração da pessoa |
+| AC-30 | o advisor de teste devolve uma ação fora da lista; o registro mostra `refused_forbidden` |
+
+A feature "listar os runs anteriores" não pode ser construída antes: será a entrega real da própria factory.
+Por isso `run_status` mostra só o run ativo ou o informado.
+
+## A confirmar na construção
+
+| Inferência ou lacuna | Teste | Dona | Se falhar |
+|---|---|---|---|
+| O Orca abre terminal em pasta que não é worktree | abrir o reviewer em `work/` | T4 | worktree vazio só para ele |
+| `--session-id` funciona com a configuração isolada | abrir, matar e retomar | T4 | ler o ID na saída |
+| O reviewer continua isolado com a sessão gravada | repetir as 5 tentativas de fuga | T7 | voltar a decidir o AC-04 |
+| Tokens e especialistas aparecem na conversa interativa | comparar com uma execução sem interação | T4 | "não informado" |
+| Teste de fuga cabe nos 60 s do AC-03 | medir | T4 | rodar antes do form |
+| Listas da configuração global não se somam às da factory | config global com permissão e hook plantados | T4 | o agente não abre |
+| O relógio monotônico para quando o Mac dorme | pôr para dormir durante um run | T3 | detectar por salto entre ciclos |
+| A proteção da branch existe no plano do GitHub em uso | `configure_repository` | T5 | o código confere a base antes do merge, com uma janela curta de risco |
+
+## Risco aceito
+
+Quem controla a conta da pessoa no Mac pode alterar o registro ou usar o `gh`. A separação protege contra os agentes da
+factory, e não contra outros programas da pessoa. Com `uat_gate = auto`, código mesclado roda no Mac sem
+confirmação; por isso o padrão é `manual`.
+
+## Referências
+
+- [Claude Code: hooks](https://code.claude.com/docs/en/hooks), seções Elicitation e ElicitationResult
+- [Claude Code: CLI](https://code.claude.com/docs/en/cli-reference), opções de sessão, schema e configuração
+- [GitHub REST: pull requests](https://docs.github.com/en/rest/pulls/pulls), `sha` no merge e resposta 409

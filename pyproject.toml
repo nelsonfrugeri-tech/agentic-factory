@@ -1,0 +1,65 @@
+[project]
+name = "agentic-factory"
+version = "0.1.0"
+description = "Fábrica de software com agentes de IA, do discovery à entrega local"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+  "mcp==2.3.0",
+  "pyyaml>=6.0.2,<7",
+  "bandit>=1.8,<2",
+]
+
+[project.scripts]
+factory = "factory.cli:main"
+
+[dependency-groups]
+dev = [
+  "mypy>=1.18,<3",
+  "pytest>=8.4,<10",
+  "pytest-cov>=6,<8",
+  "ruff>=0.14,<1",
+  "types-pyyaml>=6.0.12",
+]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/factory"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"agents" = "factory/_assets/agents"
+"defaults" = "factory/_assets/defaults"
+"infra/langfuse/compose.yaml" = "factory/_assets/infra/langfuse/compose.yaml"
+"infra/langfuse/.env.example" = "factory/_assets/infra/langfuse/.env.example"
+"preset" = "factory/_assets/preset"
+"skills" = "factory/_assets/skills"
+"templates" = "factory/_assets/templates"
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
+files = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+extend-exclude = ["specs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003", "S603", "S607"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108"]
+"skills/**" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --import-mode=importlib"
+
+[tool.uv]
+# Versão publicada há menos de 7 dias não entra. Mesma regra de defaults/access.yml.
+exclude-newer = "7 days"
