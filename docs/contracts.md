@@ -613,7 +613,7 @@ Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "mes
 |---|---|---|---|---|
 | `diagnose` | `project_path?` | itens, situação e como resolver | não | |
 | `prepare_project` | `project_path` | URL do PR e pendências | sim, com o que vai mudar | `not_confirmed` |
-| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready` e `guide`, o texto da skill `discovery` | não | `wrong_state` se já há run |
+| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `guide` (o texto da skill `discovery`) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
 | `check_plan` | `run_id` | problemas por arquivo | não | |
 | `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: aprovar, time e dois gates | `not_confirmed`, `stale_subject` |
 | `run_status` | `run_id?` | 3.1, decisões abertas, limites e links | não | |

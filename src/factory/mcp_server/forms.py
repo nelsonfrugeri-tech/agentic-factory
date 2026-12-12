@@ -1,0 +1,167 @@
+"""Os forms que a pessoa responde. O valor inicial de todos eles nunca aprova nada."""
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Final, Literal
+
+from mcp.server.elicitation import AcceptedElicitation, render_elicitation_schema
+from mcp.server.mcpserver import Context, Elicit
+from pydantic import BaseModel, Field, StrictBool, create_model
+
+from factory.contracts import DecisionKind, ErrorCode, GateMode, PendingDecision, PreparationPlan, TeamBuild
+from factory.mcp_server.envelope import ToolFailure, clean
+from factory.mcp_server.hooks import FormRequest
+
+LATER: Final = "decidir depois"
+CODE_LENGTH: Final = 12
+
+type HookCheck = Callable[[FormRequest], str | None]
+
+
+class ConfirmPlan(BaseModel):
+    aprovar_plano: StrictBool = Field(False, title="Aprovo a spec, o plano e as tarefas")
+    aprovar_time: StrictBool = Field(False, title="Aprovo o time, os modelos, os acessos e os limites")
+    review_gate: Literal["manual", "auto"] = Field(
+        "manual", title="Depois da revisão", description="manual: pergunta a você. auto: segue se os três aprovarem"
+    )
+    uat_gate: Literal["manual", "auto"] = Field(
+        "manual", title="Antes do merge", description="manual: você testa e decide. auto: faz o merge sem perguntar"
+    )
+
+
+class ConfirmPreparation(BaseModel):
+    aplicar: StrictBool = Field(False, title="Pode abrir o PR e configurar o GitHub")
+
+
+class ConfirmCancel(BaseModel):
+    encerrar: StrictBool = Field(False, title="Encerrar este run. O PR fica aberto")
+
+
+def ask(ctx: Context[Any, Any], check: HookCheck, message: str, form: type[BaseModel]) -> Elicit[Any]:
+    """Só devolve o form quando o programa sabe mostrá-lo e nenhum hook responderia no lugar da pessoa."""
+    capabilities = ctx.client_capabilities
+    elicitation = capabilities.elicitation if capabilities else None
+    if elicitation is None or (elicitation.form is None and elicitation.url is not None):
+        raise ToolFailure(
+            ErrorCode.FORM_UNAVAILABLE,
+            "Este programa não mostra formulários, e só um formulário vale como resposta. Nada mudou. Abra esta "
+            "conversa no Claude Code ou no Codex, no terminal.",
+        )
+    if "codex" not in client_name(ctx).lower():
+        request = FormRequest(message, render_elicitation_schema(form), form().model_dump())
+        if found := check(request):
+            raise ToolFailure(
+                ErrorCode.FORM_HOOK_FOUND,
+                f"Não abri o formulário: um hook do Claude Code pode responder no seu lugar. Ele está em {found}. "
+                "Remova ou ajuste o hook `Elicitation` ou `ElicitationResult` e peça de novo. Nada mudou.",
+            )
+    return Elicit(message, form)
+
+
+def accepted[T: BaseModel](answer: object, form: type[T]) -> T:
+    """Só um form aceito e com o conteúdo certo passa daqui."""
+    if isinstance(answer, AcceptedElicitation) and isinstance(answer.data, form):
+        return answer.data
+    raise ToolFailure(ErrorCode.NOT_CONFIRMED, "Você fechou ou recusou o formulário. Nada mudou.")
+
+
+def client_name(ctx: Context[Any, Any]) -> str:
+    params = ctx.session.client_params
+    return params.client_info.name if params else "não informado"
+
+
+def code(subject_sha256: str) -> str:
+    """Prende o texto do form ao assunto: se o assunto muda, o texto muda, e a resposta antiga não serve."""
+    return subject_sha256[:CODE_LENGTH]
+
+
+# --------------------------------------------------------------------------- textos
+
+
+def plan_message(feature: str, folder: str, team: TeamBuild, subject_sha256: str) -> str:
+    stages = [f"- {role.value}: {c.harness}, {c.model}, esforço {c.effort}" for role, c in team.stages.items()]
+    tasks = [
+        f"- {task.id} ({', '.join(task.agents)}): {task.choice.model}, até {task.minutes[2]} min. {task.why}"
+        for task in team.tasks
+    ]
+    extra = [f"- {item.kind.value}: {item.target}. Motivo: {item.reason}" for item in team.extra_access]
+    lines = [
+        f"Plano da feature {feature}",
+        f"Arquivos: {folder}",
+        "",
+        "Time",
+        *stages,
+        "",
+        "Tarefas",
+        *tasks,
+        "",
+        "Acessos além do padrão",
+        *(extra or ["- nenhum"]),
+        "",
+        f"Limites: {team.limits.max_rounds} rodadas e {team.limits.max_agent_minutes} min de agente.",
+        f"Código deste plano: {code(subject_sha256)}",
+    ]
+    return clean("\n".join(lines), limit=8000)
+
+
+def preparation_message(plan: PreparationPlan, subject_sha256: str) -> str:
+    files = [f"- {item.path}" + (" (substitui o que existe)" if item.replaces else "") for item in plan.files]
+    lines = [
+        f"Preparar {plan.project_id}",
+        "",
+        f"Um PR para a branch {plan.base_branch}, com estes arquivos:",
+        *(files or ["- nenhum"]),
+        "",
+        "No GitHub:",
+        *([f"- {change}" for change in plan.github_changes] or ["- nada muda"]),
+        "",
+        "Fica como está:",
+        *([f"- {path}" for path in plan.kept] or ["- nada a citar"]),
+        "",
+        f"Código deste pedido: {code(subject_sha256)}",
+    ]
+    return clean("\n".join(lines), limit=8000)
+
+
+def decisions_message(decisions: Sequence[PendingDecision]) -> str:
+    parts = []
+    for number, item in enumerate(decisions, start=1):
+        parts.append(
+            f"{number}. {clean(item.title, 300)}\n{clean(item.context)}\n"
+            f"Opções: {', '.join(item.options)}. Código: {code(item.subject_sha256)}"
+        )
+    return "\n\n".join(parts)
+
+
+def cancel_message(decision: PendingDecision) -> str:
+    return (
+        f"Encerrar o run {decision.run_id}? Os agentes param, o PR fica aberto e não dá para retomar.\n"
+        f"Código: {code(decision.subject_sha256)}"
+    )
+
+
+def decisions_form(decisions: Sequence[PendingDecision]) -> type[BaseModel]:
+    """Uma escolha por decisão, todas em "decidir depois"."""
+    fields: dict[str, Any] = {
+        f"decisao_{number}": (
+            Literal[(LATER, *item.options)],
+            Field(LATER, title=f"{number}. {clean(item.title, 100)}"),
+        )
+        for number, item in enumerate(decisions, start=1)
+    }
+    fields["comentario"] = (str, Field("", title="Comentário para os agentes (opcional)", max_length=2000))
+    if any(item.kind is DecisionKind.LIMIT for item in decisions):
+        fields["mais_rodadas"] = (int, Field(0, title="Se continuar: mais quantas rodadas", ge=0, le=20))
+        fields["mais_minutos"] = (int, Field(0, title="Se continuar: mais quantos minutos de agente", ge=0, le=2000))
+    return create_model("Decisoes", **fields)
+
+
+def extra_fields(decision: PendingDecision, values: Mapping[str, Any]) -> dict[str, str]:
+    """Campos que acompanham a opção. Zero e vazio são "não informado", e não seguem."""
+    names = {"comentario": "comment"}
+    if decision.kind is DecisionKind.LIMIT:
+        names |= {"mais_rodadas": "rounds", "mais_minutos": "agent_minutes"}
+    return {target: str(values[name]).strip() for name, target in names.items() if values.get(name)}
+
+
+def gates(answer: ConfirmPlan) -> dict[str, str]:
+    return {"review_gate": GateMode(answer.review_gate).value, "uat_gate": GateMode(answer.uat_gate).value}

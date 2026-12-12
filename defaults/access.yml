@@ -1,11 +1,11 @@
 # Acessos que todo agente da factory herda. Não aparecem no team-build.md: lá só entra o que passa disto.
 # Mudou a lista? Suba a versão. Um time já aprovado continua na versão que a pessoa aprovou.
-version: 2
+# Versão 3: sem portas locais (issue #1) e projeto novo aceito só como dependência indireta, com aviso.
+version: 3
 
 allow:
   project: [read, edit, run, test, commit]       # só dentro da cópia de trabalho do agente
   web_read: any_public_site                      # sem lista; todo endereço fica registrado
-  local_ports: reserved_range                    # a factory reserva portas para cada agente
   registries: [pypi.org, files.pythonhosted.org] # outros entram com o adaptador da linguagem
 
 web_read_limits:
@@ -19,6 +19,7 @@ dependencies:                                    # dependência nova, direta ou 
   prebuilt_only: true                            # não executa código do pacote na instalação
   min_release_age_days: 7                        # menos que isto, só se a versão corrigir uma falha
   min_project_age_days: 730
+  younger_project: indirect_only                 # só se uma dependência direta aprovada precisar dele; vira aviso
   reject: [yanked, deprecated, archived, no_license]
   require_reason: true                           # por que esta, e por que não a biblioteca padrão
   on_violation: ask_person
@@ -28,5 +29,21 @@ never:                                           # nenhum projeto ou plano liber
   - outros projetos
   - push, merge e deploy pelo agente
   - enviar dados para fora pelo terminal
-  - alcançar outro serviço do Mac além das portas reservadas
+  - alcançar outro serviço do Mac ou abrir porta local
   - controlar o Orca, o Docker ou a configuração da factory
+
+never_match:                                     # a mesma lista, no formato que o código compara
+  kinds: [local_service]
+  paths:                                         # nega o caminho, o que há dentro dele e as pastas acima
+    - "~"
+    - /Users
+    - /home
+    - /root
+    - /var/root
+    - /Volumes
+    - /System/Volumes
+    - /.vol
+    - /var/run/docker.sock
+    - /Library/Keychains
+    - /Library/Application Support/ClaudeCode
+  words: [push, merge, deploy, docker, orca, credencial, credenciais, senha, token, keychain]
