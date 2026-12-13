@@ -42,7 +42,9 @@ def talk(child: Callable[[], object], answers: Sequence[tuple[str, str]] = ()) -
             if not more:
                 break
             seen += more
-            if waiting and waiting[0][0].encode() in seen[answered:]:
+            while waiting and not waiting[0][1] and (at := seen.find(waiting[0][0].encode(), answered)) >= 0:
+                answered = at + len(waiting.pop(0)[0].encode())  # só confere o texto, e o próximo já pode ter chegado
+            if waiting and waiting[0][1] and waiting[0][0].encode() in seen[answered:]:
                 answered, key = len(seen), waiting.pop(0)[1]
                 if key == CTRL_C:
                     time.sleep(0.1)  # como uma pessoa: o `read` do sh perde o sinal que chega antes de ele começar
