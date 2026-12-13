@@ -169,8 +169,12 @@ def test_cancelling_with_an_altered_kit_still_closes_every_agent(tmp_path: Path,
 
 
 def test_the_restore_command_brings_the_official_files_back(wheel: Path, tmp_path: Path) -> None:
-    env = {"UV_TOOL_DIR": str(tmp_path / "tools"), "UV_TOOL_BIN_DIR": str(tmp_path / "bin")}
-    uv("tool", "install", "--no-config", "--python", "3.14", str(wheel), env=env)
+    env = {
+        "UV_TOOL_DIR": str(tmp_path / "tools"),
+        "UV_TOOL_BIN_DIR": str(tmp_path / "bin"),
+        "UV_LINK_MODE": "hardlink",  # o padrão do Linux, e de um disco do Mac sem cópia instantânea
+    }
+    uv("tool", "install", "--link-mode", "copy", "--no-config", "--python", "3.14", str(wheel), env=env)
     (assets,) = (tmp_path / "tools").glob("agentic-factory/lib/python*/site-packages/factory/_assets")
     assert kit_problems(assets) == ()
     append(TESTER)(assets)

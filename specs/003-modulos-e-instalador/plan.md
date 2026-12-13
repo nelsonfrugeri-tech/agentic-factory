@@ -92,7 +92,7 @@ O hatch grava o SHA-256 de cada arquivo no `RECORD`, durante o build. O `RECORD`
 
 ```python
 # src/factory/assets.py
-RESTORE = "uv tool upgrade --reinstall --exclude-newer '7 days' agentic-factory"
+RESTORE = "uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory"
 
 def kit_problems(assets: Path) -> tuple[str, ...]:
     """Arquivos diferentes do wheel. Vazio: íntegro, ou repositório aberto, em que o git é a referência."""
@@ -105,7 +105,7 @@ def kit_problems(assets: Path) -> tuple[str, ...]:
 
 ```text
 A factory não abriu o agente: <arquivo> está diferente da versão oficial.
-Para restaurar, rode no terminal: uv tool upgrade --reinstall --exclude-newer '7 days' agentic-factory
+Para restaurar, rode no terminal: uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory
 Depois, escolha tentar de novo.
 ```
 
@@ -142,7 +142,7 @@ main() {
     ""|/usr/bin/git) xcode-select -p >/dev/null 2>&1 || stop "falta o git. Rode: xcode-select --install" ;;
   esac
   command -v uv >/dev/null 2>&1 || install_uv
-  uv tool install --force --reinstall --no-config --python 3.14 --exclude-newer '7 days' \
+  uv tool install --force --reinstall --link-mode copy --no-config --python 3.14 --exclude-newer '7 days' \
     "git+$REPO@$ref" || stop "o uv não instalou a factory. Se ele for antigo, atualize-o e rode de novo."
   uv_bin="$(command -v uv)"; bin="$(uv tool dir --bin)"
   PATH="$old_path" "$uv_bin" tool update-shell || :

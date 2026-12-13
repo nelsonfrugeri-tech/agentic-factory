@@ -23,6 +23,6 @@ protected_paths:
   - AGENTS.md
   - CLAUDE.md
 delivery:
-  install: uv tool install --force --exclude-newer '7 days' git+https://github.com/nelsonfrugeri-tech/agentic-factory@{ref}
+  install: uv tool install --force --link-mode copy --exclude-newer '7 days' git+https://github.com/nelsonfrugeri-tech/agentic-factory@{ref}
   smoke: factory --help
   uninstall: uv tool uninstall agentic-factory

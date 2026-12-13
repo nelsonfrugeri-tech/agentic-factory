@@ -86,7 +86,8 @@ def test_installs_the_pinned_version_and_opens_the_installer(mac: Mac) -> None:
     assert done.returncode == 0, done.stderr
     assert mac.calls == [
         f"git ls-remote --exit-code {REPO} refs/tags/v{VERSION} refs/heads/v{VERSION}",
-        f"uv tool install --force --reinstall --no-config --python 3.14 --exclude-newer 7 days git+{REPO}@v{VERSION}",
+        "uv tool install --force --reinstall --link-mode copy --no-config --python 3.14 "
+        f"--exclude-newer 7 days git+{REPO}@v{VERSION}",
         "uv tool dir --bin",
         "uv tool update-shell",
         "factory install --yes",

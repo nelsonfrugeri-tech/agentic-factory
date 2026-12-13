@@ -25,7 +25,7 @@ main() {
   esac
   find_ref
   command -v uv >/dev/null 2>&1 || install_uv
-  uv tool install --force --reinstall --no-config --python 3.14 --exclude-newer '7 days' \
+  uv tool install --force --reinstall --link-mode copy --no-config --python 3.14 --exclude-newer '7 days' \
     "git+$REPO@$ref" || stop "o uv não instalou a factory. Se ele for antigo, atualize-o e rode de novo."
   uv_bin="$(command -v uv)"; bin="$(uv tool dir --bin)"
   PATH="$old_path" "$uv_bin" tool update-shell || :

@@ -9,7 +9,8 @@ import shlex
 from pathlib import Path
 from typing import Final
 
-RESTORE: Final = "uv tool upgrade --reinstall --exclude-newer '7 days' agentic-factory"
+# --link-mode copy: com arquivo ligado ao cache do uv, editar o instalado muda o cache, e restaurar traria a mudança.
+RESTORE: Final = "uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory"
 KIT: Final = "factory/_assets/agent-kit"
 
 
