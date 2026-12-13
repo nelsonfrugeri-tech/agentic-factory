@@ -99,8 +99,9 @@ def test_without_arrows_the_answer_is_a_number(monkeypatch, term: str | None):
         monkeypatch.setenv("TERM", term) if term else monkeypatch.delenv("TERM")
         return sum(2**at for at in choose_many(HARNESSES, [0]))
 
-    code, seen = talk(in_python(run), [("continua: ", "3\r"), ("[x] 3. Outro", ""), ("continua: ", ENTER)])
+    code, seen = talk(in_python(run), [("continua: ", "3\r"), ("continua: ", ENTER)])
     assert code == 1 + 4
+    assert "[x] 3. Outro" in seen
     assert "\x1b" not in seen
 
 
