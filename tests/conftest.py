@@ -3,9 +3,35 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from factory.registry.database import Database
+from factory.registry.executor import SqliteExecutorRegistry
+
+
+@pytest.fixture(autouse=True)
+def registry_closed(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Os testes simulam quedas no mesmo processo. Sem fechar aqui, a suíte passa do limite de arquivos abertos."""
+    opened: list[Any] = []
+    for kind in (Database, SqliteExecutorRegistry):
+        start = kind.__init__
+
+        def remember(self: Any, *args: Any, start: Any = start) -> None:
+            start(self, *args)
+            opened.append(self)
+
+        monkeypatch.setattr(kind, "__init__", remember)
+    yield
+    for item in opened:
+        if isinstance(item, Database):
+            item._connection.close()
+        else:
+            while item._locks:
+                os.close(item._locks.popitem()[1])
 
 
 @pytest.fixture

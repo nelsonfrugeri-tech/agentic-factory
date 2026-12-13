@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 import re
+import signal
 import subprocess
 import tarfile
 from dataclasses import dataclass, field
@@ -180,7 +181,7 @@ def test_missing_uv_is_installed_after_the_person_accepts(mac: Mac) -> None:
 @pytest.mark.parametrize("answer", ["n\r", "\r", CTRL_C, CTRL_D])
 def test_uv_is_not_installed_without_a_yes(mac: Mac, answer: str) -> None:
     code, _ = mac.run(("[s/N] ", answer), script=without_uv(mac))
-    assert code == (130 if answer == CTRL_C else 1)
+    assert code in ((130, -signal.SIGINT) if answer == CTRL_C else (1,))  # o sh do Linux termina pelo próprio sinal
     assert mac.untouched()
 
 
