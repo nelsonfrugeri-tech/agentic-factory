@@ -66,7 +66,7 @@ def test_installed_help_and_doctor(installed: Path, tmp_path: Path) -> None:
     assert shown.returncode == 0, shown.stderr
     assert all(name in shown.stdout for name in ("install", "uninstall", "doctor"))
 
-    doctor = run(installed, home, ["factory", "doctor"])
+    doctor = run(installed, home, ["env", f"FACTORY_HOME={home}/agentic-factory", "factory", "doctor"])
     assert doctor.returncode == 1  # Mac vazio: falta quase tudo, e o comando diz o quê
     assert "Orca" in doctor.stdout
     assert "Traceback" not in doctor.stdout + doctor.stderr

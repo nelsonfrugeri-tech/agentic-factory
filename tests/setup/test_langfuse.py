@@ -70,10 +70,10 @@ def test_without_docker_answer_secrets_are_created_as_before(mac, monkeypatch, b
 def test_dry_run_explains_and_refusing_history_does_not_ask_docker(mac, answers: Callable[..., list[str]], capsys):
     mac.fake("docker", "echo historico-de-teste_postgres_data")
     start = mac.snapshot()
-    assert mac.install("--dry-run") == 0
+    assert mac.install("--dry-run", "--history") == 0
     assert DELETE in capsys.readouterr().out and mac.snapshot() == start
     asked = len(docker_calls(mac))
-    answers("s", "n", "s")
+    answers("", "", "")
     assert installer.install(mac.factory, mac.assets, []) == 0
     assert len(docker_calls(mac)) == asked
     assert DELETE not in capsys.readouterr().out

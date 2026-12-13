@@ -50,10 +50,15 @@ aparecem no relatório final para confirmação.
 | D30 | `start_discovery` aponta para a skill `factory:discovery` | devolver o texto em `guide` | a skill já vem no plugin; o texto entraria duas vezes na conversa |
 | D31 | A integridade usa o `RECORD` do wheel | manifesto próprio | o build já o gera, e ele fica fora da pasta do kit |
 | D32 | O plugin dos agentes se chama `factory-agent` | o mesmo nome do plugin da conversa | com nomes iguais, um vazamento ficaria escondido |
-| D33 | A versão instalada é uma tag protegida | SHA dentro do script | o script não pode conter o SHA do próprio commit |
+| D33 | A versão instalada é uma tag protegida (substituída por D38) | SHA dentro do script | o script não pode conter o SHA do próprio commit |
 | D34 | O engine fica em `src/factory` | uma pasta `engine/` | mover só mudaria imports |
 | D35 | O Codex fica desligado na escolha, com o código mantido | apagar o código | entrega futura |
 | D36 | Desfazer devolve a cópia de `settings.json` quando, sem as entradas da factory, o conteúdo é o mesmo | comparar o hash de antes e depois | o hash de depois se perde se a instalação morrer logo após o Claude Code gravar |
+| D37 | Programa, Python, agentes e dados ficam em uma raiz escolhida pela pessoa | pastas padrão do uv; arquivo de ponteiro | a pessoa vê e apaga tudo em um lugar; a posição do programa já diz a raiz |
+| D38 | O site publica só o instalador, com o commit gravado pelo workflow da tag | instalar pela tag; publicar de uma branch | mover a tag não muda o que já foi publicado |
+| D39 | O instalador roda em pasta temporária e só instala depois do "sim" | instalar e depois perguntar | cancelar não deixa sobra, e ele conserta um programa quebrado |
+| D40 | Uma só lista, com setas, espaço e Enter, feita com `termios`; sem ele, a resposta é por número | biblioteca de terminal; só número | foi o que a pessoa pediu; a biblioteca padrão basta, e o terminal sempre volta ao normal |
+| D41 | A entrega da própria factory chama o uv direto | subcomando `factory update` | voltar atrás não pode depender do programa que quebrou |
 
 ## Contradições e critérios que não dão para testar como escritos
 

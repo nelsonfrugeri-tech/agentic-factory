@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import os
+import shutil
 import sys
 import tarfile
 from collections.abc import Callable
@@ -13,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from factory.setup import checks, installer, langfuse, tools
+from factory.setup import checks, installer, langfuse, menu, tools
 
 REPOSITORY = Path(__file__).parents[2]
 FACTORY_PROGRAM = b"#!/bin/sh\necho gitleaks\n"
@@ -23,15 +25,29 @@ LOG = 'printf "%s %s\\n" "$(basename "$0")" "$*" >> "$CALLS"\n'
 FAKES = {
     "claude": f'exec "{sys.executable}" "{Path(__file__).with_name("fake_claude.py")}" "$@"',
     "codex": 'echo "codex-cli 0.175.0"',
-    "factory": "exit 0",
     "orca": "exit 0",
     "docker": "exit 1",
     "gh": "echo \"  - Token: gho_SEGREDO\"; echo \"  - Token scopes: 'gist', 'repo', 'workflow'\"",
-    "uv": """
-mkdir -p "$UV_TOOL_DIR/specify-cli/bin" "$UV_TOOL_BIN_DIR"
-printf '#!/bin/sh\\nexit 0\\n' > "$UV_TOOL_DIR/specify-cli/bin/python"
-cp "$FAKE_SPECIFY" "$UV_TOOL_BIN_DIR/specify"
-chmod 755 "$UV_TOOL_DIR/specify-cli/bin/python" "$UV_TOOL_BIN_DIR/specify"
+    "uv": r"""
+case "$*" in
+  "tool dir --bin") echo "$HOME/.local/bin"; exit ;;
+  "tool update-shell") exit ;;
+  *specify-cli==*)
+    mkdir -p "$UV_TOOL_DIR/specify-cli/bin" "$UV_TOOL_BIN_DIR"
+    printf '#!/bin/sh\nexit 0\n' > "$UV_TOOL_DIR/specify-cli/bin/python"
+    cp "$FAKE_SPECIFY" "$UV_TOOL_BIN_DIR/specify"
+    chmod 755 "$UV_TOOL_DIR/specify-cli/bin/python" "$UV_TOOL_BIN_DIR/specify"
+    exit ;;
+esac
+for source; do :; done  # a origem é o último argumento: aqui, uma pasta site-packages
+tool="$UV_TOOL_DIR/agentic-factory"
+rm -rf "$tool"
+mkdir -p "$tool/bin" "$tool/lib/python3.14" "$UV_PYTHON_INSTALL_DIR/cpython-3.14"
+cp -R "$source" "$tool/lib/python3.14/site-packages"
+printf '#!/bin/sh\n' > "$tool/bin/factory"
+chmod 755 "$tool/bin/factory"
+mkdir -p "$HOME/.local/bin"
+ln -sf "$tool/bin/factory" "$HOME/.local/bin/factory"
 """,
 }
 SPECIFY = f"""#!{sys.executable}
@@ -61,6 +77,10 @@ class Mac:
     calls_file: Path
 
     @property
+    def link(self) -> Path:
+        return self.home / ".local" / "bin" / "factory"
+
+    @property
     def settings(self) -> Path:
         return self.home / ".claude" / "settings.json"
 
@@ -82,7 +102,7 @@ class Mac:
         program.chmod(0o755)
 
     def install(self, *argv: str) -> int:
-        return installer.install(self.factory, self.assets, argv or ("--yes",))
+        return installer.install(self.factory, self.assets, argv or ("--yes", "--history"))
 
     def uninstall(self, *argv: str) -> int:
         return installer.uninstall(self.factory, self.assets, argv or ("--yes",))
@@ -115,26 +135,44 @@ def archive(program: bytes = FACTORY_PROGRAM) -> bytes:
     return buffer.getvalue()
 
 
-@pytest.fixture
-def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
-    home, programs, assets = tmp_path / "home", tmp_path / "bin", tmp_path / "assets"
-    for folder in (
-        home / ".codex",
-        home / ".claude",
-        programs,
-        assets / "spec-kit-preset" / "factory-cycle",
-        assets / "infra" / "langfuse",
-    ):
-        folder.mkdir(parents=True)
+def seal(site: Path) -> None:
+    """Grava o RECORD, como o build faz: o que mudar depois deixa de ser oficial."""
+    info = site / "agentic_factory-0.1.0.dist-info"
+    info.mkdir(exist_ok=True)
+    (info / "METADATA").write_text("Name: agentic-factory\n")
+    rows = []
+    for path in sorted(item for item in site.rglob("*") if item.is_file() and item.name != "RECORD"):
+        digest = base64.urlsafe_b64encode(hashlib.sha256(path.read_bytes()).digest()).rstrip(b"=").decode()
+        rows.append(f"{path.relative_to(site).as_posix()},sha256={digest},{path.stat().st_size}\n")
+    (info / "RECORD").write_text("".join(rows))
+
+
+@pytest.fixture(scope="session")
+def official(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """O pacote como o uvx o abre: site-packages, com o RECORD."""
+    site = tmp_path_factory.mktemp("official") / "site-packages"
+    assets = site / "factory" / "_assets"
+    (assets / "spec-kit-preset" / "factory-cycle").mkdir(parents=True)
+    (assets / "infra" / "langfuse").mkdir(parents=True)
     (assets / "spec-kit-preset" / "factory-cycle" / "preset.yml").write_text("preset: {id: factory-cycle}\n")
-    (assets / "infra" / "langfuse" / ".env.example").write_bytes(
-        (REPOSITORY / "infra" / "langfuse" / ".env.example").read_bytes()
-    )
+    example = REPOSITORY / "infra" / "langfuse" / ".env.example"
+    (assets / "infra" / "langfuse" / ".env.example").write_bytes(example.read_bytes())
     (assets / "infra" / "langfuse" / "compose.yaml").write_text("name: historico-de-teste\nservices: {}\n")
-    (assets / "agent-kit").symlink_to(REPOSITORY / "agent-kit")
+    shutil.copytree(REPOSITORY / "agent-kit", assets / "agent-kit", ignore=shutil.ignore_patterns("__pycache__"))
+    seal(site)
+    return site
+
+
+@pytest.fixture
+def mac(tmp_path: Path, official: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
+    home, programs, site = tmp_path / "home", tmp_path / "bin", tmp_path / "uvx" / "site-packages"
+    for folder in (home / ".codex", home / ".claude", home / ".local" / "bin", programs):
+        folder.mkdir(parents=True)
+    shutil.copytree(official, site)
+    assets = site / "factory" / "_assets"
     fake_specify = tmp_path / "specify.py"
     fake_specify.write_text(SPECIFY)
-    machine = Mac(home, home / ".agentic-factory", programs, assets, tmp_path / "calls.txt")
+    machine = Mac(home, home / "agentic-factory", programs, assets, tmp_path / "calls.txt")
     for name, body in FAKES.items():
         machine.fake(name, body)
 
@@ -142,7 +180,8 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
         if name.startswith(("CLAUDE", "CODEX", "GIT_", "GH_", "UV_", "FACTORY")):
             monkeypatch.delenv(name)
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", f"{programs}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", f"{programs}:{home}/.local/bin:/usr/bin:/bin")
+    monkeypatch.setenv("FACTORY_SOURCE", str(site))
     monkeypatch.setenv("CALLS", str(machine.calls_file))
     monkeypatch.setenv("FAKE_SPECIFY", str(fake_specify))
     monkeypatch.setattr(checks.platform, "system", lambda: "Darwin")
@@ -169,7 +208,8 @@ def answers(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
                 raise EOFError
             return waiting.pop(0)
 
-        monkeypatch.setattr("builtins.input", reply)
+        monkeypatch.setattr(menu, "ask", reply)
+        monkeypatch.setattr(installer, "ask", reply)
         return asked
 
     return prepare

@@ -17,7 +17,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Final
 
-from factory.assets import is_leftover
+from factory.assets import INSTALL_COMMAND, is_leftover
 from factory.contracts import CheckItem, FactoryError, PermanentError, TransientError
 from factory.setup.commands import Done, run
 from factory.setup.conversation import MARKETPLACE, PLUGIN, plugin_files
@@ -198,7 +198,7 @@ def plugin_check(home: Path, assets: Path, claude: str) -> CheckItem:
     except KeyError, TypeError:
         return CheckItem(_NAME, False, "ausente ou incompleto", REINSTALL)
     if not os.access(command, os.X_OK):
-        return CheckItem(_NAME, False, "aponta para um programa `factory` ausente", REINSTALL)
+        return CheckItem(_NAME, False, "aponta para um programa `factory` ausente", f"Rode: {INSTALL_COMMAND}")
     try:
         if present != wanted_files(assets, command, home):
             return CheckItem(_NAME, False, "diferente do que o instalador grava", REINSTALL)

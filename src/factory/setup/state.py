@@ -11,8 +11,10 @@ from pathlib import Path
 from factory.contracts import InvalidContractError, PermanentError
 from factory.setup.files import read, write
 
-STATE_SCHEMA = 2
+STATE_SCHEMA = 1
 DATA = ("runs", "deliveries", "mirrors", "factory.db", "factory.db-wal", "factory.db-shm")
+_KNOWN = {"install.json", "program", "python", "tools", "backups", "secrets", "setup", "claude-plugin", *DATA}
+_CLOUD = ("Desktop", "Documents", "Library/Mobile Documents", "Library/CloudStorage")
 
 
 @dataclass(slots=True)
@@ -54,17 +56,13 @@ def load_state(home: Path) -> State | None:
         return None
     try:
         data = json.loads(raw)
-        if data["version"] < STATE_SCHEMA:
-            raise InvalidContractError(
-                f"{state_path(home)} é de uma versão antiga. Mude o nome desse arquivo e rode: factory install"
-            )
-        if data["version"] > STATE_SCHEMA:
-            raise InvalidContractError(f"{state_path(home)} é de uma versão mais nova. Atualize a factory.")
+        if data["version"] != STATE_SCHEMA:
+            raise InvalidContractError(f"{state_path(home)} é de outra versão da factory.")
         registrations = {name: Registration(**item) for name, item in data["harnesses"].items()}
         plugin = None if data["plugin"] is None else Plugin(**data["plugin"])
         return State(data["made_home"], data["version"], registrations, dict(data["files"]), plugin)
     except (ValueError, KeyError, TypeError, AttributeError) as error:
-        raise InvalidContractError(f"{state_path(home)} está ilegível. Nada foi mudado.") from error
+        raise InvalidContractError(f"{state_path(home)} está ilegível.") from error
 
 
 def save_state(home: Path, state: State) -> None:
@@ -72,23 +70,39 @@ def save_state(home: Path, state: State) -> None:
 
 
 def home_names(home: Path) -> set[str]:
-    """O que há na pasta, sem a sobra de uma instalação morta na primeira gravação."""
-    return {item.name for item in home.iterdir()} - {".install.json.factory-tmp"} if home.is_dir() else set()
+    """O que há na pasta, sem a sobra do Finder nem a de uma instalação morta na primeira gravação."""
+    return (
+        {item.name for item in home.iterdir()} - {".DS_Store", ".install.json.factory-tmp"} if home.is_dir() else set()
+    )
 
 
 def check_home(home: Path) -> None:
-    """Recusa pasta que a factory não possa tratar como só dela."""
-    if not home.is_absolute() or re.search(r"\s", str(home)):
-        raise PermanentError("FACTORY_HOME precisa ser um caminho completo e sem espaço.")
-    person = Path(os.path.realpath(Path.home()))
-    real = Path(os.path.realpath(home))
-    if real == person or real in person.parents:
-        raise PermanentError("FACTORY_HOME não pode ser a sua pasta pessoal. Escolha uma pasta só para a factory.")
-    if not home.exists():
-        return
-    if not home.is_dir():
-        raise PermanentError(f"{home} existe e não é uma pasta.")
-    known = {"install.json", "tools", "backups", "secrets", "setup", "claude-plugin", *DATA}
-    names = home_names(home)
-    if names and not names & known:
+    """Recusa pasta que a factory não possa tratar como só dela. Espera o caminho real, sem `~` nem link."""
+    if not re.fullmatch(r"/[\w./+@=-]*", str(home)):
+        raise PermanentError("A pasta precisa de um caminho completo, sem espaço nem caractere especial.")
+    person, wanted = _folded(Path(os.path.realpath(Path.home()))), _folded(home)
+    if wanted == person or wanted in person.parents:
+        raise PermanentError("Essa é a sua pasta pessoal, ou fica acima dela. Escolha uma pasta só para a factory.")
+    for name in _CLOUD:
+        if wanted.is_relative_to(_folded(person / name)):
+            raise PermanentError(f"O iCloud pode copiar o que fica em ~/{name}. Escolha outra pasta.")
+    for folder in (home, *home.parents):
+        if _folded(folder) == person or _folded(folder) in person.parents:
+            break
+        if (folder / ".git").exists():
+            raise PermanentError(
+                f"{folder} é um repositório git. A factory guarda senhas e trabalhos, que não podem ir para lá. "
+                "Escolha outra pasta."
+            )
+    existing = next(folder for folder in (home, *home.parents) if folder.exists())
+    if not existing.is_dir():
+        raise PermanentError(f"{existing} existe e não é uma pasta.")
+    if not os.access(existing, os.R_OK | os.W_OK | os.X_OK):
+        raise PermanentError(f"A sua conta não pode gravar em {existing}. Escolha outra pasta.")
+    if home_names(home) - _KNOWN and not state_path(home).exists():
         raise PermanentError(f"{home} já tem arquivos que não são da factory. Escolha uma pasta vazia.")
+
+
+def _folded(path: Path) -> Path:
+    """O disco do Mac não separa maiúscula de minúscula."""
+    return Path(str(path).casefold())

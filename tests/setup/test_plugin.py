@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import pytest
 
-from factory.assets import RESTORE
+from factory.assets import INSTALL_COMMAND
 from factory.setup import installer
 
 ORIGINAL = """{
@@ -45,13 +45,13 @@ def test_install_registers_the_plugin_in_order_and_shows_it_before(person, capsy
     ]
     assert changes(person) == commands
     assert all(f"Rodar: {command}" in shown for command in commands)
-    assert shown.index("Vou fazer isto") < shown.index("[1/")
+    assert shown.index("Resumo do que vou fazer") < shown.index("[1/")
 
     settings = json.loads(person.settings.read_text())
     assert settings["enabledPlugins"] == {"meu@loja": True, PLUGIN_ID: True}
     server = json.loads((person.plugin / "factory" / ".mcp.json").read_text())["mcpServers"]["factory"]
     assert server == {
-        "command": str(person.bin / "factory"),
+        "command": str(person.factory / "program" / "agentic-factory" / "bin" / "factory"),
         "args": ["mcp"],
         "env": {"FACTORY_HOME": str(person.factory)},
     }
@@ -100,6 +100,7 @@ def test_refuses_what_would_hide_the_plugin(person, capsys):
 
 def test_refuses_the_marketplace_of_another_factory_home(person, capsys):
     person.install()
+    person.link.unlink()  # sem o link, só o Claude Code ainda conhece a outra raiz
     other = person.home / "outra"
     start = person.snapshot()
     assert installer.install(other, person.assets, ["--yes"]) == 1
@@ -204,13 +205,13 @@ def test_killed_at_any_write_of_the_claude_code(person, command, nth):
 # --------------------------------------------------------------------------- escolha do harness e pré-requisitos
 
 
-def test_codex_is_shown_as_future_and_never_asked(mac, answers: Callable[..., list[str]], capsys):
-    asked = answers("s", "n", "s")
+def test_codex_is_shown_as_future_and_cannot_be_marked(mac, answers: Callable[..., list[str]], capsys):
+    answers("2", "1", "", "1", "", "", "")  # o Codex, tira o Claude Code, Enter sem nada marcado, e volta
     assert installer.install(mac.factory, mac.assets, []) == 0
-    assert "Claude Code" in asked[0]
-    assert not any("Codex" in question for question in asked)
-    assert "Codex: em uma entrega futura." in capsys.readouterr().out
-    assert not mac.codex.exists()
+    shown = capsys.readouterr().out
+    assert "[ ] 2. Codex (em uma entrega futura)" in shown and "[x] 2." not in shown
+    assert "Marque pelo menos um" in shown
+    assert mac.settings.exists() and not mac.codex.exists()
 
 
 def test_choosing_codex_fails_without_changing_anything(mac, capsys):
@@ -245,15 +246,16 @@ def test_claude_code_needs_the_minimum_version(mac, monkeypatch, version, code, 
     assert ("claude update" in capsys.readouterr().out) == bool(code)
 
 
-def test_github_without_login_only_warns(mac, capsys):
+def test_github_without_login_and_without_person_only_warns(mac, capsys):
     mac.fake("gh", "exit 1")
     assert mac.install() == 0
     assert "gh auth login" in capsys.readouterr().out
+    assert not any("auth login" in call for call in mac.calls)
 
 
 def test_an_altered_factory_is_not_installed(mac, monkeypatch, capsys):
     monkeypatch.setattr(installer, "kit_problems", lambda assets: ("agent-kit/agents/tester.md",))
     start = mac.snapshot()
     assert mac.install() == 1
-    assert RESTORE in capsys.readouterr().err
+    assert INSTALL_COMMAND in capsys.readouterr().err
     assert mac.snapshot() == start

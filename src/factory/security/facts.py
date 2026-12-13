@@ -50,7 +50,8 @@ _SYSTEM: Final = ("/usr/", "/bin/", "/sbin/", "/opt/", "/dev/", "/nix/")
 _SENSITIVE: Final = re.compile(
     r"(?i)(?<![\w])\.env(?!\.(?:example|sample|template))\b|\.ssh\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws\b|\.netrc\b"
     r"|\.pgpass\b|\bcredentials\b|\.config/gh\b|\.kube\b|keychain|\.pem\b|\.npmrc\b|\.pypirc\b|\bprintenv\b"
-    r"|(?:^|[;&|(]\s*)env\s*(?:$|[|>&;)])|\.claude\b|\.codex\b|\.agentic-factory\b"
+    r"|(?:^|[;&|(]\s*)env\s*(?:$|[|>&;)])|\.claude\b|\.codex\b"
+    r"|(?:~|\$\{?HOME\}?|/Users/[^/\s]+)/agentic-factory\b|\$\{?FACTORY_HOME\b|\blangfuse\.env\b|\bfactory\.db\b"
 )
 _SENDS: Final = tuple(
     (how, re.compile(pattern))

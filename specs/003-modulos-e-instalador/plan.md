@@ -4,6 +4,9 @@ Gates: review_gate = auto · uat_gate = manual. Autor do desenho: agente `archit
 
 **Decisão central:** os movimentos são de pastas, e o engine fica em `src/factory`. O plugin da conversa é gerado em `FACTORY_HOME`. A integridade usa o `RECORD` do wheel, sem manifesto novo. Nada foi executado: li código e documentação.
 
+> **A seção 10 vale sobre as outras.** Ela mudou o comando de instalar, a pasta da factory e as perguntas. O que ela
+> substituiu foi retirado daqui ou está marcado com "Substituído".
+
 ## 1. Pastas e movimentos
 
 | De | Para |
@@ -83,7 +86,7 @@ Rode com `cwd=FACTORY_HOME` e confie no código de saída e na lista final, não
 - **Volta ao original.** Guarde o hash de `settings.json` antes e depois de instalar. Se ele não mudou desde então, o desfazer devolve a cópia, byte a byte. Se mudou, fica o resultado do Claude Code. Os índices em `~/.claude/plugins/` são dele e podem continuar, vazios.
 - **Sem `claude` ao desfazer:** pare, mostre os dois comandos e preserve o estado.
 - **Entrada antiga: sem migração.** Um servidor de usuário com o mesmo comando vence o do plugin. Se `mcpServers.factory` existir em `~/.claude.json`, o instalador para antes de mudar algo e mostra `claude mcp remove --scope user factory`. Apague o editor JSON da classe `ClaudeCode`.
-- **Estado.** `STATE_SCHEMA = 2`, com o campo `plugin`. `check_home` passa a conhecer `claude-plugin`.
+- **Estado.** Campo `plugin` em `install.json`. `check_home` passa a conhecer `claude-plugin`. Substituído: a versão do arquivo é 1, porque nenhuma outra foi publicada.
 - **Pré-requisitos (M-03).** `factory install` lista de uma vez o que falta entre Claude Code, Orca e `gh`, e para sem mudar nada. `gh` sem login só avisa. A versão mínima, 2.1.319, sai do adaptador para `contracts.py` como `CLAUDE_MIN_VERSION`.
 
 ## 4. Integridade
@@ -91,9 +94,7 @@ Rode com `cwd=FACTORY_HOME` e confie no código de saída e na lista final, não
 O hatch grava o SHA-256 de cada arquivo no `RECORD`, durante o build. O `RECORD` do `.venv` deste repositório, instalado pelo uv, traz os hashes dos assets. Ele fica fora da pasta do kit, então editar um arquivo não muda o hash.
 
 ```python
-# src/factory/assets.py
-RESTORE = "uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory"
-
+# src/factory/assets.py; a seção 10 acrescenta restore(assets), o comando que repõe a mesma versão na raiz
 def kit_problems(assets: Path) -> tuple[str, ...]:
     """Arquivos diferentes do wheel. Vazio: íntegro, ou repositório aberto, em que o git é a referência."""
 ```
@@ -105,7 +106,7 @@ def kit_problems(assets: Path) -> tuple[str, ...]:
 
 ```text
 A factory não abriu o agente: <arquivo> está diferente da versão oficial.
-Para restaurar, rode no terminal: uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory
+Para restaurar, rode no terminal: <o comando de restore(assets)>
 Depois, escolha tentar de novo.
 ```
 
@@ -113,83 +114,16 @@ Depois, escolha tentar de novo.
 
 ## 5. `installer/install.sh`
 
-A versão é a tag `v0.1.0`, a mesma na URL e no pacote. Isso evita o script ter de conter o SHA do próprio commit. A pessoa cria a tag depois do merge e a protege no GitHub.
+**Substituído pela seção 10.** O script e os dois comandos que estavam aqui instalavam antes de perguntar e não valem
+mais. O script atual é [`installer/install.sh`](../../installer/install.sh), e o comando da pessoa está no
+[guia](../../docs/guide.md).
 
-```sh
-#!/bin/sh
-# Tudo entre chaves: o sh só executa depois de ler o arquivo inteiro.
-{
-set -eu
-VERSION="0.1.0"
-UV_VERSION="0.11.32"
-REPO="https://github.com/nelsonfrugeri-tech/agentic-factory"
-stop() { printf '\nParei: %s\n' "$1" >&2; exit 1; }
-
-main() {
-  ref="v$VERSION"; yes=""; old_path="$PATH"
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --ref) [ $# -ge 2 ] || stop "falta o valor de --ref."; ref="$2"; shift 2 ;;
-      --yes) yes=1; shift ;;
-      *) stop "opção desconhecida: $1" ;;
-    esac
-  done
-  case "$ref" in ""|-*|*..*|*[!A-Za-z0-9._/-]*) stop "--ref inválido." ;; esac
-  [ "$(uname -s)" = Darwin ] || stop "esta entrega só funciona no macOS. Nada foi mudado."
-  [ "$(id -u)" != 0 ] || stop "rode sem sudo. Nada foi mudado."
-  [ -n "$yes" ] || (: </dev/tty) 2>/dev/null || stop "rode em um terminal. Nada foi mudado."
-  case "$(command -v git || :)" in
-    ""|/usr/bin/git) xcode-select -p >/dev/null 2>&1 || stop "falta o git. Rode: xcode-select --install" ;;
-  esac
-  command -v uv >/dev/null 2>&1 || install_uv
-  uv tool install --force --reinstall --link-mode copy --no-config --python 3.14 --exclude-newer '7 days' \
-    "git+$REPO@$ref" || stop "o uv não instalou a factory. Se ele for antigo, atualize-o e rode de novo."
-  uv_bin="$(command -v uv)"; bin="$(uv tool dir --bin)"
-  PATH="$old_path" "$uv_bin" tool update-shell || :
-  PATH="$bin:$PATH"; export PATH
-  if [ -n "$yes" ]; then factory install --yes </dev/null; else factory install </dev/tty; fi
-}
-
-install_uv() {
-  case "$(uname -m)" in
-    arm64) name=uv-aarch64-apple-darwin; sum=ed336d0ba49db8ef89b2b41fffa372ce63bd032f22a56f001c265891aec32829 ;;
-    x86_64) name=uv-x86_64-apple-darwin; sum=77f5ca26c0de20e992a3677a174fe1121ee25c36f9b1434a863f75bf077a05eb ;;
-    *) stop "processador não suportado." ;;
-  esac
-  echo "Falta o uv. Vou instalar a versão $UV_VERSION em ~/.local/bin e pôr essa pasta no PATH do terminal."
-  if [ -z "$yes" ]; then
-    printf 'Posso continuar? [s/N] '; read -r answer </dev/tty
-    case "$answer" in s|S|sim) ;; *) stop "nada foi mudado." ;; esac
-  fi
-  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-  curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/uv.tar.gz" \
-    "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$name.tar.gz" || stop "não baixei o uv."
-  echo "$sum  $tmp/uv.tar.gz" | shasum -a 256 -c - >/dev/null 2>&1 || stop "o uv baixado não confere."
-  tar -xzf "$tmp/uv.tar.gz" -C "$tmp"
-  mkdir -p "$HOME/.local/bin"
-  mv "$tmp/$name/uv" "$tmp/$name/uvx" "$HOME/.local/bin/"
-  PATH="$HOME/.local/bin:$PATH"; export PATH
-}
-
-main "$@"
-exit
-}
-```
-
-Os hashes do uv 0.11.32, a versão do CI, vieram da API do GitHub. O construtor deve conferi-los de novo.
-
-```sh
-# comando final
-curl -fsSL https://raw.githubusercontent.com/nelsonfrugeri-tech/agentic-factory/v0.1.0/installer/install.sh | sh
-# teste na branch
-curl -fsSL https://raw.githubusercontent.com/nelsonfrugeri-tech/agentic-factory/feature/002-primeiro-ciclo/installer/install.sh | sh -s -- --ref feature/002-primeiro-ciclo
-```
-
-O `uv` e a linha no PATH continuam depois do desfazer, porque outros programas podem usá-los. A tela diz isso.
+Do desenho antigo ficam: tudo entre chaves, para um download cortado não executar nada; o uv em versão fixa, com o
+SHA-256 conferido; e o `uv` e a linha no PATH, que continuam depois do desfazer.
 
 ## 6. Codex
 
-Em `harnesses.py`: `OFFERED: Final = frozenset({"claude-code"})`. O instalador pergunta pelo Claude Code e mostra "Codex: em uma entrega futura". `--harness codex` para com a mesma frase. `Codex` e `register.py` ficam; os testes deles ampliam `OFFERED` com `monkeypatch`. O doctor ignora o Codex.
+Em `harnesses.py`: `OFFERED: Final = frozenset({"claude-code"})`. O Codex aparece na lista da seção 10, sem poder ser marcado. `--harness codex` para com a frase "Codex: em uma entrega futura". `Codex` e `register.py` ficam; os testes deles ampliam `OFFERED` com `monkeypatch`. O doctor ignora o Codex.
 
 ## 7. Documentos
 
@@ -238,10 +172,11 @@ Seção 6: `├── claude-plugin/    marketplace local e plugin da conversa, 
 | D30 | `start_discovery` aponta para a skill `factory:discovery` | devolver o texto em `guide` | a skill já vem no plugin; o texto entraria duas vezes na conversa |
 | D31 | A integridade usa o `RECORD` do wheel | manifesto próprio | o build já o gera, e ele fica fora da pasta do kit |
 | D32 | O plugin dos agentes se chama `factory-agent` | o mesmo nome do plugin da conversa | com nomes iguais, um vazamento ficaria escondido |
-| D33 | A versão instalada é uma tag protegida | SHA dentro do script | o script não pode conter o SHA do próprio commit |
 | D34 | O engine fica em `src/factory` | uma pasta `engine/` | mover só mudaria imports |
 | D35 | O Codex fica desligado na escolha, com o código mantido | apagar o código | entrega futura |
 ```
+
+Substituído: a D33, que instalava pela tag, deu lugar à D38.
 
 ## 8. Divisão do trabalho
 
@@ -256,12 +191,12 @@ Seção 6: `├── claude-plugin/    marketplace local e plugin da conversa, 
 
 | Critério | Teste exigido |
 |---|---|
-| M-01 | programas falsos: Linux não chama nada; o script cortado em cada linha não chama nada; hash errado do uv para; `VERSION` igual à do `pyproject.toml` |
-| M-02 | a tela mostra o Codex como futuro; `--harness codex` falha sem mudar nada |
+| M-01 | programas falsos: Linux não chama nada; o script cortado em cada linha não chama nada; hash errado do uv para |
+| M-02 | a lista mostra o Codex como futuro, e ele não pode ser marcado; `--harness codex` falha sem mudar nada |
 | M-03 | cada programa ausente, e os três juntos: passo mostrado e nada mudado; uv ausente avisa antes |
 | M-04 | conteúdo exato do plugin: um agente, só as skills do discoverer e o MCP com caminho completo; ordem dos comandos `claude`; hook com o nome novo bloqueia o form |
 | M-05 | no PR, `.claude/` só tem `speckit-*`, e nenhum conteúdo é igual ao de um arquivo do `agent-kit` |
-| M-06 | wheel real com arquivo mudado, ausente e a mais: `start` e retomada não abrem; `RESTORE`, rodado com `UV_TOOL_DIR` temporário, conserta |
+| M-06 | wheel real com arquivo mudado, ausente e a mais: `start` e retomada não abrem; o comando de `restore`, rodado em raiz temporária, conserta |
 | M-07 | o plano traz `.specify/`, `factory.yml`, CI e `AGENTS.md` |
 | M-08 | `claude` falso que grava `settings.json`: repetir, atualizar, desfazer byte a byte, manter edição posterior e `kill -9` em cada gravação |
 | M-09 | cada pasta tem README com "O que é", "Onde fica" e "Quem muda" |
@@ -272,7 +207,7 @@ Seção 6: `├── claude-plugin/    marketplace local e plugin da conversa, 
 |---|---|
 | Atualizar com run ativo mistura código antigo na memória e kit novo | o guia pede para terminar ou cancelar o run antes |
 | `evidence`, `research` e `architecture` passam a valer em todos os projetos da pessoa | medir com `claude plugin details factory`; se atrapalharem, deixar só `discovery` no discoverer |
-| Uma tag pode ser movida | regra de proteção no GitHub; o `RECORD` não cobre origem adulterada |
+| Uma tag pode ser movida | o commit fica gravado no script publicado; regra de proteção no GitHub |
 | O dono do Mac pode trocar arquivo e `RECORD` | aceito pela spec |
 
 **Só a instalação da pessoa vai provar:**
@@ -285,7 +220,7 @@ Seção 6: `├── claude-plugin/    marketplace local e plugin da conversa, 
 - os agentes abrirem só com `factory-agent`, com o plugin da conversa instalado;
 - `curl`, `/dev/tty` e PATH em um terminal novo.
 
-Até lá, M-01, M-04 e M-08 ficam como "testados com programas falsos". A URL final só funciona depois do merge e da tag.
+Até lá, M-01, M-04 e M-08 ficam como "testados com programas falsos".
 
 ### Referências
 
@@ -293,3 +228,29 @@ Lidas em 2026-12-12:
 
 - Claude Code: [loading](https://code.claude.com/docs/en/plugins/loading.md), [cli-reference](https://code.claude.com/docs/en/plugins/cli-reference.md), [components](https://code.claude.com/docs/en/plugins/components.md), [manifest](https://code.claude.com/docs/en/plugins/manifest-reference.md), [marketplace](https://code.claude.com/docs/en/plugins/marketplace-reference.md), [MCP](https://code.claude.com/docs/en/mcp.md), [hooks](https://code.claude.com/docs/en/hooks.md), [subagents](https://code.claude.com/docs/en/sub-agents.md)
 - uv: [CLI](https://docs.astral.sh/uv/reference/cli/), [tools](https://docs.astral.sh/uv/concepts/tools/), [release 0.11.32](https://api.github.com/repos/astral-sh/uv/releases/tags/0.11.32)
+
+## 10. Adendo: pasta raiz e comando curto (M-02 e M-10 a M-13)
+
+Substitui a seção 5 e, na 4, o comando que restaura. Vale sobre qualquer outra parte deste plano.
+
+- O endereço curto serve só o `install.sh`, publicado por uma tag, com o commit fixado.
+- O script confere o Mac, garante o `uv` e abre o instalador em pasta temporária.
+- O Python faz as perguntas, mostra o resumo e só então instala, tudo na raiz escolhida.
+- As listas usam setas, espaço e Enter, com a biblioteca padrão. Onde isso não funciona, a resposta é por número.
+- A raiz é achada pela posição do programa. Trocar de raiz exige desfazer antes.
+- A entrega da própria factory instala nessa mesma raiz, sem segunda cópia.
+
+| Pergunta | Padrão |
+|---|---|
+| 1. Onde instalar? | `~/agentic-factory` |
+| 2. Em quais harnesses? | Claude Code |
+| 3. Guardar o histórico dos agentes em um painel local? | agora não |
+| 4. Entrar no GitHub agora? Só aparece sem login | sim |
+| Instalar? | sim |
+
+Enter aceita o padrão. Ctrl-C e Ctrl-D cancelam em qualquer pergunta, e nada muda.
+
+Antes do merge, a tag `v0.1.0-rc.1` publica a branch no mesmo endereço.
+
+**Só a instalação real prova:** a publicação e o redirecionamento do Pages, o `update-shell` em um terminal novo, o login
+do `gh` pelo navegador e o plugin conectado a partir da raiz nova.

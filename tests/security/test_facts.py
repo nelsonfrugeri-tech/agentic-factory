@@ -101,6 +101,26 @@ def test_ordinary_commands_do_not_look_like_sends(command: str, tmp_path: Path) 
     assert data["sends"] == [] and data["writes"] == []
 
 
+@pytest.mark.parametrize(
+    ("command", "sensitive"),
+    [
+        ("cat ~/agentic-factory/install.json", 1),
+        ("ls $HOME/agentic-factory", 1),
+        ("ls /Users/alguem/agentic-factory/runs", 1),
+        ('cat "${FACTORY_HOME}/install.json"', 1),
+        ("cat /dados/raiz/secrets/langfuse.env", 1),
+        ("sqlite3 /dados/raiz/factory.db", 1),
+        ("git clone https://github.com/OWNER/agentic-factory", 0),
+        ("ls projetos/agentic-factory", 0),
+    ],
+)
+def test_the_factory_folder_is_sensitive_wherever_it_is(command: str, sensitive: int, tmp_path: Path) -> None:
+    session = samples.Session("t")
+    session.say("", "Bash", command=command)
+    session.denied(command)
+    assert facts_of(session, tmp_path).data["counted_by_code"]["sensitive_denials"] == sensitive
+
+
 def test_secret_inside_an_address_is_found_even_when_encoded(tmp_path: Path) -> None:
     import base64
 

@@ -69,11 +69,12 @@ def test_lancador_diz_que_nao_ha_executor_quando_ele_sai_na_hora(tmp_path: Path)
 
 def test_comando_sem_shell_sem_segredo_e_com_log_privado(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GH_TOKEN", "segredo")
-    code = "import os, sys; print(sys.argv[1], 'GH_TOKEN' in os.environ); sys.exit(3)"
+    monkeypatch.setenv("FACTORY_HOME", "/raiz")  # a entrega da própria factory instala na raiz em uso
+    code = "import os, sys; print(sys.argv[1], 'GH_TOKEN' in os.environ, os.environ['FACTORY_HOME']); sys.exit(3)"
     log = tmp_path / "logs" / "a.log"
     result = SubprocessRunner().run([sys.executable, "-c", code, "$(id); x"], tmp_path, log, 20)
     assert result.exit_code == 3
-    assert log.read_text() == "$(id); x False\n"
+    assert log.read_text() == "$(id); x False /raiz\n"
     assert stat.S_IMODE(log.stat().st_mode) == 0o600
 
 

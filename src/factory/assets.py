@@ -6,11 +6,11 @@ import base64
 import csv
 import hashlib
 import shlex
+import sys
 from pathlib import Path
 from typing import Final
 
-# --link-mode copy: com arquivo ligado ao cache do uv, editar o instalado muda o cache, e restaurar traria a mudança.
-RESTORE: Final = "uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory"
+INSTALL_COMMAND: Final = "curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh"
 KIT: Final = "factory/_assets/agent-kit"
 
 
@@ -19,6 +19,28 @@ def assets_dir() -> Path:
     here = Path(__file__).resolve().parent
     packaged = here / "_assets"
     return packaged if packaged.is_dir() else here.parents[1]
+
+
+def own_root() -> Path | None:
+    """A raiz em que este programa está instalado. None: uvx ou repositório aberto."""
+    prefix = Path(sys.prefix)
+    ours = prefix.name == "agentic-factory" and prefix.parent.name == "program"
+    return prefix.parents[1] if ours else None
+
+
+def restore(assets: Path) -> str:
+    """O comando que repõe a mesma versão. Fora de uma raiz, é o de instalar.
+
+    --link-mode copy: com arquivo ligado ao cache do uv, editar o instalado muda o cache, e restaurar traria a mudança.
+    """
+    folders = assets.parents
+    if len(folders) < 7 or (folders[4].name, folders[5].name) != ("agentic-factory", "program"):
+        return INSTALL_COMMAND
+    program, python = (shlex.quote(str(folders[6] / name)) for name in ("program", "python"))
+    return (
+        f"UV_TOOL_DIR={program} UV_PYTHON_INSTALL_DIR={python} "
+        "uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory"
+    )
 
 
 def kit_problems(assets: Path) -> tuple[str, ...]:
@@ -31,7 +53,7 @@ def kit_fix(assets: Path) -> str:
     """O comando que restaura. O uv repõe o que mudou ou faltou, mas não apaga arquivo que não é dele."""
     changed, extra = _compare(assets)
     commands = [shlex.join(["rm", *(str(assets.parents[1] / path) for path in sorted(extra))])] if extra else []
-    return " && ".join([*commands, RESTORE] if changed or not commands else commands)
+    return " && ".join([*commands, restore(assets)] if changed or not commands else commands)
 
 
 def kit_warning(assets: Path) -> str | None:

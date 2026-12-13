@@ -1,4 +1,4 @@
-"""Comando `factory`. A pessoa só digita os três primeiros; os outros são chamados pelo harness e pela factory.
+"""Comando `factory`. A pessoa só digita os quatro primeiros; os outros são chamados pelo harness e pela factory.
 
 Os módulos pesados são importados dentro de cada comando: a ajuda responde na hora, e o servidor do agente não carrega
 o da pessoa. `mcp` e `mcp-agent` usam o stdout só para o protocolo; todo aviso vai para o stderr.
@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
-from factory.assets import assets_dir
+from factory.assets import INSTALL_COMMAND, assets_dir, own_root
 from factory.contracts import FactoryError, PermanentError
 
 PASS_THROUGH: Final = ("install", "uninstall")  # têm as próprias opções
@@ -43,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     doctor.add_argument(
         "--project", nargs="?", type=Path, const=Path(), metavar="PASTA", help="confere também o projeto; padrão: aqui"
     )
+    commands.add_parser("home", help="mostra a pasta da factory")
     commands.add_parser("mcp", help="uso interno: servidor da sua conversa")
     agent = commands.add_parser("mcp-agent", help="uso interno: servidor de um agente")
     agent.add_argument("step_id")
@@ -53,11 +54,16 @@ def _parser() -> argparse.ArgumentParser:
 
 def _run(options: argparse.Namespace, rest: Sequence[str]) -> int:
     home, assets = _home(), assets_dir()
-    match options.command:
-        case "install":
-            from factory import setup
+    if options.command == "install":  # o único que roda sem raiz: é ele que pergunta qual será
+        from factory import setup
 
-            return setup.install(home, assets, rest)
+        return setup.install(home, assets, rest)
+    if home is None:
+        raise PermanentError(f"A factory não está instalada. Para instalar: {INSTALL_COMMAND}")
+    os.environ["FACTORY_HOME"] = str(home)  # o executor e os comandos de entrega herdam
+    match options.command:
+        case "home":
+            print(home)
         case "uninstall":
             from factory import setup
 
@@ -81,11 +87,14 @@ def _run(options: argparse.Namespace, rest: Sequence[str]) -> int:
     return 0
 
 
-def _home() -> Path:
-    home = Path(os.environ.get("FACTORY_HOME") or Path.home() / ".agentic-factory")
-    if not home.is_absolute() or re.search(r"\s", str(home)):
+def _home() -> Path | None:
+    """A raiz: FACTORY_HOME vence; sem ela, é onde este programa está instalado."""
+    given = os.environ.get("FACTORY_HOME")
+    if not given:
+        return own_root()
+    if not os.path.isabs(given) or re.search(r"\s", given):
         raise PermanentError("FACTORY_HOME precisa ser um caminho completo e sem espaço.")
-    return home
+    return Path(os.path.realpath(given))
 
 
 if __name__ == "__main__":

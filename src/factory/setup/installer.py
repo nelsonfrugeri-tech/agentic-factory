@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import itertools
 import os
 import shutil
+import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from factory.assets import kit_fix, kit_problems
+from factory.assets import INSTALL_COMMAND, kit_fix, kit_problems
 from factory.contracts import FactoryError, PermanentError
 from factory.setup import harnesses
 from factory.setup.checks import (
     github_check,
     is_macos,
+    logged_in,
     machine_checks,
     missing_programs,
     project_checks,
@@ -24,7 +27,7 @@ from factory.setup.checks import (
 )
 from factory.setup.claude_plugin import connect, disconnect, plan_plugin, wanted_files
 from factory.setup.files import private_dir, read, sha256, write
-from factory.setup.harnesses import CLAUDE, CODEX, HARNESSES, Found, Server, find_program
+from factory.setup.harnesses import CLAUDE, CODEX, HARNESSES, Found, HarnessProgram, Server, find_program
 from factory.setup.langfuse import (
     ENV_NAME,
     delete_command,
@@ -34,20 +37,31 @@ from factory.setup.langfuse import (
     start_command,
     ways_out,
 )
+from factory.setup.menu import Option, ask, choose_many, choose_one
+from factory.setup.program import (
+    SOURCE,
+    bin_dir,
+    command,
+    current_root,
+    find_uv,
+    install_program,
+    installed_assets,
+    is_installed,
+    refuse_other_command,
+    remove_program,
+)
 from factory.setup.register import apply_change, plan_change, remove_server
 from factory.setup.state import DATA, State, check_home, home_names, load_state, save_state, state_path
 from factory.setup.tools import (
     GITLEAKS_VERSION,
     SPECIFY_VERSION,
     gitleaks_path,
-    gitleaks_source,
     install_gitleaks,
     install_specify,
-    specify_path,
     specify_ready,
 )
 
-DEFAULT_HOME = ".agentic-factory"
+NOTHING = "Nada foi mudado."
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,135 +70,191 @@ class Action:
     run: Callable[[], object]
 
 
+@dataclass(frozen=True, slots=True)
+class Plan:
+    home: Path
+    actions: Sequence[Action]
+    blocked: bool  # há um histórico antigo no Docker, com outra senha
+
+
 # --------------------------------------------------------------------------- instalar
 
 
-def install(home: Path, assets: Path, argv: Sequence[str]) -> int:
+def install(home: Path | None, assets: Path, argv: Sequence[str]) -> int:
+    """`home` None: a raiz ainda não é conhecida, e a pessoa escolhe."""
     parser = argparse.ArgumentParser(prog="factory install", description="Instala a factory neste Mac.")
-    parser.add_argument("--yes", action="store_true", help="aceita tudo sem perguntar")
+    parser.add_argument("--yes", action="store_true", help="aceita os padrões sem perguntar")
     parser.add_argument("--harness", action="append", choices=[config.name for config in HARNESSES])
+    parser.add_argument("--history", action="store_true", help="prepara o histórico local")
     parser.add_argument("--dry-run", action="store_true", help="só mostra o que mudaria")
     options = parser.parse_args(argv)
-    ask = not (options.yes or options.dry_run)
+    person = not (options.yes or options.dry_run)
     try:
-        if not is_macos():
-            raise PermanentError("Esta entrega só funciona no macOS.")
-        check_home(home)
-        _refuse_later(options.harness or ())
-        if kit_problems(assets):
-            raise PermanentError(f"Arquivo da factory diferente da versão oficial. Para restaurar: {kit_fix(assets)}")
-        if missing := missing_programs():
-            print(f"Falta no seu Mac:\n\n{render(missing)}")
-            raise PermanentError("Instale o que falta e rode o mesmo comando de novo. Nada foi mudado.")
-        chosen = _choose(options.harness, ask)
-        server = _server(home)
-        state = load_state(home) or State(made_home=not home_names(home))
-        history = langfuse_env(home).exists() or not ask or _yes("Preparar o histórico local? Opcional, usa Docker.")
-        # Senha nova não abre histórico antigo: os volumes do Docker guardam a senha de quando foram criados.
-        blocked = history and not langfuse_env(home).exists() and has_old_history(assets)
-        actions = _install_actions(home, assets, chosen, server, state, history and not blocked)
+        plan = _plan(home, assets, options, person)
+        _show(plan, assets)
+        if options.dry_run:
+            print(f"\nSó mostrei. {NOTHING}")
+            return 0
+        if plan.actions and person and ask("\nInstalar? [S/n] ").lower() not in {"", "s", "sim"}:
+            return _cancelled()
+    except KeyboardInterrupt, EOFError:
+        print()
+        return _cancelled()
     except (FactoryError, OSError) as error:
-        return _stop(error)
+        return _refused(error)
 
-    if actions:
-        print("\nVou fazer isto:\n")
-        print("\n".join(f"{number}. {action.shown}" for number, action in enumerate(actions, 1)))
-    else:
-        print("\nJá está tudo instalado. Nada a mudar.")
-    if blocked:
-        print("\nNão vou preparar o histórico: o Docker já tem um, criado com outra senha. O resto segue sem ele.")
-        print(ways_out(home, assets))
-        print("Depois, rode de novo: factory install")
-    if options.dry_run:
-        print("\nSó mostrei. Nada foi mudado.")
-        return 0
-    if actions:
-        if ask and not _yes("\nPosso continuar?"):
-            print("Nada foi mudado.")
-            return 1
-        if (code := _run(actions)) != 0:
+    if plan.actions:
+        if (code := _run(plan.actions)) != 0:
             return code
         print('\nPronto. Abra uma conversa nova no Claude Code, na pasta do projeto, e peça: "prepare este projeto".')
-    if langfuse_env(home).exists():
-        print(f"Para ligar o histórico, com o Docker aberto: {start_command(home, assets)}")
+    if langfuse_env(plan.home).exists():
+        kit = installed_assets(plan.home) or assets
+        print(f"Para ligar o histórico, com o Docker aberto: {start_command(plan.home, kit)}")
     print("\n" + render([github_check()]))
     return 0
+
+
+def _plan(given: Path | None, assets: Path, options: argparse.Namespace, person: bool) -> Plan:
+    """Confere o Mac, faz as perguntas e monta o que falta. Não grava nada."""
+    if not is_macos():
+        raise PermanentError("Esta entrega só funciona no macOS.")
+    _refuse_later(options.harness or ())
+    if kit_problems(assets):
+        raise PermanentError(f"Arquivo da factory diferente da versão oficial. Para restaurar: {kit_fix(assets)}")
+    if missing := missing_programs():
+        print(f"Falta no seu Mac:\n\n{render(missing)}")
+        raise PermanentError("Instale o que falta e rode o mesmo comando de novo.")
+    refuse_other_command()
+
+    numbers = itertools.count(1)
+    if person:
+        print("\nVamos instalar a factory. Você confirma tudo no fim, e Ctrl-C cancela.")
+    home = _choose_root(given, person, numbers)
+    chosen = _choose_harnesses(options.harness, person, numbers)
+    state = load_state(home) or State(made_home=not home_names(home))
+    ready = langfuse_env(home).exists()
+    history = ready or options.history or (person and _wants_history(numbers))
+    login = person and not logged_in() and _wants_login(numbers)
+    # Senha nova não abre histórico antigo: os volumes do Docker guardam a senha de quando foram criados.
+    blocked = history and not ready and has_old_history(assets)
+    actions = _install_actions(home, assets, chosen, state, history and not blocked)
+    return Plan(home, [*actions, *_last_actions(login)], blocked)
+
+
+def _show(plan: Plan, assets: Path) -> None:
+    if plan.actions:
+        print("\nResumo do que vou fazer:\n")
+        print("\n".join(f"{number}. {action.shown}" for number, action in enumerate(plan.actions, 1)))
+    else:
+        print("\nJá está tudo instalado. Nada a mudar.")
+    if plan.blocked:
+        print("\nNão vou preparar o histórico: o Docker já tem um, criado com outra senha. O resto segue sem ele.")
+        print(ways_out(plan.home, assets))
+        print("Depois, rode de novo: factory install")
+
+
+# --------------------------------------------------------------------------- perguntas
+
+
+def _choose_root(given: Path | None, person: bool, numbers: Iterator[int]) -> Path:
+    current = current_root()
+    default = current or Path.home() / "agentic-factory"
+    if given is not None or not person:
+        return _checked_root(str(given or default), current)
+    print(f"\n{next(numbers)}. Onde instalar?\n   Enter aceita {_short(default)}")
+    while True:
+        try:
+            return _checked_root(ask("   Pasta: ") or str(default), current)
+        except (FactoryError, OSError) as error:
+            print(f"   {error}")
+
+
+def _checked_root(text: str, current: Path | None) -> Path:
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        raise PermanentError("Escreva o caminho completo, como ~/agentic-factory.")
+    home = Path(os.path.realpath(path))
+    if current is not None and home != current:
+        raise PermanentError(f"A factory já está em {_short(current)}. Para trocar, rode antes: factory uninstall")
+    check_home(home)
+    return home
 
 
 def _refuse_later(wanted: Sequence[str]) -> None:
     for config in HARNESSES:
         if config.name in wanted and config.name not in harnesses.OFFERED:
-            raise PermanentError(f"{_later(config.label)} Nada foi mudado.")
+            raise PermanentError(f"{config.label}: em uma entrega futura.")
 
 
-def _later(label: str) -> str:
-    return f"{label}: em uma entrega futura."
-
-
-def _choose(wanted: Sequence[str] | None, ask: bool) -> list[Found]:
-    usable = []
-    for config in HARNESSES:
-        if config.name not in harnesses.OFFERED:
-            print(_later(config.label))
-        elif (item := find_program(config)) is not None:
-            print(f"Achei o {config.label} {item.version or '(não respondeu)'} em {item.executable}")
-            usable += [item] if item.version else []
+def _choose_harnesses(wanted: Sequence[str] | None, person: bool, numbers: Iterator[int]) -> list[Found]:
+    rows = [_harness_row(config) for config in HARNESSES]
+    usable = [found for _, found in rows if found is not None]
     if wanted:
-        missing = set(wanted) - {item.config.name for item in usable}
+        missing = set(wanted) - {found.config.name for found in usable}
         if missing:
             raise PermanentError(f"Não achei funcionando neste Mac: {', '.join(sorted(missing))}.")
-        return [item for item in usable if item.config.name in wanted]
-    chosen = [item for item in usable if not ask or _yes(f"Configurar a factory no {item.config.label}?")]
-    if not chosen:
-        raise PermanentError("Nenhum harness escolhido. Nada foi mudado.")
-    return chosen
+        return [found for found in usable if found.config.name in wanted]
+    if not person:
+        return usable
+    print(f"\n{next(numbers)}. Em quais harnesses?")
+    marked = [position for position, (_, found) in enumerate(rows) if found is not None]
+    picked = choose_many([option for option, _ in rows], marked)
+    return [found for position in picked if (found := rows[position][1]) is not None]
 
 
-def _server(home: Path) -> Server:
-    """Caminho completo: aplicativo aberto pelo Finder não recebe o PATH do terminal."""
-    command = shutil.which("factory")
-    if command is None:
-        raise PermanentError(
-            "Não achei o comando `factory` no PATH. Rode `uv tool update-shell` e abra outro terminal."
-        )
-    if "archive-v" in os.path.realpath(command):  # ambiente temporário do uvx
-        raise PermanentError("A factory está rodando pelo uvx, que é temporário. Instale com `uv tool install`.")
-    default = home == Path.home() / DEFAULT_HOME
-    return Server(str(Path(command).absolute()), env={} if default else {"FACTORY_HOME": str(home)})
+def _harness_row(config: HarnessProgram) -> tuple[Option, Found | None]:
+    if config.name not in harnesses.OFFERED:
+        return Option(f"{config.label} (em uma entrega futura)", locked=True), None
+    found = find_program(config)
+    if found is None or found.version is None:
+        return Option(f"{config.label} (não achei funcionando neste Mac)", locked=True), None
+    return Option(f"{config.label} {found.version}"), found
 
 
-def _install_actions(
-    home: Path, assets: Path, chosen: Sequence[Found], server: Server, state: State, history: bool
-) -> list[Action]:
+def _wants_history(numbers: Iterator[int]) -> bool:
+    print(f"\n{next(numbers)}. Guardar o histórico dos agentes em um painel local?")
+    return choose_one([Option("Agora não"), Option("Sim, e ele usa o Docker")]) == 1
+
+
+def _wants_login(numbers: Iterator[int]) -> bool:
+    print(f"\n{next(numbers)}. Entrar no GitHub agora?")
+    return choose_one([Option("Sim, pelo navegador"), Option("Depois")]) == 0
+
+
+# --------------------------------------------------------------------------- ações
+
+
+def _install_actions(home: Path, assets: Path, chosen: Sequence[Found], state: State, history: bool) -> list[Action]:
     """A rede vem antes da configuração da pessoa: sem internet, nada dela é tocado."""
     actions = []
     if not state_path(home).exists() or home.stat().st_mode & 0o077:
-        actions.append(Action(f"Criar a pasta {home}, que só a sua conta abre.", lambda: _make_home(home, state)))
-
-    program = read(gitleaks_path(home))
-    if program is None or state.files.get(_key(home, gitleaks_path(home))) != sha256(program):
-        url, digest = gitleaks_source()
+        actions.append(
+            Action(f"Criar a pasta {_short(home)}, que só a sua conta abre.", lambda: _make_home(home, state))
+        )
+    if (program := _program_action(home, assets)) is not None:
+        actions.append(program)
+    gitleaks = read(gitleaks_path(home))
+    if gitleaks is None or state.files.get(_key(home, gitleaks_path(home))) != sha256(gitleaks):
         actions.append(
             Action(
-                f"Baixar o Gitleaks {GITLEAKS_VERSION}, que procura segredos no código.\n"
-                f"   De: {url}\n   SHA-256: {digest}\n   Para: {gitleaks_path(home)}",
+                f"Baixar o Gitleaks {GITLEAKS_VERSION}, que procura segredos no código.",
                 lambda: _record(home, state, gitleaks_path(home), install_gitleaks(home)),
             )
         )
     if not specify_ready(home):
         actions.append(
             Action(
-                f"Instalar o specify-cli {SPECIFY_VERSION}, do PyPI, separado do seu.\n   Para: {specify_path(home)}",
-                lambda: install_specify(home),
+                f"Instalar o spec-kit {SPECIFY_VERSION}, separado do que você já tenha.", lambda: install_specify(home)
             )
         )
     if history and not langfuse_env(home).exists():
         actions.append(
             Action(
-                f"Gerar senhas locais do histórico (Langfuse) em {langfuse_env(home)}. Nada é ligado agora.",
+                "Gerar as senhas locais do histórico. O painel só liga quando você quiser.",
                 lambda: _write_secrets(home, assets, state),
             )
         )
+    server = Server(str(command(home)), env={"FACTORY_HOME": str(home)})
     for found in chosen:
         action = (
             _plugin_action(home, assets, found, server, state)
@@ -193,6 +263,59 @@ def _install_actions(
         )
         actions += [action] if action else []
     return actions
+
+
+def _program_action(home: Path, assets: Path) -> Action | None:
+    source = os.environ.get(SOURCE)
+    if not source:  # chamado pelo programa já instalado: só o resto é conferido
+        if not command(home).exists():
+            raise PermanentError(f"O programa não está em {home}. Rode: {INSTALL_COMMAND}")
+        return None
+    if is_installed(home, assets):
+        return None
+    if _run_alive(home):
+        raise PermanentError("Há um trabalho em andamento. Termine ou cancele na conversa e rode de novo.")
+    return Action(
+        f"Instalar o programa e os agentes em {_short(home)}. Pode levar alguns minutos.\n"
+        f"   O comando `factory` vai para {_short(bin_dir())}",
+        lambda: install_program(home, source),
+    )
+
+
+def _last_actions(login: bool) -> list[Action]:
+    """O que muda fora da raiz e não impede o uso da factory."""
+    actions, folder = [], bin_dir()
+    if str(folder) not in os.environ.get("PATH", "").split(os.pathsep):
+        actions.append(
+            Action(
+                f"Pôr {_short(folder)} no PATH do terminal, com `uv tool update-shell`.\n"
+                "   Essa linha continua se você tirar a factory",
+                _update_shell,
+            )
+        )
+    if login:
+        actions.append(
+            Action(
+                "Entrar no GitHub, pelo navegador.\n"
+                "   O `gh` pode fazer perguntas próprias, como usar esse login também no git",
+                _log_in,
+            )
+        )
+    return actions
+
+
+def _update_shell() -> None:
+    if subprocess.run([find_uv(), "tool", "update-shell"], check=False).returncode != 0:
+        print("   Não consegui. Depois, rode no terminal: uv tool update-shell")
+
+
+def _log_in() -> None:
+    """Com o terminal da pessoa. O token fica com o `gh`. Desistir aqui não desfaz a instalação."""
+    argv = ["gh", "auth", "login", "--hostname", "github.com", "--web", "--git-protocol", "https"]
+    try:
+        subprocess.run([*argv, "--scopes", "workflow"], check=False)
+    except KeyboardInterrupt:
+        print()
 
 
 def _plugin_action(home: Path, assets: Path, found: Found, server: Server, state: State) -> Action | None:
@@ -252,20 +375,20 @@ def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int:
     parser.add_argument("--dry-run", action="store_true", help="só mostra o que mudaria")
     options = parser.parse_args(argv)
     try:
-        check_home(home)
         state = load_state(home)
         if state is None:
-            print("A factory não está instalada aqui. Nada a tirar.")
+            print(f"A factory não está instalada em {home}. Nada a tirar.")
             return 0
         if _run_alive(home):
-            raise PermanentError("Há um run em andamento. Pause ou cancele na conversa e rode de novo.")
+            raise PermanentError("Há um trabalho em andamento. Pause ou cancele na conversa e rode de novo.")
         data = [home / name for name in DATA if (home / name).exists()]
         print("\nVou fazer isto:\n")
         if state.plugin is not None:
             print("- Tirar o plugin `factory` do Claude Code")
         for registration in state.harnesses.values():
             print(f"- Tirar a entrada `factory` de {registration.path}")
-        print(f"- Apagar as ferramentas que a factory baixou em {home}/tools")
+        print(f"- Apagar o programa, os agentes e as ferramentas em {home}")
+        print("- Apagar o comando `factory`")
         if data:
             print(f"- Runs e registro em {home}: {'apagar' if options.delete_runs else 'manter'}")
         delete_history = delete_command(assets) if langfuse_env(home).exists() else None
@@ -274,22 +397,31 @@ def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int:
         if options.dry_run:
             print("\nSó mostrei. Nada foi mudado.")
             return 0
-        ask = not options.yes
-        if ask and not _yes("\nPosso continuar?"):
-            print("Nada foi mudado.")
-            return 1
-        delete = options.delete_runs
-        if data and ask and not delete:
-            delete = (
-                _answer("Para apagar também os runs e as senhas do histórico, digite apagar. Enter mantém: ")
-                == "apagar"
-            )
+        delete = options.delete_runs if options.yes else _confirm_removal(bool(data), options.delete_runs)
+        if delete is None:
+            return _cancelled()
+    except (FactoryError, OSError) as error:
+        return _refused(error)
+    try:
         _remove(home, state, data, delete, delete_history)
     except (FactoryError, OSError) as error:
         return _stop(error)
-    print("\nPara tirar o programa: uv tool uninstall agentic-factory")
-    print("O uv e a linha dele no PATH do terminal continuam: outros programas podem usá-los.")
+    print("\nPronto. O uv e a linha dele no PATH do terminal continuam: outros programas podem usá-los.")
     return 0
+
+
+def _confirm_removal(has_data: bool, delete: bool) -> bool | None:
+    """Se os runs também saem. None: a pessoa desistiu."""
+    try:
+        if ask("\nPosso continuar? [s/N] ").lower() not in {"s", "sim"}:
+            return None
+        if not has_data or delete:
+            return delete
+        question = "Para apagar também os runs e as senhas do histórico, digite apagar. Enter mantém: "
+        return ask(question).lower() == "apagar"
+    except KeyboardInterrupt, EOFError:
+        print()
+        return None
 
 
 def _remove(home: Path, state: State, data: Sequence[Path], delete: bool, delete_history: str | None) -> None:
@@ -320,14 +452,16 @@ def _remove(home: Path, state: State, data: Sequence[Path], delete: bool, delete
         print(f"As cópias do que havia antes ficam em {home}/backups. Podem ter dados seus.")
     else:
         shutil.rmtree(home / "backups", ignore_errors=True)
+    remove_program(home)  # daqui em diante, nada pode ser importado: o Python em uso pode ser o da raiz
     if keep_data:
         state.files = {key: value for key, value in state.files.items() if key == ENV_NAME}
         save_state(home, state)
-        print(f"Os runs continuam em {home}.")
+        print(f"Os seus trabalhos continuam em {home}. Para voltar a eles, instale de novo e informe essa pasta.")
         return
     state_path(home).unlink()
     for empty in (home / "secrets", home / "backups", *([home] if state.made_home else [])):
-        if empty.is_dir() and not any(empty.iterdir()):
+        if empty.is_dir() and not home_names(empty):
+            (empty / ".DS_Store").unlink(missing_ok=True)
             empty.rmdir()
 
 
@@ -354,28 +488,35 @@ def doctor(home: Path, assets: Path, project: Path | None) -> int:
 # --------------------------------------------------------------------------- conversa no terminal
 
 
-def _answer(question: str) -> str:
-    try:
-        return input(question).strip().lower()
-    except EOFError:
-        return ""  # sem pessoa no terminal, nada é aceito
-
-
-def _yes(question: str) -> bool:
-    return _answer(f"{question} [s/N] ") in {"s", "sim"}
+def _short(path: Path) -> str:
+    person = Path.home()
+    return f"~/{path.relative_to(person)}" if path.is_relative_to(person) else str(path)
 
 
 def _run(actions: Sequence[Action]) -> int:
+    print()
     for number, action in enumerate(actions, 1):
-        print(f"[{number}/{len(actions)}] {action.shown.splitlines()[0]}")
+        print(f"[{number}/{len(actions)}] {action.shown.splitlines()[0]}", flush=True)
         try:
             action.run()
+        except KeyboardInterrupt:
+            return _stop("você interrompeu.")
         except (FactoryError, OSError) as error:
             return _stop(error)
     return 0
 
 
-def _stop(error: Exception) -> int:
-    print(f"\nParei: {error}", file=sys.stderr)
+def _cancelled() -> int:
+    print(NOTHING)
+    return 1
+
+
+def _refused(error: Exception) -> int:
+    print(f"\nParei: {error}\n{NOTHING}", file=sys.stderr)
+    return 1
+
+
+def _stop(reason: object) -> int:
+    print(f"\nParei: {reason}", file=sys.stderr)
     print("O que já foi feito está completo. Rodar de novo continua daqui.", file=sys.stderr)
     return 1

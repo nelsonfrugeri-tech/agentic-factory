@@ -13,7 +13,17 @@ from typing import Final
 from factory.contracts import CommandResult
 from factory.orchestrator.folder import private_dir
 
-_KEPT: Final = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE")
+_KEPT: Final = (
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "SSL_CERT_FILE",
+    "FACTORY_HOME",
+    "CLAUDE_CONFIG_DIR",
+)
 _NOT_STARTED: Final = 127
 
 

@@ -16,7 +16,7 @@ def factory_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             monkeypatch.delenv(name)
     home = tmp_path / "person"
     home.mkdir()
-    factory = home / ".agentic-factory"
+    factory = home / "agentic-factory"
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("FACTORY_HOME", str(factory))
     return factory

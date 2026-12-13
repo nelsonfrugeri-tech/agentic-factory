@@ -5,8 +5,10 @@ import shutil
 
 import pytest
 
+from factory.assets import INSTALL_COMMAND
 from factory.setup import installer
 from factory.setup.checks import github_check
+from factory.setup.program import command
 from factory.setup.tools import gitleaks_path
 
 
@@ -63,7 +65,7 @@ def same_name(mac):
     ("spoil", "said"),
     [
         (lambda mac: shutil.rmtree(mac.plugin), "ausente ou incompleto"),
-        (lambda mac: (mac.bin / "factory").unlink(), "programa `factory` ausente"),
+        (lambda mac: command(mac.factory).unlink(), INSTALL_COMMAND),
         (edit_plugin, "diferente do que o instalador grava"),
         (extra_file, "diferente do que o instalador grava"),
         (turn_off, "desligado no Claude Code"),

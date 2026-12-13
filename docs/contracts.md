@@ -137,8 +137,8 @@ class FactorySetup:  # ProjectSetup
 
 
 def install(
-    home: Path, assets: Path, argv: Sequence[str]
-) -> int: ...  # interativo no terminal; --yes, --harness, --dry-run
+    home: Path | None, assets: Path, argv: Sequence[str]
+) -> int: ...  # None: a pessoa escolhe a raiz; --yes, --harness, --history, --dry-run
 def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int: ...
 def doctor(home: Path, assets: Path, project: Path | None) -> int: ...
 
@@ -172,11 +172,13 @@ Cada pacote exporta esses nomes no próprio `__init__.py`.
 `factory.assets.assets_dir()` devolve a pasta com `agent-kit/`, `spec-kit-preset/`, `project-kit/`, `defaults/` e
 `infra/`, tanto no repositório quanto instalado. `factory.assets.kit_problems(assets)` compara os arquivos instalados
 com o `RECORD` do wheel; vazio quer dizer íntegro. `factory.assets.kit_fix(assets)` devolve o comando que restaura.
+`factory.assets.own_root()` devolve a raiz em que o programa está instalado, ou None no uvx e no repositório aberto.
+`factory.assets.restore(assets)` devolve o comando que repõe a mesma versão.
 `setup.conversation.plugin_files(assets, command, home, version)` devolve os arquivos do plugin da conversa, sem gravar
 nada.
 
-Comandos da CLI: `factory install | uninstall | doctor | mcp | mcp-agent <step_id> | executor <run_id>`. A pessoa só digita
-o primeiro; os outros são chamados pelo harness ou pela própria factory.
+Comandos da CLI: `factory install | uninstall | doctor | home | mcp | mcp-agent <step_id> | executor <run_id>`. A pessoa só
+digita os quatro primeiros; os outros são chamados pelo harness ou pela própria factory. `factory home` só mostra a raiz.
 
 ### Quem pode importar quem
 
@@ -611,6 +613,7 @@ delivery:
 - O run usa o `factory.yml` da base, e nunca o do PR.
 - `{ref}` é o SHA do merge. Para voltar atrás, é o da última entrega que funcionou. Se não houver, roda `uninstall`.
 - Depois do `smoke`, o código roda o cenário `main`.
+- Os comandos de entrega recebem `FACTORY_HOME`. Só a entrega da própria factory o usa, para se instalar na raiz em uso.
 
 ## 4. Interfaces
 
@@ -705,11 +708,15 @@ advisor não têm MCP.
 
 ## 6. Disco e SQLite
 
-Raiz: `FACTORY_HOME`, por padrão `~/.agentic-factory`. Pastas `0700`, arquivos `0600`, sem espaço no caminho.
+Raiz: a pasta escolhida na instalação, por padrão `~/agentic-factory`. O programa a acha pela própria posição no disco;
+`FACTORY_HOME`, se existir, vence. Pastas de dados `0700`, arquivos `0600`. Não pode ter espaço, ficar em um repositório
+git nem em pasta que o iCloud possa copiar.
 Nunca na área temporária do harness, que o agente consegue escrever.
 
 ```text
 $FACTORY_HOME/
+├── program/                           programa e agentes, instalados pelo uv
+├── python/                            Python do programa e do specify-cli
 ├── factory.db                         registro
 ├── secrets/langfuse.env               chaves do histórico
 ├── backups/                           cópias feitas pelo instalador

@@ -1,20 +1,17 @@
-"""M-06: com o kit diferente do wheel, nenhum agente abre, e o comando da mensagem conserta."""
+"""M-06: com o kit diferente do wheel, nenhum agente abre. O comando que conserta está provado em test_root.py."""
 
 from __future__ import annotations
 
-import os
-import shlex
 import shutil
-import subprocess
 import zipfile
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from packaging_support import ROOT, uv
+from packaging_support import ROOT
 
-from factory.assets import RESTORE, kit_fix, kit_problems, kit_warning
+from factory.assets import kit_fix, kit_problems, kit_warning
 from factory.contracts import DecisionKind, RunState
 from tests.orchestrator import fakes
 from tests.orchestrator.fakes import Stuck, World
@@ -163,28 +160,3 @@ def test_cancelling_with_an_altered_kit_still_closes_every_agent(tmp_path: Path,
     world.answer(decision.decision_id, decision.subject_sha256, decision.options[0])
     assert world.execute().state is RunState.CANCELLED
     assert world.disk.read()["terminals"] == {}
-
-
-# --------------------------------------------------------------------------- o comando que restaura
-
-
-def test_the_restore_command_brings_the_official_files_back(wheel: Path, tmp_path: Path) -> None:
-    env = {
-        "UV_TOOL_DIR": str(tmp_path / "tools"),
-        "UV_TOOL_BIN_DIR": str(tmp_path / "bin"),
-        "UV_LINK_MODE": "hardlink",  # o padrão do Linux, e de um disco do Mac sem cópia instantânea
-    }
-    uv("tool", "install", "--link-mode", "copy", "--no-config", "--python", "3.14", str(wheel), env=env)
-    (assets,) = (tmp_path / "tools").glob("agentic-factory/lib/python*/site-packages/factory/_assets")
-    assert kit_problems(assets) == ()
-    append(TESTER)(assets)
-    (assets / KIT / "agents" / "novo.md").write_text("x")
-    (assets / KIT / "agents" / "developer.md").unlink()
-    assert len(kit_problems(assets)) == 3
-    command = kit_fix(assets)
-    assert command == f"{shlex.join(['rm', str(assets / KIT / 'agents' / 'novo.md')])} && {RESTORE}"
-    restored = subprocess.run(["/bin/sh", "-c", command], env=os.environ | env, capture_output=True, check=False)
-    assert restored.returncode == 0, restored.stderr
-    assert kit_problems(assets) == ()
-    done = subprocess.run([tmp_path / "bin" / "factory", "--help"], capture_output=True, check=False)
-    assert done.returncode == 0

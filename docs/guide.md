@@ -8,18 +8,16 @@ Você precisa de um Mac com [Claude Code](https://code.claude.com/docs/en/setup)
 [gh](https://cli.github.com/). Abra o terminal e rode:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nelsonfrugeri-tech/agentic-factory/v0.1.0/installer/install.sh | sh
+curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh
 ```
 
-O instalador:
+Ele pergunta a pasta da factory, em quais harnesses instalar, se quer o histórico local e, se faltar, se quer entrar no
+GitHub. Depois mostra um resumo. Nada é instalado antes da sua confirmação, a não ser o `uv`, um programa de apoio, que
+tem aviso próprio. Nenhum arquivo entra nos seus projetos.
 
-- diz o que falta no seu Mac e como resolver;
-- mostra cada mudança antes de fazer, e guarda uma cópia do que mudar;
-- põe um plugin no Claude Code. Nenhum arquivo entra nos seus projetos.
+Se faltar algo no seu Mac, ele diz o que é e como resolver. No fim, abra uma conversa nova.
 
-Se o GitHub precisar de mais uma permissão, ele mostra o comando. Depois, abra uma conversa nova.
-
-Para atualizar, termine ou cancele o trabalho em andamento e rode o comando da versão nova.
+Para atualizar, termine ou cancele o trabalho em andamento e rode o mesmo comando.
 
 ## Conversar
 
@@ -61,6 +59,7 @@ Se algo sair do previsto, a factory para, explica e pergunta. Se a conversa esti
 
 ## Tirar
 
-Rode `factory uninstall` e siga o que ele mostra no fim. Sai só o que a factory pôs, e o que você mudou depois fica. Os
-seus trabalhos anteriores só são apagados se você confirmar. Se algo parecer errado, `factory doctor` diz o que falta e
-como resolver.
+Rode `factory uninstall`. Sai o que a factory pôs, inclusive o programa. Seus trabalhos só são apagados se você confirmar.
+Para trocar a pasta da factory, tire e instale de novo.
+
+Se algo parecer errado, `factory doctor` diz o que falta e como resolver.

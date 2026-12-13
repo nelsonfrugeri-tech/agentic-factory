@@ -5,7 +5,7 @@ O programa `factory`: o MCP, o executor, o registro, os adaptadores e as verific
 raiz do repositório. A divisão interna está em `docs/contracts.md`.
 
 ## Onde fica
-No Mac da pessoa, instalado como programa, fora do projeto dela. Os dados ficam em `~/.agentic-factory`.
+No Mac da pessoa, fora do projeto dela. O programa e os dados ficam na mesma pasta, por padrão `~/agentic-factory`.
 
 ## Quem muda
 A factory. Um arquivo diferente da versão oficial impede a abertura dos agentes.

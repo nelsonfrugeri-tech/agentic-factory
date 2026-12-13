@@ -19,6 +19,7 @@ import pytest
 
 from factory.contracts import TransientError
 from factory.setup import files, harnesses, installer, register, tools
+from factory.setup.program import command
 from factory.setup.state import load_state
 
 SETTINGS = """{
@@ -68,8 +69,11 @@ def test_install_only_adds_what_was_shown(configured, capsys):
     shown = capsys.readouterr().out
 
     codex = configured.codex.read_text()
-    command = str(configured.bin / "factory")
-    assert tomllib.loads(codex)["mcp_servers"]["factory"] == {"command": command, "args": ["mcp"]}
+    assert tomllib.loads(codex)["mcp_servers"]["factory"] == {
+        "command": str(configured.factory / "program" / "agentic-factory" / "bin" / "factory"),
+        "args": ["mcp"],
+        "env": {"FACTORY_HOME": str(configured.factory)},
+    }
     for row in filter(str.strip, only_addition(CODEX, codex).splitlines()):
         assert row.strip() in shown
     assert "segredo-da-pessoa" not in shown
@@ -141,7 +145,7 @@ def test_uninstall_handles_rewritten_codex_table(configured):
 
 def test_uninstall_leaves_entry_the_person_changed(configured, capsys):
     configured.install()
-    text = configured.codex.read_text().replace(str(configured.bin / "factory"), "/meu/factory")
+    text = configured.codex.read_text().replace(str(command(configured.factory)), "/meu/factory")
     configured.codex.write_text(text)
     assert configured.uninstall() == 0
     assert configured.codex.read_text() == text
@@ -151,13 +155,11 @@ def test_uninstall_leaves_entry_the_person_changed(configured, capsys):
 def test_new_command_path_updates_entry_and_still_undoes(configured, monkeypatch):
     start = configured.snapshot()
     configured.install()
-    other = configured.home.parent / "other"
-    other.mkdir()
-    (configured.bin / "factory").rename(other / "factory")
-    monkeypatch.setenv("PATH", f"{other}:{os.environ['PATH']}")
+    other = configured.home.parent / "other" / "factory"
+    monkeypatch.setattr(installer, "command", lambda home: other)
     assert configured.install() == 0
     server = json.loads((configured.plugin / "factory" / ".mcp.json").read_text())["mcpServers"]["factory"]
-    assert server["command"] == str(other / "factory")
+    assert server["command"] == str(other)
     assert configured.codex.read_text().count("[mcp_servers.factory]") == 1
     assert configured.uninstall() == 0
     assert configured.snapshot() == start
@@ -197,6 +199,8 @@ def test_dry_run_changes_nothing(configured, capsys):
     assert configured.snapshot() == start
     out = capsys.readouterr().out
     assert "[mcp_servers.factory]" in out and "claude plugin install factory@agentic-factory --scope user" in out
+    configured.install()
+    start = configured.snapshot()
     assert configured.uninstall("--dry-run") == 0
     assert configured.snapshot() == start
 
@@ -207,22 +211,12 @@ def test_harness_option_limits_the_change(configured):
     assert "mcp_servers.factory" in configured.codex.read_text()
 
 
-def test_asks_for_each_harness(configured, answers: Callable[..., list[str]]):
-    asked = answers("n", "s", "n", "s")
+def test_only_the_marked_harness_changes(configured, answers: Callable[..., list[str]]):
+    answers("1", "", "", "")
     assert installer.install(configured.factory, configured.assets, []) == 0
-    assert ["Claude Code" in asked[0], "Codex" in asked[1]] == [True, True]
     assert configured.settings.read_text() == SETTINGS
     assert "mcp_servers.factory" in configured.codex.read_text()
     assert not (configured.factory / "secrets").exists()
-
-
-def test_no_person_means_no_change(configured, answers: Callable[..., list[str]]):
-    start = configured.snapshot()
-    answers()
-    assert installer.install(configured.factory, configured.assets, []) == 1
-    answers("s", "s", "n", "n")
-    assert installer.install(configured.factory, configured.assets, []) == 1
-    assert configured.snapshot() == start
 
 
 # --------------------------------------------------------------------------- falha no meio
@@ -271,7 +265,7 @@ def test_kill_at_any_write_leaves_whole_files_and_can_be_redone(configured, mome
         if not os.WIFSIGNALED(status):
             break
 
-    assert killed > 10  # pasta, gitleaks, senhas, plugin, cópias, registro e o Codex
+    assert killed > 10  # pasta, programa, gitleaks, senhas, plugin, cópias, registro e o Codex
 
 
 def install_and_die(mac, moment: str, nth: int) -> None:
@@ -327,7 +321,7 @@ def test_write_failure_keeps_old_file(tmp_path: Path, monkeypatch):
 def test_home_is_private_and_secrets_are_not_shown(mac, capsys):
     mac.install()
     for path in [mac.factory, *mac.factory.rglob("*")]:
-        if "tools" not in path.parts and not path.is_symlink():
+        if not {"tools", "program", "python"} & set(path.parts) and not path.is_symlink():
             assert path.stat().st_mode & 0o077 == 0, path
     env = dict(row.split("=", 1) for row in (mac.factory / "secrets" / "langfuse.env").read_text().splitlines())
     assert all(env.values())
@@ -345,25 +339,7 @@ def test_specify_is_isolated_and_pinned(mac):
     mac.install()
     assert any("specify-cli==1.4.9" in call for call in mac.calls if call.startswith("uv"))
     assert tools.specify_python(mac.factory).exists()
-    assert not (mac.home / ".local").exists()
-
-
-@pytest.mark.parametrize("bad", ["", "com espaco", "pessoal"])
-def test_home_must_be_only_for_the_factory(mac, bad):
-    folder = mac.home if not bad else mac.home / ("com espaco" if bad == "com espaco" else "projetos")
-    folder.mkdir(exist_ok=True)
-    (folder / "meu.txt").write_text("x")
-    start = mac.snapshot()
-    assert installer.install(folder, mac.assets, ["--yes"]) == 1
-    assert mac.snapshot() == start
-
-
-def test_other_factory_home_goes_to_the_server(mac):
-    other = mac.home / "outra"
-    assert installer.install(other, mac.assets, ["--yes"]) == 0
-    server = json.loads((other / "claude-plugin" / "factory" / ".mcp.json").read_text())["mcpServers"]["factory"]
-    assert server["env"] == {"FACTORY_HOME": str(other)}
-    assert tomllib.loads(mac.codex.read_text())["mcp_servers"]["factory"]["env"] == {"FACTORY_HOME": str(other)}
+    assert list(mac.link.parent.iterdir()) == [mac.link]
 
 
 def test_runs_leave_only_with_explicit_confirmation(mac, answers: Callable[..., list[str]]):
@@ -444,7 +420,7 @@ def test_uninstall_without_install_does_nothing(mac):
 def test_state_has_version_and_hashes(mac):
     mac.install()
     state = load_state(mac.factory)
-    assert state is not None and state.version == 2
+    assert state is not None and state.version == 1
     assert set(state.files) == {"secrets/langfuse.env", "tools/gitleaks/8.30.1/gitleaks"}
     assert set(state.harnesses) == {"codex"}
     assert state.plugin is not None and state.plugin.backup is None
@@ -457,10 +433,12 @@ def test_not_macos_is_refused(mac, monkeypatch):
     assert mac.snapshot() == start
 
 
-def test_temporary_environment_is_refused(mac, monkeypatch):
-    cache = mac.home.parent / "archive-v0"
-    cache.mkdir()
-    (mac.bin / "factory").rename(cache / "factory")
-    (mac.bin / "factory").symlink_to(cache / "factory")
-    assert mac.install() == 1
-    assert not mac.settings.exists()
+@pytest.mark.parametrize("version", [0, 2])
+def test_state_of_another_version_is_refused(mac, capsys, version):
+    mac.install()
+    path = mac.factory / "install.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"version": version}))
+    start = mac.snapshot()
+    assert mac.install() == mac.uninstall() == 1
+    assert "de outra versão" in capsys.readouterr().err
+    assert mac.snapshot() == start

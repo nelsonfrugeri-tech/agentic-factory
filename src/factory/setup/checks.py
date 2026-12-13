@@ -12,7 +12,7 @@ from factory.assets import kit_fix, kit_problems
 from factory.contracts import CLAUDE_MIN_VERSION, CheckItem, FactoryError
 from factory.documents import load_factory_config
 from factory.setup.claude_plugin import plugin_check
-from factory.setup.commands import run
+from factory.setup.commands import Done, run
 from factory.setup.files import REINSTALL, read, sha256
 from factory.setup.harnesses import CLAUDE, find_program
 from factory.setup.langfuse import ENV_NAME, keys_accepted, langfuse_env, langfuse_running, start_command, ways_out
@@ -41,13 +41,18 @@ def machine_checks(home: Path, assets: Path) -> list[CheckItem]:
     ]
 
 
+def logged_in() -> bool:
+    gh = shutil.which("gh")
+    return gh is not None and _login_status(gh).ok
+
+
 def github_check() -> CheckItem:
     """Confere o login e o escopo `workflow`, exigido para publicar o CI. Não mostra conta nem token."""
     name = "GitHub"
     gh = shutil.which("gh")
     if gh is None:
         return _gh()
-    status = run([gh, "auth", "status", "--active", "--hostname", "github.com"], timeout=30)
+    status = _login_status(gh)
     if not status.ok:
         return CheckItem(name, False, "o gh não está conectado", LOGIN)
     scopes = re.search(r"Token scopes:(.*)", status.text)
@@ -100,6 +105,10 @@ def missing_programs() -> list[CheckItem]:
 def _gh() -> CheckItem:
     found = shutil.which("gh") is not None
     return _item("GitHub", found, "gh instalado", "não achei o gh", "Instale o gh: https://cli.github.com/")
+
+
+def _login_status(gh: str) -> Done:
+    return run([gh, "auth", "status", "--active", "--hostname", "github.com"], timeout=30)
 
 
 def _claude_checks(home: Path, assets: Path) -> list[CheckItem]:

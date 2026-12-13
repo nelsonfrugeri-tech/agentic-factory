@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import io
-import os
 import platform
-import shutil
 import tarfile
 import time
 import urllib.request
@@ -15,6 +13,7 @@ from typing import Final
 from factory.contracts import PermanentError, TransientError
 from factory.setup.commands import run
 from factory.setup.files import PRIVATE_DIR, private_dir, sha256, write
+from factory.setup.program import find_uv, uv_env
 
 GITLEAKS_VERSION: Final = "8.30.1"
 GITLEAKS_URL: Final = f"https://github.com/gitleaks/gitleaks/releases/download/v{GITLEAKS_VERSION}/"
@@ -100,16 +99,13 @@ def specify_ready(home: Path) -> bool:
 
 def install_specify(home: Path) -> None:
     """Ambiente só da factory: não muda o `specify` que a pessoa já tenha."""
-    uv = shutil.which("uv")
-    if uv is None:
-        raise PermanentError("Não achei o uv. Instale por https://docs.astral.sh/uv/ e rode de novo.")
     folder = _specify_dir(home)
     for path in (*reversed(folder.parents[:2]), folder):
         private_dir(path)
-    env = {**os.environ, "UV_TOOL_DIR": str(folder / "env"), "UV_TOOL_BIN_DIR": str(folder / "bin")}
+    env = {**uv_env(home), "UV_TOOL_DIR": str(folder / "env"), "UV_TOOL_BIN_DIR": str(folder / "bin")}
     package = f"specify-cli=={SPECIFY_VERSION}"
     result = run(
-        [uv, "tool", "install", "--force", "--no-config", "--exclude-newer", SPECIFY_AS_OF, package],
+        [find_uv(), "tool", "install", "--force", "--no-config", "--exclude-newer", SPECIFY_AS_OF, package],
         timeout=300,
         env=env,
     )

@@ -20,12 +20,11 @@ import factory.orchestrator
 import factory.setup
 from factory import wiring
 from factory.adapters import SystemClock
-from factory.assets import assets_dir
+from factory.assets import INSTALL_COMMAND, assets_dir
 from factory.cli import main
 from factory.contracts import AgentRole, PermanentError, Step, StepName, StepStatus
 from factory.guards import TextRedactor
 from factory.registry import open_executor_registry, open_person_registry
-from factory.setup.installer import DEFAULT_HOME
 from factory.setup.langfuse import langfuse_env
 
 HELLO = {
@@ -76,7 +75,7 @@ def test_help_lists_every_command_without_loading_the_factory() -> None:
         "print('HEAVY', [m for m in ('mcp', 'yaml', 'pydantic', 'sqlite3', 'factory.setup') if m in sys.modules])"
     )
     shown = run([sys.executable, "-c", code]).stdout
-    assert all(name in shown for name in ("install", "uninstall", "doctor", "mcp", "mcp-agent", "executor"))
+    assert all(name in shown for name in ("install", "uninstall", "doctor", "home", "mcp", "mcp-agent", "executor"))
     assert "HEAVY []" in shown
 
 
@@ -115,13 +114,30 @@ def test_doctor_checks_the_project_only_when_asked(
     assert seen == [None, tmp_path, tmp_path / "sub"]
 
 
-def test_home_comes_from_the_environment_or_the_default(factory_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[Path] = []
-    monkeypatch.setattr(factory.setup, "doctor", lambda home, assets, project: seen.append(home) or 0)
-    main(["doctor"])
+def test_the_root_is_the_environment_or_where_the_program_is(
+    factory_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "raiz"
+    monkeypatch.setattr(sys, "prefix", str(root / "program" / "agentic-factory"))
+    assert main(["home"]) == 0
     monkeypatch.delenv("FACTORY_HOME")
-    main(["doctor"])
-    assert seen == [factory_home, factory_home.parent / DEFAULT_HOME]
+    assert main(["home"]) == 0
+    assert capsys.readouterr().out == f"{factory_home}\n{root}\n"
+    assert os.environ["FACTORY_HOME"] == str(root)  # o executor herda
+
+
+def test_without_a_root_only_install_goes_on(
+    factory_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("FACTORY_HOME")
+    for command in (["home"], ["doctor"], ["uninstall"], ["mcp"], ["executor", "r-1"]):
+        assert main(command) == 1
+        out, err = capsys.readouterr()
+        assert out == "" and INSTALL_COMMAND in err
+    seen: list[object] = []
+    monkeypatch.setattr(factory.setup, "install", lambda *args: seen.append(args) or 0)
+    assert main(["install"]) == 0
+    assert seen == [(None, assets_dir(), [])]
 
 
 @pytest.mark.parametrize("home", ["relativo/pasta", "/com espaco"])

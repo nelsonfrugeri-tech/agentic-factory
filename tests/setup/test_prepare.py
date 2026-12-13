@@ -16,7 +16,7 @@ from factory.contracts import FactoryConfig, PermanentError, PullRequest, ShaPai
 from factory.documents import load_factory_config
 from factory.setup import FactorySetup
 from factory.setup.project import Tree, detect, github_project
-from factory.setup.tools import specify_path
+from factory.setup.tools import specify_path, specify_python
 
 REPOSITORY = Path(__file__).parents[2]
 PYPROJECT = """[project]
@@ -220,6 +220,22 @@ def test_agents_file_is_kept_and_completed(project):
     assert item.replaces and item.content.startswith(original)
     assert item.content.count("<!-- factory:begin") == 1
     assert "SPECKIT_PYTHON_EXECUTABLE" in item.content
+
+
+def test_agents_file_finds_the_python_in_any_root(project, tmp_path):
+    """O arquivo vai para o projeto, e a raiz muda de pessoa para pessoa."""
+    (line,) = re.findall(r"`(export SPECKIT_PYTHON_EXECUTABLE=.+)`", project.files()["AGENTS.md"])
+    program = tmp_path / "factory"
+    program.write_text('#!/bin/sh\n[ "$*" = home ] && echo /outra/raiz\n')
+    program.chmod(0o755)
+    shown = subprocess.run(
+        ["/bin/sh", "-c", f'{line}; echo "$SPECKIT_PYTHON_EXECUTABLE"'],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert Path(shown.stdout.strip()) == specify_python(Path("/outra/raiz"))
 
 
 def test_agents_link_is_followed_inside_the_repository(project):
