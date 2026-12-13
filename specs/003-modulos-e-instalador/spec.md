@@ -1,6 +1,6 @@
 Status: Approved
 Owner: @nelsonfrugeri-tech
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 Parent: [001-agentic-factory](../001-agentic-factory/spec.md)
 
 ### Goal
@@ -24,8 +24,8 @@ separar o que é do produto dela do que é da factory. O resultado é observado 
 
 - [ ] M-01: um comando `curl` em um Mac instala a versão fixada e abre o instalador. Em outro sistema, explica e não
   muda nada. Download cortado no meio não executa nada pela metade.
-- [ ] M-02: o instalador pergunta o harness. Nesta entrega só o Claude Code pode ser escolhido; o Codex aparece como
-  futuro.
+- [ ] M-02: o instalador pergunta o harness em uma lista de marcar. Nesta entrega só o Claude Code pode ser escolhido;
+  o Codex aparece na lista como futuro, sem poder ser marcado.
 - [ ] M-03: falta de Claude Code, Orca ou `gh` é explicada com o passo para resolver. O instalador não instala esses
   programas. O `uv`, se faltar, ele instala depois de avisar.
 - [ ] M-04: o Claude Code recebe um plugin `factory`, no escopo da pessoa, com o MCP, o discoverer e as skills da
@@ -36,6 +36,14 @@ separar o que é do produto dela do que é da factory. O resultado é observado 
 - [ ] M-07: "prepare este projeto" coloca `spec-kit` e `project-kit` no projeto, por PR.
 - [ ] M-08: dá para repetir, atualizar, diagnosticar e desfazer. O que a pessoa tinha antes volta como estava.
 - [ ] M-09: cada módulo tem a própria pasta, com uma página curta que diz o que é, onde fica e quem muda.
+- [ ] M-10: o comando é `curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh`, sem opções. O endereço
+  é sempre de uma conta nossa: quem controla o endereço controla o que roda no Mac.
+- [ ] M-11: o instalador pergunta a pasta raiz. O padrão é `~/agentic-factory`, e Enter confirma. O programa, os agentes
+  e os dados ficam todos nela. Pasta recusada explica o motivo e pergunta de novo.
+- [ ] M-12: ele também pergunta se a pessoa quer o histórico local (padrão: não) e, só se faltar login, se quer entrar
+  no GitHub agora. Nada mais é perguntado: modelos, limites e projeto ficam para a conversa.
+- [ ] M-13: antes de mudar algo, mostra um resumo e pede confirmação. Cancelar em qualquer pergunta não muda nada. A
+  exceção é o `uv`, que tem o próprio aviso.
 
 ### Invariants
 
