@@ -28,7 +28,7 @@ def verdict(kind: StepName = StepName.REVIEW, **changes: object) -> Verdict:
         Severity.BLOCKING, "AC-01", "src/app/runs.py", 42, "Último item", "Com 3 runs, mostra 2.", "f" * 64
     )
     base = Verdict(
-        VERDICT_SCHEMA, kind, "r-20261212-7k3m9q", 1, 12, ShaPair(HEAD, BASE), Decision.REJECT,
+        VERDICT_SCHEMA, kind, "r-20261212-7k3m9q", 1, ShaPair(HEAD, BASE), Decision.REJECT,
         "A lista omite o run mais antigo.", (finding,), (), (), ("execução dos testes",),
     )  # fmt: skip
     return Verdict(**{**{f: getattr(base, f) for f in base.__slots__}, **changes})  # type: ignore[arg-type]
@@ -40,7 +40,7 @@ def test_json_shape_matches_the_contract_example() -> None:
     crit = CriterionEvidence("AC-01", "S-01", AgentRole.TESTER, ScenarioStatus.PASSED, "e", "o", None, (record,))
     data = verdict_to_dict(verdict(criteria=(crit,)))
     assert list(data) == [
-        "schema", "kind", "run_id", "round_no", "pr", "shas", "decision", "summary", "findings", "criteria", "sessions",
+        "schema", "kind", "run_id", "round_no", "shas", "decision", "summary", "findings", "criteria", "sessions",
         "not_verified", "commands", "risks",
     ]  # fmt: skip
     assert data["shas"] == {"head": HEAD, "base": BASE} and data["kind"] == "review" and data["decision"] == "reject"

@@ -199,7 +199,7 @@ def finding_output(ctx: VerificationContext, path: str, line: int) -> dict[str, 
         "file": path, "line": line, "severity": "non_blocking", "criterion": "none", "title": "t", "body": "b",
     }  # fmt: skip
     return {
-        "schema_version": 2, "pr": 12, "sha": ctx.shas.head, "decision": "approve", "summary": "ok",
+        "schema_version": 2, "sha": ctx.shas.head, "decision": "approve", "summary": "ok",
         "findings": [finding],
     }  # fmt: skip
 

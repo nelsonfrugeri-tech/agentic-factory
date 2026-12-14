@@ -1,8 +1,7 @@
-"""Orquestrador: conduz o run do plano aprovado à entrega no Mac, e retoma de onde parou."""
+"""Orquestrador: conduz o run do plano aprovado à branch pronta, e retoma de onde parou."""
 
 from factory.orchestrator.executor import run_executor
 from factory.orchestrator.launcher import ProcessLauncher
 from factory.orchestrator.ports import Ports
-from factory.orchestrator.runner import SubprocessRunner
 
-__all__ = ["Ports", "ProcessLauncher", "SubprocessRunner", "run_executor"]
+__all__ = ["Ports", "ProcessLauncher", "run_executor"]

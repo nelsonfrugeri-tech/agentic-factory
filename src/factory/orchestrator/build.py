@@ -66,6 +66,12 @@ class Build:
             place = {"path": str(self._create_worktree(run))}
             self.s.folder.save("worktree", place)
         path = Path(place["path"])
+        if not path.is_dir():
+            raise PermanentError(
+                f"a pasta de trabalho do run, {path}, não existe mais. A branch `{run.branch}` continua no "
+                "repositório. Traga a pasta de volta com `git worktree prune` e "
+                f"`git worktree add {path} {run.branch}`, e escolha tentar de novo."
+            )
         if place.get("revision") != plan.revision:
             frozen = {name: self.s.frozen(run) / name for name in plan.files_sha256}
             for name, file in frozen.items():
@@ -77,17 +83,26 @@ class Build:
         return path
 
     def _create_worktree(self, run: Run) -> Path:
-        github = self.s.ports.github
+        """A nota `base` só existe depois de conferido que o nome da branch está livre: com ela, a branch é nossa."""
+        workspace = self.s.ports.workspace
         base = self.s.folder.load("base")
         if base is None:
-            branch = load_factory_config(run.repo_path / "factory.yml").base_branch
-            sha = github.branch_head(self.s.github_project, branch)
+            sha = workspace.branch_head(run.repo_path, run.base_branch)
             if sha is None:
-                raise PermanentError(f"a branch base {branch} não existe no GitHub")
-            base = {"branch": branch, "sha": sha}
+                raise PermanentError(f"a branch base `{run.base_branch}` não existe neste repositório")
+            parent = run.branch.partition("/")[0]
+            if workspace.branch_head(run.repo_path, parent) is not None:
+                raise PermanentError(
+                    f"há uma branch chamada `{parent}`, e o Git não aceita `{run.branch}` junto com ela. "
+                    "Renomeie a sua e escolha tentar de novo."
+                )
+            if workspace.branch_head(run.repo_path, run.branch) is not None:
+                raise PermanentError(
+                    f"a branch `{run.branch}` já existe, e não foi este run que a criou. A factory não a reescreve. "
+                    "Renomeie essa branch e escolha tentar de novo."
+                )
+            base = {"branch": run.base_branch, "sha": sha}
             self.s.folder.save("base", base)
-        # A ponta já é esta, então nada é escrito no GitHub: serve para trazer os commits da base para o Mac.
-        github.push(self.s.github_project, run.repo_path, base["sha"], base["branch"])
         name = f"{run.run_id}-build"
         path = self.s.ports.orca.ensure_worktree(run.repo_path, run.branch, base["sha"], name)
         config = load_factory_config(path / "factory.yml")
@@ -213,7 +228,7 @@ class Build:
             return self._fail(step, f"há mudança sem commit em: {files}. Faça o commit ou desfaça, e encerre de novo")
         if head == step.sha:
             return self._fail(step, "o developer-factory encerrou sem nenhum commit novo")
-        self.s.go(RunEvent.DEVELOPER_DONE, RunState.PUBLISHING)
+        self.s.go(RunEvent.DEVELOPER_DONE, RunState.CHECKING)
         return True
 
     def _fail(self, step: Step, text: str, blocked: bool = False) -> bool:

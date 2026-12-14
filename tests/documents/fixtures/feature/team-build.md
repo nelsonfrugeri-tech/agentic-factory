@@ -12,7 +12,6 @@ stages:
   reviewer-factory: {harness: claude-code, model: sonnet, effort: high}
   tester-factory: {harness: claude-code, model: sonnet, effort: high}
   security-factory: {harness: claude-code, model: sonnet, effort: high}
-  deployer: {harness: claude-code, model: sonnet, effort: high}
   advisor-factory: {harness: claude-code, model: sonnet, effort: high}
 tasks:
 - id: T1

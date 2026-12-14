@@ -49,6 +49,11 @@ def _plain(value: object) -> object:
     raise TypeError(type(value).__name__)
 
 
+def _write_json(path: Path, value: object) -> None:
+    text = json.dumps(value, ensure_ascii=False, indent=1, sort_keys=True, default=_plain)
+    write_private(path, text.encode())
+
+
 def slug(step_id: str) -> str:
     return step_id.split("/", 1)[1].replace("/", "-")
 
@@ -64,8 +69,11 @@ class RunFolder:
         return self.root / "state" / f"{name}.json"
 
     def save(self, name: str, value: object) -> None:
-        text = json.dumps(value, ensure_ascii=False, indent=1, sort_keys=True, default=_plain)
-        write_private(self.note(name), text.encode())
+        _write_json(self.note(name), value)
+
+    def report(self, name: str, value: object) -> None:
+        """Um arquivo da raiz do run, que a conversa lê."""
+        _write_json(self.root / name, value)
 
     def load(self, name: str) -> Any:
         try:

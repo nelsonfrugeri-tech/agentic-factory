@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parents[2]))  # fora do pytest, a raiz não está no caminho
-sys.path.insert(0, str(Path(__file__).parents[1] / "github"))
 
 import anyio
 from factory_agents import Cast, act, write_line

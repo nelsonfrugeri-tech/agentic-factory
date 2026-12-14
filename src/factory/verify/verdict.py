@@ -52,9 +52,7 @@ def session_id_of(step_id: str) -> str:
 
 
 def change_of(ctx: VerificationContext) -> str:
-    """O que o agente verifica, nas palavras do pedido: o PR ou, sem ele, a branch do run e o par de SHAs."""
-    if ctx.run.pr is not None:
-        return f"pull request {ctx.run.pr} at commit {ctx.shas.head}"
+    """O que o agente verifica, nas palavras do pedido: a branch do run e o par de SHAs."""
     return f"the change from base {ctx.shas.base} to commit {ctx.shas.head} on branch {ctx.run.branch}"
 
 
@@ -130,7 +128,6 @@ def verdict_to_dict(v: Verdict) -> dict[str, object]:
         "kind": v.kind.value,
         "run_id": v.run_id,
         "round_no": v.round_no,
-        "pr": v.pr,
         "shas": {"head": v.shas.head, "base": v.shas.base},
         "decision": v.decision.value,
         "summary": v.summary,

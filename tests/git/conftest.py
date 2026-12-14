@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.git.git_samples import Repo, commit, create, git
+from tests.git.git_samples import Repo, commit, create, git, loose_commit
 
 RUN = "r-20261214-abc123"
 TRICKS = {
@@ -94,11 +94,3 @@ def busy(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "pessoa@example.org")
     trap.unlink(missing_ok=True)
     return Busy(root, made.base, build, aux, ahead, clash, trap)
-
-
-def loose_commit(root: Path, parent: str, name: str, content: str) -> str:
-    """Um commit sem branch, montado sem mexer na pasta da pessoa."""
-    blob = git(root, "hash-object", "-w", "--stdin", stdin=content)
-    rows = [row for row in git(root, "ls-tree", parent).splitlines() if not row.endswith(f"\t{name}")]
-    tree = git(root, "mktree", stdin="\n".join([*rows, f"100644 blob {blob}\t{name}"]) + "\n")
-    return git(root, "commit-tree", tree, "-p", parent, "-m", name)

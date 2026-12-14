@@ -110,7 +110,7 @@ class SqliteExecutorRegistry(Reader):
                 raise InvalidContractError(f"o run está em {run.state}, e não em {expected}")
             if not allowed(run.state, event, to, run.resume_state):
                 raise InvalidContractError(f"transição fora da tabela: {run.state} + {event} -> {to}")
-            self._check_evidence(run, event, to)
+            self._check_evidence(run, event)
             resume = run.state if to in (RunState.PAUSED, RunState.WAITING_PERSON) else None
             self._db.execute(
                 "UPDATE runs SET state = ?, resume_state = ?, state_reason = ?, active_slot = ?, updated_at = ?"
@@ -136,7 +136,7 @@ class SqliteExecutorRegistry(Reader):
             )
             return self._run_now(run_id)
 
-    def set_shas(self, lease: Lease, shas: ShaPair, pr: int | None = None) -> Run:
+    def set_shas(self, lease: Lease, shas: ShaPair) -> Run:
         if not _SHA.fullmatch(shas.head) or not _SHA.fullmatch(shas.base):
             raise InvalidContractError("SHA deve ter 40 caracteres hexadecimais minúsculos")
         with self._db.write(lease):
@@ -148,10 +148,9 @@ class SqliteExecutorRegistry(Reader):
                     *GATES,
                 )
             self._db.execute(
-                "UPDATE runs SET head_sha = ?, base_sha = ?, pr = coalesce(?, pr), updated_at = ? WHERE run_id = ?",
+                "UPDATE runs SET head_sha = ?, base_sha = ?, updated_at = ? WHERE run_id = ?",
                 shas.head,
                 shas.base,
-                pr,
                 self._db.now(),
                 lease.run_id,
             )
@@ -191,7 +190,7 @@ class SqliteExecutorRegistry(Reader):
             data = {"rounds": rounds, "agent_minutes": agent_minutes}
             self._insert_event(Event(event_id, lease.run_id, None, "limits_raised", data, self._db.clock.now()))
 
-    def _check_evidence(self, run: Run, event: RunEvent, to: RunState) -> None:
+    def _check_evidence(self, run: Run, event: RunEvent) -> None:
         """Última barreira: nem um executor com defeito avança sem a prova gravada."""
         if event is RunEvent.PLAN_CONFIRMED:
             if not self._answer_of(run.run_id, DecisionKind.PLAN):
@@ -212,8 +211,7 @@ class SqliteExecutorRegistry(Reader):
                 raise InvalidContractError(f"{kind} sem resposta válida para este par de SHAs")
             if kind is DecisionKind.UAT_GATE:
                 found = self._decisions(run)
-                if to is RunState.DELIVERED:  # no fluxo com GitHub quem confere de novo é a etapa de merge
-                    self._require_verdicts(found <= _PASSES)
+                self._require_verdicts(found <= _PASSES)
                 if answer["source"] != DecisionSource.FORM:
                     _refuse_reservations(found)
 
@@ -368,7 +366,7 @@ class SqliteExecutorRegistry(Reader):
             step = self._db.one("SELECT * FROM steps WHERE step_id = ? AND run_id = ?", record.step_id, lease.run_id)
             run = self._run_now(lease.run_id)
             if run.shas is None:
-                raise InvalidContractError("não há PR para receber veredito")
+                raise InvalidContractError("não há SHAs conferidos para receber veredito")
             text = _checked_verdict(record, step, run, run.shas)
             saved = self._db.maybe_one("SELECT * FROM verdicts WHERE step_id = ?", record.step_id)
             if saved is not None:
@@ -643,8 +641,8 @@ def _checked_verdict(record: VerdictRecord, step: sqlite3.Row, run: Run, shas: S
     verdict = record.verdict
     if verdict is None:
         raise InvalidContractError("veredito válido sem conteúdo")
-    if verdict.shas != shas or verdict.pr != run.pr:
-        raise StaleShaError("o veredito é de outro PR ou de outro par de SHAs")
+    if verdict.shas != shas:
+        raise StaleShaError("o veredito é de outro par de SHAs")
     if (verdict.run_id, verdict.kind, verdict.round_no) != (run.run_id, step["name"], step["round_no"]):
         raise InvalidContractError("o veredito não corresponde à etapa")
     text = dump(verdict)

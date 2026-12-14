@@ -12,7 +12,6 @@ from registry_samples import (
     BASE,
     HEAD,
     OTHER,
-    PR,
     SHAS,
     FakeClock,
     World,
@@ -56,8 +55,8 @@ from factory.registry import open_executor_registry
 KEY_SHA = "d" * 40
 
 
-def _key(lease: Lease, kind: ActionKind = ActionKind.PUSH) -> ActionKey:
-    return ActionKey(lease.run_id, StepName.PUBLISH, 1, KEY_SHA, kind)
+def _key(lease: Lease, kind: ActionKind = ActionKind.AGENT_START) -> ActionKey:
+    return ActionKey(lease.run_id, StepName.BUILD, 1, KEY_SHA, kind)
 
 
 # --------------------------------------------------------------------------- trava
@@ -83,7 +82,7 @@ def test_toda_escrita_com_epoca_antiga_falha(world: World, clock: FakeClock) -> 
     question = decision(run_id, DecisionKind.LIMIT, "1" * 64, ("continue",))
     writes = [
         lambda: registry.transition(old, RunState.VERIFYING, RunEvent.REJECTED, RunState.BUILDING, None),
-        lambda: registry.set_shas(old, SHAS, PR),
+        lambda: registry.set_shas(old, SHAS),
         lambda: registry.start_round(old),
         lambda: registry.raise_limits(old, 1, 1),
         lambda: registry.begin_action(old, _key(old), "x"),
@@ -134,9 +133,9 @@ def test_kill_9_solta_a_trava(world: World) -> None:
 def test_transicao_fora_da_tabela_ou_do_estado_esperado(world: World) -> None:
     lease = world.building()
     with pytest.raises(InvalidContractError, match="fora da tabela"):
-        world.executor.transition(lease, RunState.BUILDING, RunEvent.MERGED, RunState.DELIVERING, None)
+        world.executor.transition(lease, RunState.BUILDING, RunEvent.GATE_ACCEPTED, RunState.DELIVERED, None)
     with pytest.raises(InvalidContractError, match="e não em"):
-        world.executor.transition(lease, RunState.MERGING, RunEvent.MERGED, RunState.DELIVERING, None)
+        world.executor.transition(lease, RunState.CHECKING, RunEvent.CHECKED, RunState.VERIFYING, None)
 
 
 def test_pausa_guarda_para_onde_voltar(world: World) -> None:
@@ -145,7 +144,7 @@ def test_pausa_guarda_para_onde_voltar(world: World) -> None:
     run = move(lease, RunState.BUILDING, RunEvent.PAUSE_REQUESTED, RunState.PAUSED, "person")
     assert (run.resume_state, run.state_reason) == (RunState.BUILDING, "person")
     with pytest.raises(InvalidContractError):
-        move(lease, RunState.PAUSED, RunEvent.RESUME_REQUESTED, RunState.MERGING, None)
+        move(lease, RunState.PAUSED, RunEvent.RESUME_REQUESTED, RunState.VERIFYING, None)
     run = move(lease, RunState.PAUSED, RunEvent.RESUME_REQUESTED, RunState.BUILDING, None)
     assert run.resume_state is None
 
@@ -156,7 +155,7 @@ def test_transicao_e_evento_sao_atomicos(world: World) -> None:
     assert names == ["plan_confirmed"]
     assert {event.data["project_id"] for event in world.executor.unexported_events(10)} == {world.run(lease).project_id}
     with pytest.raises(InvalidContractError):
-        world.executor.transition(lease, RunState.BUILDING, RunEvent.MERGED, RunState.DELIVERING, None)
+        world.executor.transition(lease, RunState.BUILDING, RunEvent.GATE_ACCEPTED, RunState.DELIVERED, None)
     assert len(world.executor.unexported_events(10)) == 1
 
 
@@ -233,15 +232,14 @@ def test_ressalva_nunca_libera_o_uat_automatico(world: World, reserved: StepName
     assert _deliver(world, lease).state is RunState.DELIVERED
 
 
-@pytest.mark.parametrize("to", [RunState.DELIVERED, RunState.MERGING])
-def test_aceite_automatico_que_ja_estava_gravado_nao_vale_com_ressalva(world: World, to: RunState) -> None:
+def test_aceite_automatico_que_ja_estava_gravado_nao_vale_com_ressalva(world: World) -> None:
     lease = _at_review_gate(world, **AUTO)
     world.executor.auto_gate(lease, DecisionKind.REVIEW_GATE, SHAS)
     _accept(world, lease)
     world.executor.auto_gate(lease, DecisionKind.UAT_GATE, SHAS)
     world.save_verdict(lease, StepName.TEST, Decision.RESERVATIONS, round_no=2)
     with pytest.raises(InvalidContractError, match="ressalva"):
-        world.executor.transition(lease, RunState.UAT_GATE, RunEvent.GATE_ACCEPTED, to, None)
+        _deliver(world, lease)
 
 
 def test_aceite_do_uat_confere_os_vereditos_de_novo(world: World) -> None:
@@ -316,7 +314,7 @@ def test_gate_automatico_vale_uma_vez_e_so_no_proprio_gate(world: World) -> None
     world.executor.auto_gate(lease, DecisionKind.REVIEW_GATE, SHAS)
     _accept(world, lease)
     with pytest.raises(InvalidContractError):
-        world.executor.transition(lease, RunState.UAT_GATE, RunEvent.GATE_ACCEPTED, RunState.MERGING, None)
+        _deliver(world, lease)
 
 
 def test_sha_novo_derruba_o_gate_aberto(world: World) -> None:
@@ -324,7 +322,7 @@ def test_sha_novo_derruba_o_gate_aberto(world: World) -> None:
     subject = gate_subject(DecisionKind.REVIEW_GATE)
     question = decision(lease.run_id, DecisionKind.REVIEW_GATE, subject, ("aceitar", "recusar"))
     world.executor.open_decision(lease, question)
-    world.executor.set_shas(lease, ShaPair(OTHER, BASE), PR)
+    world.executor.set_shas(lease, ShaPair(OTHER, BASE))
     with pytest.raises(StaleShaError):
         world.reply(question, "aceitar")
 
@@ -394,7 +392,7 @@ def test_rodadas_usadas_contam_shas_com_veredito_de_review_ou_teste(world: World
     world.save_verdict(lease, StepName.TEST)
     assert world.run(lease).rounds_used == 1
     world.executor.start_round(lease)
-    world.executor.set_shas(lease, ShaPair(OTHER, BASE), PR)
+    world.executor.set_shas(lease, ShaPair(OTHER, BASE))
     world.save_verdict(lease, StepName.TEST)
     assert world.run(lease).rounds_used == 2
 
@@ -404,7 +402,7 @@ def test_fingerprints_so_de_bloqueio_e_de_outro_sha(world: World) -> None:
     blocking, minor = finding(), finding(location="b.py", blocking=False)
     world.save_verdict(lease, StepName.REVIEW, Decision.REJECT, (blocking, minor))
     assert world.executor.fingerprints(lease.run_id, 2) == []  # mesmo SHA: só repetiu a verificação
-    world.executor.set_shas(lease, ShaPair(OTHER, BASE), PR)
+    world.executor.set_shas(lease, ShaPair(OTHER, BASE))
     assert world.executor.fingerprints(lease.run_id, 2) == [blocking.fingerprint]
     assert world.executor.fingerprints(lease.run_id, 1) == []
 
@@ -491,7 +489,7 @@ def test_tempo_de_agente_usa_o_medido_e_na_falta_o_relogio(world: World, clock: 
     start = clock.now()
     measured = ended(step(lease.run_id), clock, 100)
     unknown = ended(step(lease.run_id, attempt=2), clock, 100)
-    code = ended(step(lease.run_id, StepName.PUBLISH, None), clock, 100)
+    code = ended(step(lease.run_id, StepName.CHECK, None), clock, 100)
     for item in (measured, unknown, code):
         world.executor.save_step(lease, item)
     isolation = measurement(measured, 5_000, "isolation_test")
@@ -510,13 +508,13 @@ def test_trechos_vizinhos_se_juntam_e_sobreposicao_e_erro(world: World, clock: F
     add = world.executor.add_segment
     add(lease, TimeSegment(lease.run_id, TimeKind.AGENT, t[0], t[1]))
     add(lease, TimeSegment(lease.run_id, TimeKind.AGENT, t[1], t[2]))
-    add(lease, TimeSegment(lease.run_id, TimeKind.GITHUB, t[2], t[3]))
+    add(lease, TimeSegment(lease.run_id, TimeKind.PERSON, t[2], t[3]))
     with pytest.raises(InvalidContractError):
         add(lease, TimeSegment(lease.run_id, TimeKind.AGENT, t[1], t[3]))
     segments = world.executor.time_segments(lease.run_id)
     assert [(s.kind, s.started_at, s.ended_at) for s in segments] == [
         (TimeKind.AGENT, t[0], t[2]),
-        (TimeKind.GITHUB, t[2], t[3]),
+        (TimeKind.PERSON, t[2], t[3]),
     ]
 
 

@@ -1,4 +1,4 @@
-"""O lockfile que o verificador isenta vem do factory.yml da base, e nunca do projeto nem do PR."""
+"""O lockfile que o verificador isenta vem do factory.yml da base, e nunca do projeto nem da branch do run."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def test_the_context_carries_the_lockfile_of_the_base_even_if_the_project_file_c
     record(world)
     project_file = world.disk.root / "repo" / "factory.yml"
 
-    def tamper() -> None:  # o factory.yml do projeto (ou do PR) passa a apontar outro lockfile
+    def tamper() -> None:  # o factory.yml do projeto passa a apontar outro lockfile
         base = world.folder / "base" / "factory.yml"
         if base.exists():
             project_file.write_text(project_file.read_text().replace("lockfile: uv.lock", "lockfile: evil.lock"))

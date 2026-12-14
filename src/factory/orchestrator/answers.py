@@ -20,7 +20,7 @@ from factory.contracts import (
     StepStatus,
 )
 from factory.orchestrator import texts
-from factory.orchestrator.agents import Agents
+from factory.orchestrator.auxiliary import Auxiliary
 from factory.orchestrator.decide import (
     ACCEPT,
     ACCEPT_ALERT,
@@ -36,9 +36,8 @@ from factory.orchestrator.decide import (
     digest,
     gate_subject,
 )
-from factory.orchestrator.deliver import Deliver
 from factory.orchestrator.folder import slug
-from factory.orchestrator.merge import NEXT_OF_GATE
+from factory.orchestrator.gates import Gates
 from factory.orchestrator.session import Session
 from factory.orchestrator.verify import accepted_alerts
 
@@ -46,14 +45,15 @@ _PAUSABLE: Final = frozenset(RunState) - TERMINAL_STATES - {RunState.DRAFT, RunS
 
 
 class Answers:
-    def __init__(self, session: Session, agents: Agents, deliver: Deliver) -> None:
+    def __init__(self, session: Session, gates: Gates, auxiliary: Auxiliary) -> None:
         self.s = session
-        self.agents = agents
-        self.deliver = deliver
+        self.gates = gates
+        self.auxiliary = auxiliary
 
     def take(self) -> bool:
         """Aplicar duas vezes a mesma resposta dá o mesmo resultado: depois de uma queda, ela volta."""
         before = self.s.run.state
+        self.gates.accepted = None
         for item in self.s.registry.take_inbox(self.s.lease):
             self._item(item)
         for answer in self.s.registry.take_answers(self.s.lease):
@@ -96,7 +96,7 @@ class Answers:
         if run.state in TERMINAL_STATES:
             return
         if kind is DecisionKind.CANCEL:
-            self.s.go(RunEvent.CANCEL_CONFIRMED, RunState.CANCELLED, "A pessoa encerrou o run.")
+            self._give_up(RunEvent.CANCEL_CONFIRMED, RunState.CANCELLED, "A pessoa encerrou o run.")
         elif kind is DecisionKind.PLAN:
             if run.state is RunState.DRAFT:
                 self._plan_confirmed()
@@ -116,8 +116,11 @@ class Answers:
         self.s.go(RunEvent.PLAN_CONFIRMED, RunState.BUILDING)
 
     def _gate(self, kind: DecisionKind, option: str, comment: str) -> None:
+        if option == ACCEPT and kind is DecisionKind.UAT_GATE:
+            self.gates.accepted = self.s.run.shas  # `Gates` confere tudo de novo antes de entregar
+            return
         if option == ACCEPT:
-            self.s.go(RunEvent.GATE_ACCEPTED, NEXT_OF_GATE[kind])
+            self.s.go(RunEvent.GATE_ACCEPTED, RunState.UAT_GATE)
             return
         text = texts.with_comment("A pessoa avaliou o resultado e pediu mudança.", comment or "sem comentário")
         self.s.handoff(text)
@@ -126,11 +129,11 @@ class Answers:
     def _decision(self, kind: DecisionKind, answer: PersonAnswer, comment: str) -> None:
         run, option = self.s.run, answer.option
         to = destination(kind, option, run.resume_state)
-        if kind is DecisionKind.DELIVERY_FAILED:
-            self.deliver.close(StepStatus.INVALID)
-        if option in (END, CHANGE_PLAN):
-            event = RunEvent.PERSON_ANSWERED if option == END else RunEvent.PLAN_CHANGE_CHOSEN
-            self.s.go(event, to, f"A pessoa escolheu {option}.")
+        if option == END:
+            self._give_up(RunEvent.PERSON_ANSWERED, to, f"A pessoa escolheu {option}.")
+            return
+        if option == CHANGE_PLAN:
+            self.s.go(RunEvent.PLAN_CHANGE_CHOSEN, to, f"A pessoa escolheu {option}.")
             return
         if kind is DecisionKind.LIMIT and option == CONTINUE:
             self._raise_limits(answer)
@@ -149,6 +152,13 @@ class Answers:
         if to is RunState.BUILDING:
             self._tell_developer(kind, comment)
         self.s.go(RunEvent.PERSON_ANSWERED, to, f"A pessoa escolheu {option}.")
+
+    def _give_up(self, event: RunEvent, to: RunState, reason: str) -> None:
+        """Limpa antes da transição: até ela, a conversa religa um executor que morra no meio."""
+        run = self.s.run
+        self.auxiliary.close(run)
+        kept = f" A branch {run.branch} continua no seu repositório." if self.s.folder.load("worktree") else ""
+        self.s.go(event, to, reason + kept)
 
     def _tell_developer(self, kind: DecisionKind, comment: str) -> None:
         """O pedido anterior continua valendo no mesmo achado; nos outros casos, o assunto é a resposta."""
@@ -173,7 +183,7 @@ class Answers:
     def _fresh_round(self) -> None:
         """Uma rodada ainda vazia já serve: assim, repetir depois de uma queda não cria outra."""
         run = self.s.run
-        if self.s.registry.steps(run.run_id, run.round_no) and run.resume_state is not RunState.PUBLISHING:
+        if self.s.registry.steps(run.run_id, run.round_no) and run.resume_state is not RunState.CHECKING:
             self.s.registry.start_round(self.s.lease)
 
     def _grant(self, name: str, values: Sequence[object]) -> None:

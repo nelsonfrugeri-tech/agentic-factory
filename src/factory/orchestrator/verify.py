@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from enum import Enum, auto
 from pathlib import Path
-from typing import Final
 
 from factory.contracts import (
     VERIFICATION_STEPS,
-    ActionKind,
     AdviceOutcome,
     AdvisorAction,
     AgentOutcome,
     AgentRole,
-    CoverageReport,
     Decision,
     DecisionKind,
     InvalidContractError,
@@ -36,16 +32,10 @@ from factory.contracts import (
 from factory.documents import load_scenarios
 from factory.orchestrator import texts
 from factory.orchestrator.agents import ACTIVE, Agents, Life
-from factory.orchestrator.build import Build
+from factory.orchestrator.auxiliary import Auxiliary
 from factory.orchestrator.consult import QUOTA_REASON, Consult
-from factory.orchestrator.decide import FOR_VERIFIER, combine, next_attempt, repeated_findings
+from factory.orchestrator.decide import FOR_VERIFIER, PASSES, ROLES, combine, next_attempt, repeated_findings
 from factory.orchestrator.session import Session
-
-ROLES: Final[Mapping[StepName, AgentRole]] = {
-    StepName.REVIEW: AgentRole.REVIEWER,
-    StepName.TEST: AgentRole.TESTER,
-    StepName.SECURITY: AgentRole.SECURITY,
-}
 
 
 class Progress(Enum):
@@ -55,13 +45,12 @@ class Progress(Enum):
 
 
 class Verify:
-    def __init__(self, session: Session, agents: Agents, build: Build, consult: Consult) -> None:
+    def __init__(self, session: Session, agents: Agents, auxiliary: Auxiliary, consult: Consult) -> None:
         self.s = session
         self.agents = agents
-        self.build = build
+        self.auxiliary = auxiliary
         self.consult = consult
         self._seen: dict[StepName, object] = {}
-        self._coverage: dict[ShaPair, CoverageReport] = {}
 
     def advance(self, run: Run) -> bool:
         shas = _shas(run)
@@ -85,29 +74,24 @@ class Verify:
     # ----------------------------------------------------------------------- entrada
 
     def _snapshot(self, run: Run, shas: ShaPair) -> tuple[str, ...]:
-        """O PR como dado, uma vez por rodada."""
+        """A mudança como dado, uma vez por rodada."""
         note = f"snapshot/{run.round_no}"
         known = self.s.folder.load(note)
-        if known is None or known["head"] != shas.head:
-            folder = self._pr_folder(run)
-            shutil.rmtree(folder, ignore_errors=True)
-            changed = self.s.ports.github.snapshot_pr(self.s.github_project, run.pr or 0, shas.head, folder)
-            known = {"head": shas.head, "changed": list(changed)}
+        if known is None or (known["head"], known["base"]) != (shas.head, shas.base):
+            changed = self.s.ports.workspace.snapshot(run.repo_path, shas, self._change_folder(run))
+            known = {"head": shas.head, "base": shas.base, "changed": list(changed)}
             self.s.folder.save(note, known)
         return tuple(known["changed"])
 
-    def _pr_folder(self, run: Run) -> Path:
-        return self.s.folder.dir("work") / f"pr-{run.round_no}"
+    def _change_folder(self, run: Run) -> Path:
+        return self.s.folder.dir("work") / f"change-{run.round_no}"
 
     def _context(
         self, run: Run, kind: StepName, shas: ShaPair, attempt: int, changed: tuple[str, ...]
     ) -> VerificationContext:
         frozen = self.s.frozen(run)
         name = f"{kind}-{run.round_no}-{attempt}"
-        if shas not in self._coverage:
-            out = self.s.folder.dir("logs", "coverage", shas.head)
-            self._coverage[shas] = self.s.ports.github.coverage(self.s.github_project, shas, out)
-        work = self._pr_folder(run) if kind is StepName.REVIEW else self._worktree(run, name, shas.head)
+        work = self._change_folder(run) if kind is StepName.REVIEW else self.auxiliary.ensure(run, name, shas.head)
         grants = self.s.folder.load("grants") or {}
         return VerificationContext(
             run=run,
@@ -121,22 +105,11 @@ class Verify:
             scenarios=load_scenarios(frozen / "scenarios.json"),
             scenarios_sha256=run.plan.files_sha256["scenarios.json"] if run.plan else "",
             changed_paths=changed,
-            coverage=self._coverage[shas],
             ended_sessions=self._sessions(run, shas),
             other_verifiers_ended=all(self._ended(run, other, shas) for other in (StepName.REVIEW, StepName.TEST)),
             accepted_alerts=tuple(_reading(item) for item in grants.get("alerts", [])),
             lockfile=self.s.config().lockfile,
         )
-
-    def _worktree(self, run: Run, name: str, sha: str) -> Path:
-        """Guardado em disco: depois que o agente escreve ali, o Orca não devolve mais o mesmo worktree."""
-        note = f"worktrees/{name}"
-        known = self.s.folder.load(note)
-        if known is None:
-            branch = f"{run.branch}-{name}"
-            known = str(self.s.ports.orca.ensure_worktree(run.repo_path, branch, sha, f"{run.run_id}-{name}"))
-            self.s.folder.save(note, known)
-        return Path(known)
 
     def _sessions(self, run: Run, shas: ShaPair) -> tuple[AgentOutcome, ...]:
         """As conversas que o security-factory lê: a do developer-factory, inteira, e as de quem avaliou este commit."""
@@ -153,11 +126,11 @@ class Verify:
     # ----------------------------------------------------------------------- um verificador
 
     def _valid(self, run: Run, kind: StepName, shas: ShaPair) -> VerdictRecord | None:
-        """Aprovação vale enquanto os SHAs não mudam. Outro resultado só vale na rodada em que saiu."""
+        """Aprovação, com ou sem ressalva, vale enquanto os SHAs não mudam. O resto só vale na rodada em que saiu."""
         record = self.s.registry.verdict(run.run_id, kind, shas)
         if record is None or record.verdict is None:
             return None
-        current = record.verdict.round_no == run.round_no or record.verdict.decision is Decision.APPROVE
+        current = record.verdict.round_no == run.round_no or record.verdict.decision in PASSES
         return record if current else None
 
     def _tries(self, run: Run, kind: StepName) -> list[Step]:
@@ -271,7 +244,7 @@ class Verify:
             DecisionKind.SECURITY_STOP,
             "stop",
             "A segurança achou sinal de manipulação em uma conversa",
-            f"{summary}\nTodos os agentes foram fechados e nada será mesclado. Veja o relatório de segurança. "
+            f"{summary}\nTodos os agentes foram fechados e nada será entregue. Veja o relatório de segurança. "
             "Verificar de novo refaz só a segurança: não aprova nada.",
         )
         return True
@@ -281,8 +254,9 @@ class Verify:
     ) -> bool:
         found = [record for record in records.values() if record is not None]
         if decision is Decision.APPROVE:
-            self._comment(run, found)
             self.s.go(RunEvent.ALL_APPROVED, RunState.REVIEW_GATE)
+        elif decision is Decision.RESERVATIONS:
+            self.s.go(RunEvent.VERIFIED_WITH_RESERVATIONS, RunState.REVIEW_GATE)
         elif decision is Decision.NEEDS_PERSON:
             security = records[StepName.SECURITY]
             summary = security.verdict.summary if security and security.verdict else ""
@@ -303,7 +277,6 @@ class Verify:
             if judged is None:
                 return False
             advice = judged.guidance
-        self._comment(run, found)
         self.s.handoff(text)
         if repeated:  # para mesmo com os gates em auto, e a recomendação é só mostrada
             context = f"Achados: {repeated}.\nRecomendação do advisor-factory: {advice}"
@@ -316,7 +289,7 @@ class Verify:
         kind = next(
             kind
             for kind in VERIFICATION_STEPS
-            if not (record := records[kind]) or not record.verdict or record.verdict.decision is not Decision.APPROVE
+            if not (record := records[kind]) or not record.verdict or record.verdict.decision not in PASSES
         )
         record = records[kind]
         if record is not None and record.verdict is not None:
@@ -350,26 +323,6 @@ class Verify:
                 lines.append(f"tentativa {step.attempt}: fim {outcome.end}. Última mensagem: {outcome.last_message}")
         return "\n".join(lines) or "nenhuma tentativa gravou resultado"
 
-    def _comment(self, run: Run, records: Sequence[VerdictRecord]) -> None:
-        """Cópia publicada dos vereditos de review e teste. O relatório de segurança nunca vai ao GitHub."""
-        github, pr = self.s.ports.github, run.pr or 0
-        for record in records:
-            verdict = record.verdict
-            if verdict is None or verdict.kind is StepName.SECURITY:
-                continue
-            body, mark = texts.verdict_comment(verdict), texts.marker(verdict)
-            key = self.s.key(
-                verdict.kind, verdict.shas.head, ActionKind.VERDICT_COMMENT, str(verdict.kind), verdict.round_no
-            )
-
-            def find(mark: str = mark) -> str | None:
-                return github.find_comment(self.s.github_project, pr, mark)
-
-            def act(body: str = body) -> str:
-                return github.add_comment(self.s.github_project, pr, body)
-
-            self.s.perform(key, body, find, act)
-
 
 def accepted_alerts(record: VerdictRecord | None, decision_id: str) -> list[SessionReading]:
     """Os alertas que a pessoa acabou de aceitar, cada um até a linha já lida."""
@@ -395,5 +348,5 @@ def _reading(data: Mapping[str, object]) -> SessionReading:
 
 def _shas(run: Run) -> ShaPair:
     if run.shas is None:
-        raise InvalidContractError("não há PR para verificar")
+        raise InvalidContractError("não há SHAs conferidos para verificar")
     return run.shas

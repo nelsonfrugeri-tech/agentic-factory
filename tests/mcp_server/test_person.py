@@ -34,7 +34,6 @@ from factory.contracts import (
     PreparationResult,
     RunEvent,
     RunState,
-    ShaPair,
     Step,
     StepName,
     StepStatus,
@@ -116,14 +115,13 @@ class FakeHistory:
 class FakeSetup:
     project: Path
     files: tuple[PlannedFile, ...] = (PlannedFile("factory.yml", "schema: 1\n", False),)
-    github: str | None = "OWNER/REPO"
     applied: list[PreparationPlan] = field(default_factory=list)
 
     def diagnose(self, project_path: Path | None) -> Sequence[CheckItem]:
         return [CheckItem("Projeto", project_path is None, "sem CI", "Prepare")]
 
     def plan(self, project_path: Path) -> PreparationPlan:
-        return PreparationPlan(self.github, self.project, "main", SHA, BRANCH, self.files, ("README.md",))
+        return PreparationPlan(self.project, "main", SHA, BRANCH, self.files, ("README.md",))
 
     def apply(self, plan: PreparationPlan) -> PreparationResult:
         self.applied.append(plan)
@@ -613,22 +611,6 @@ def test_the_approved_plan_carries_the_goal_and_the_base(room: Room) -> None:
     assert (run.plan.goal, run.plan.base_branch) == ("listar os runs", "main")
 
 
-def test_status_links_the_pr_by_the_name_kept_in_the_draft(room: Room) -> None:
-    run_id = room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["data"][
-        "run_id"
-    ]
-    room.executor.set_shas(room.executor.acquire(run_id), ShaPair(SHA, SHA), 7)
-    links = room.call("run_status", {"run_id": run_id})["data"]["links"]
-    assert links["pr"] == "https://github.com/OWNER/REPO/pull/7"
-
-
-def test_discovery_works_in_a_project_without_a_remote(room: Room) -> None:
-    room.setup.github = None
-    arguments = {"project_path": str(room.project), "idea": "listar os runs"}
-    run_id = room.call("start_discovery", arguments)["data"]["run_id"]
-    assert room.call("run_status", {"run_id": run_id})["data"]["links"]["pr"] is None
-
-
 def test_discovery_names_the_skill_and_hands_over_no_text(room: Room) -> None:
     arguments = {"project_path": str(room.project), "idea": "listar os runs"}
     data = room.call("start_discovery", arguments)["data"]
@@ -675,9 +657,9 @@ def test_status_keeps_unknown_as_null(room: Room) -> None:
     assert room.call("run_status", {})["error"]["code"] == "not_found"
     run_id = room.building()
     data = room.call("run_status", {})["data"]
-    assert (data["run_id"], data["state"], data["pr"], data["shas"]) == (run_id, "building", None, None)
+    assert (data["run_id"], data["state"], data["shas"], data["delivery"]) == (run_id, "building", None, None)
     assert data["limits"] == {"max_rounds": 5, "max_agent_minutes": 510}
-    assert data["links"] == {"pr": None, "security_report": None}
+    assert data["links"] == {"security_report": None} and data["branch"] == f"factory/{run_id}"
 
 
 @pytest.mark.parametrize(

@@ -48,7 +48,6 @@ from factory.registry import open_agent_registry, open_executor_registry, open_p
 
 HEAD, BASE, OTHER, ROOT = "a" * 40, "b" * 40, "c" * 40, "f" * 40
 SHAS = ShaPair(HEAD, BASE)
-PR = 7
 
 
 class FakeClock:
@@ -106,9 +105,9 @@ class World:
 
     def verifying(self, shas: ShaPair = SHAS, **gates: str) -> Lease:
         lease = self.building(**gates)
-        self.executor.transition(lease, RunState.BUILDING, RunEvent.DEVELOPER_DONE, RunState.PUBLISHING, None)
-        self.executor.set_shas(lease, shas, PR)
-        self.executor.transition(lease, RunState.PUBLISHING, RunEvent.CI_PASSED, RunState.VERIFYING, None)
+        self.executor.transition(lease, RunState.BUILDING, RunEvent.DEVELOPER_DONE, RunState.CHECKING, None)
+        self.executor.set_shas(lease, shas)
+        self.executor.transition(lease, RunState.CHECKING, RunEvent.CHECKED, RunState.VERIFYING, None)
         return lease
 
     def save_verdict(
@@ -179,7 +178,7 @@ def verdict_record(
     step: Step, shas: ShaPair, decision: Decision = Decision.APPROVE, findings: tuple[Finding, ...] = ()
 ) -> VerdictRecord:
     verdict = Verdict(
-        VERDICT_SCHEMA, step.name, step.run_id, step.round_no, PR, shas, decision, "ação", findings, (), (), ("nada",)
+        VERDICT_SCHEMA, step.name, step.run_id, step.round_no, shas, decision, "ação", findings, (), (), ("nada",)
     )
     # O hash é recalculado aqui, sem usar o código do registro.
     plain = {
@@ -187,7 +186,6 @@ def verdict_record(
         "kind": step.name.value,
         "run_id": step.run_id,
         "round_no": step.round_no,
-        "pr": PR,
         "shas": {"head": shas.head, "base": shas.base},
         "decision": decision.value,
         "summary": "ação",

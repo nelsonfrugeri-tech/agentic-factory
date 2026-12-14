@@ -1,6 +1,5 @@
 """O trabalho por trás das tools da pessoa, sem nada de MCP."""
 
-import json
 import logging
 import os
 import re
@@ -153,20 +152,6 @@ class Desk:
             except InvalidContractError:
                 continue
         return None
-
-    def remember_github(self, run_id: str, name: str) -> None:
-        """OWNER/REPO deste run, para o executor. Fica fora do alcance dos agentes, e sai no commit 3.5."""
-        _write_private(self._github_note(run_id), json.dumps(name).encode())
-
-    def github_name(self, run_id: str) -> str | None:
-        try:
-            name: str = json.loads(self._github_note(run_id).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return None
-        return name
-
-    def _github_note(self, run_id: str) -> Path:
-        return self.home / "runs" / run_id / "state" / "github.json"
 
     # ----------------------------------------------------------------------- plano
 

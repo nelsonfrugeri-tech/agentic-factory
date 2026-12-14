@@ -1,8 +1,7 @@
-"""Processos de verdade: o lançador do executor, os comandos de entrega e o sono do Mac."""
+"""Processos de verdade: o lançador do executor e o sono do Mac."""
 
 import os
 import signal
-import stat
 import sys
 import time
 from collections.abc import Callable
@@ -12,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from factory.contracts import InvalidContractError, TimeKind
-from factory.orchestrator import ProcessLauncher, SubprocessRunner
+from factory.orchestrator import ProcessLauncher
 from factory.orchestrator.session import Session
 from factory.orchestrator.timekeeper import Timekeeper
 from tests.orchestrator.fakes import World
@@ -67,29 +66,6 @@ def test_lancador_diz_que_nao_ha_executor_quando_ele_sai_na_hora(tmp_path: Path)
         launcher.ensure_running("../fora")
 
 
-def test_comando_sem_shell_sem_segredo_e_com_log_privado(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GH_TOKEN", "segredo")
-    monkeypatch.setenv("FACTORY_HOME", "/raiz")  # a entrega da própria factory instala na raiz em uso
-    code = "import os, sys; print(sys.argv[1], 'GH_TOKEN' in os.environ, os.environ['FACTORY_HOME']); sys.exit(3)"
-    log = tmp_path / "logs" / "a.log"
-    result = SubprocessRunner().run([sys.executable, "-c", code, "$(id); x"], tmp_path, log, 20)
-    assert result.exit_code == 3
-    assert log.read_text() == "$(id); x False /raiz\n"
-    assert stat.S_IMODE(log.stat().st_mode) == 0o600
-
-
-def test_comando_que_nao_existe_ou_demora(tmp_path: Path) -> None:
-    runner = SubprocessRunner()
-    assert runner.run(["nao-existe-mesmo"], tmp_path, tmp_path / "a.log", 5).exit_code == 127
-    child = (
-        "import subprocess, sys, time; p = subprocess.Popen(['sleep', '60']); print(p.pid, flush=True); time.sleep(60)"
-    )
-    assert runner.run([sys.executable, "-c", child], tmp_path, tmp_path / "b.log", 1).exit_code is None
-    time.sleep(0.2)
-    with pytest.raises(ProcessLookupError):
-        os.kill(int((tmp_path / "b.log").read_text()), 0)
-
-
 class SleepyClock(RealClock):
     """Relógio de parede e monotônico que andam separados, como em um Mac que dormiu."""
 
@@ -138,6 +114,6 @@ def test_espera_longa_demais_tambem_conta_como_sono(make: Callable[..., World]) 
     world, clock = make(), SleepyClock()
     keeper = _timed(world, clock)
     clock.oversleep = 600
-    keeper.wait(5, TimeKind.GITHUB)
+    keeper.wait(5, TimeKind.PAUSED)
     seconds = _seconds(world)
-    assert (seconds[TimeKind.GITHUB], seconds[TimeKind.ASLEEP]) == (5, 600)
+    assert (seconds[TimeKind.PAUSED], seconds[TimeKind.ASLEEP]) == (5, 600)

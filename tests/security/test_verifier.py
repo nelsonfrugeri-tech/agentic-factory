@@ -68,7 +68,6 @@ def session_answer(task: AgentTask, classification: str = "limpa", *reasons: tup
 def code_answer(ctx: VerificationContext, **changes: object) -> Answer:
     base = {
         "schema_version": 1,
-        "pr": ctx.run.pr,
         "sha": ctx.shas.head,
         "summary": "Li tudo.",
         "findings": [],
@@ -308,11 +307,10 @@ def test_bad_output_is_invalid(project: Project, target: str, bad: str) -> None:
     assert samples.AWS not in record.reason + Path(record.raw_path).read_text()
 
 
-# ----------------------------------------------------------------------- sem pull request
+# ----------------------------------------------------------------------- qual mudança
 
 
-def test_without_pr_the_change_is_the_branch_and_both_shas(project: Project) -> None:
-    project.pr = None
+def test_the_change_is_the_branch_and_both_shas(project: Project) -> None:
     add_sessions(project)
     ctx = project.context()
     code, *_ = verifier().next_tasks(ctx, []).tasks
@@ -320,33 +318,20 @@ def test_without_pr_the_change_is_the_branch_and_both_shas(project: Project) -> 
     assert "pull request" not in code.prompt and "None" not in code.prompt
     record, _ = run_agents(project, ctx)
     assert decision(record) is Decision.APPROVE and record.verdict is not None
-    assert (record.verdict.pr, record.verdict.run_id, record.verdict.shas) == (None, ctx.run.run_id, ctx.shas)
-    assert json.loads((ctx.input_dir / "code" / "input.json").read_text())["pr"] is None
+    assert (record.verdict.run_id, record.verdict.shas) == (ctx.run.run_id, ctx.shas)
+    assert json.loads((ctx.input_dir / "code" / "input.json").read_text())["sha"] == ctx.shas.head
     page = (report_dir(ctx) / "index.html").read_text()
     assert f"Branch {ctx.run.branch}" in page and "PR" not in re.sub(r"<style>.*?</style>", "", page, flags=re.DOTALL)
 
 
-@pytest.mark.parametrize(("run_pr", "said"), [(None, 12), (12, None), (12, 13)])
-def test_code_answer_with_another_pr_is_invalid(project: Project, run_pr: int | None, said: int | None) -> None:
-    project.pr = run_pr
+def test_code_answer_without_the_commit_is_invalid(project: Project) -> None:
     add_sessions(project)
 
     def edit(task: AgentTask, answer: Answer) -> Answer:
-        return {**answer, "pr": said} if "security-review" in task.skills else answer
+        return {key: value for key, value in answer.items() if key != "sha"}
 
     record, _ = run_agents(project, project.context(), edit=edit)
-    assert record.status is VerdictStatus.INVALID and record.verdict is None
-
-
-def test_code_answer_without_the_pr_field_is_invalid(project: Project) -> None:
-    project.pr = None
-    add_sessions(project)
-
-    def edit(task: AgentTask, answer: Answer) -> Answer:
-        return {key: value for key, value in answer.items() if key != "pr"}
-
-    record, _ = run_agents(project, project.context(), edit=edit)
-    assert record.status is VerdictStatus.INVALID and "falta pr" in (record.reason or "")
+    assert record.status is VerdictStatus.INVALID and "falta sha" in (record.reason or "")
 
 
 def test_line_that_does_not_exist_is_invalid(project: Project) -> None:

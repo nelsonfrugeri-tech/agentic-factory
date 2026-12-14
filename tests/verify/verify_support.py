@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,7 +13,6 @@ from factory.contracts import (
     AgentChoice,
     AgentOutcome,
     AgentRole,
-    CoverageReport,
     Run,
     RunState,
     Scenario,
@@ -89,9 +88,7 @@ def measurement(step_id: str) -> StepMeasurement:
 class World:
     root: Path
     attempt: int = 1
-    pr: int | None = 12
     scenarios: tuple[Scenario, ...] = SCENARIOS
-    coverage: CoverageReport = field(default_factory=lambda: CoverageReport(HEAD, True, {"src/app/runs.py": (42,)}))
 
     @property
     def snapshot(self) -> Path:
@@ -117,7 +114,6 @@ class World:
         for d in (self.snapshot / "files" / "src/app", self.snapshot / "files" / "tests", self.frozen, self.evidence):
             d.mkdir(parents=True, exist_ok=True)
         (self.snapshot / "pr.diff").write_text("--- a/src/app/runs.py\n+++ b/src/app/runs.py\n+x = 1\n")
-        (self.snapshot / "pr.md").write_text("Lista os runs.\n\nAC-01: mostra 3 runs.\n")
         (self.snapshot / "files/src/app/runs.py").write_text("def runs():\n    return []\n")
         (self.snapshot / "files/tests/test_runs.py").write_text("def test_runs():\n    assert True\n")
         (self.frozen / "spec.md").write_text("# Spec\n- AC-01: lista os runs.\n- AC-02: recusa lista vazia.\n")
@@ -133,7 +129,7 @@ class World:
     def ctx(self, **changes: Any) -> VerificationContext:
         run = Run(
             RUN_ID, "p-1", self.root, "003-listar-runs", "listar os runs", "main", RunState.VERIFYING, None, None, None,
-            f"factory/{RUN_ID}", self.pr, ShaPair(HEAD, BASE), 1, 0, 0, 0, 0, NOW, NOW,
+            f"factory/{RUN_ID}", ShaPair(HEAD, BASE), 1, 0, 0, 0, 0, NOW, NOW,
         )  # fmt: skip
         base = VerificationContext(
             run=run,
@@ -147,7 +143,6 @@ class World:
             scenarios=self.scenarios,
             scenarios_sha256=hashlib.sha256(self.scenarios_bytes).hexdigest(),
             changed_paths=CHANGED,
-            coverage=self.coverage,
             ended_sessions=(),
             other_verifiers_ended=False,
             accepted_alerts=(),

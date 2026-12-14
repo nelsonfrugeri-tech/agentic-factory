@@ -1,8 +1,8 @@
 """Schema da saída do reviewer-factory, versão 2, e o validador mínimo que o confere.
 
-Mudanças sobre a versão 1 (docs/contracts.md, seção 3.2): `criterion` obrigatório, `AC-NN` ou `none`, e
-`request_changes` vira `reject`. A decisão é conferida por código; o campo existe só para o agente declarar o que
-concluiu, e qualquer divergência invalida a saída.
+Mudanças sobre a versão 1 (docs/contracts.md, seção 3.2): `criterion` obrigatório, `AC-NN` ou `none`; `request_changes`
+vira `reject`; sai o `pr`. A decisão é conferida por código; o campo existe só para o agente declarar o que concluiu, e
+qualquer divergência invalida a saída.
 """
 
 from __future__ import annotations
@@ -19,10 +19,9 @@ MAX_FINDINGS: Final = 20
 _REVIEW_SCHEMA: Final[dict[str, Any]] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["schema_version", "pr", "sha", "decision", "summary", "findings"],
+    "required": ["schema_version", "sha", "decision", "summary", "findings"],
     "properties": {
         "schema_version": {"type": "integer", "enum": [REVIEW_SCHEMA_VERSION]},
-        "pr": {"type": ["integer", "null"], "minimum": 1},  # null: run sem PR
         "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
         "decision": {"type": "string", "enum": ["approve", "reject"]},
         "summary": {"type": "string", "minLength": 1, "maxLength": 1500},

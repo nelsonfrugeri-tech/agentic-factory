@@ -14,7 +14,7 @@ PRESET = Path("spec-factory") / "factory-cycle"
 
 def test_example_team_build_and_scenarios_load(repo: Path) -> None:
     team = load_team_build(FIXTURES / "team-build-template.md")
-    assert len(team.stages) == 6
+    assert len(team.stages) == 5
     scenarios = load_scenarios(FIXTURES / "scenarios-template.json")
     assert sum(s.main for s in scenarios) == 1
     assert {s.kind.value for s in scenarios} == {"acceptance", "security"}

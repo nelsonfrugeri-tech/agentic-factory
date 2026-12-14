@@ -28,7 +28,8 @@ DEFAULT_MAX_AGENT_MINUTES: Final = 510  # 8,5 h
 POLL_SECONDS: Final = 30
 MAX_ATTEMPTS_PER_STEP: Final = 2
 TERMINAL_PREFIX: Final = "factory"
-REQUIRED_CHECK: Final = "factory"  # job do CI gerado, no GitHub Actions; sem ele o PR não segue
+# Mudar um destes para o run e pergunta à pessoa: são as regras de quem avalia o trabalho.
+PROTECTED_PATHS: Final = (".github/**", ".specify/**", ".claude/**", ".mcp.json", "AGENTS.md", "CLAUDE.md")
 
 
 # --------------------------------------------------------------------------- enums
@@ -37,13 +38,10 @@ REQUIRED_CHECK: Final = "factory"  # job do CI gerado, no GitHub Actions; sem el
 class RunState(StrEnum):
     DRAFT = "draft"
     BUILDING = "building"
-    PUBLISHING = "publishing"
     CHECKING = "checking"
     VERIFYING = "verifying"
     REVIEW_GATE = "review_gate"
     UAT_GATE = "uat_gate"
-    MERGING = "merging"
-    DELIVERING = "delivering"
     PAUSED = "paused"
     WAITING_PERSON = "waiting_person"
     DELIVERED = "delivered"
@@ -59,8 +57,6 @@ class RunEvent(StrEnum):
     PLAN_CHANGE_CHOSEN = "plan_change_chosen"
     DEVELOPER_DONE = "developer_done"
     CHANGE_REFUSED = "change_refused"
-    CI_PASSED = "ci_passed"
-    CI_FAILED = "ci_failed"
     CHECKED = "checked"
     ALL_APPROVED = "all_approved"
     VERIFIED_WITH_RESERVATIONS = "verified_with_reservations"
@@ -69,9 +65,6 @@ class RunEvent(StrEnum):
     BASE_CHANGED = "base_changed"
     GATE_ACCEPTED = "gate_accepted"
     GATE_REFUSED = "gate_refused"
-    MERGED = "merged"
-    SMOKE_PASSED = "smoke_passed"
-    SMOKE_FAILED = "smoke_failed"
     PERSON_NEEDED = "person_needed"
     PERSON_ANSWERED = "person_answered"
     DEPENDENCY_DOWN = "dependency_down"
@@ -83,13 +76,10 @@ class RunEvent(StrEnum):
 
 class StepName(StrEnum):
     BUILD = "build"
-    PUBLISH = "publish"
     CHECK = "check"
     REVIEW = "review"
     TEST = "test"
     SECURITY = "security"
-    MERGE = "merge"
-    DELIVER = "deliver"
     ADVISE = "advise"
 
 
@@ -103,7 +93,6 @@ class AgentRole(StrEnum):
     REVIEWER = "reviewer-factory"
     TESTER = "tester-factory"
     SECURITY = "security-factory"
-    DEPLOYER = "deployer"
     ADVISOR = "advisor-factory"
 
 
@@ -122,7 +111,7 @@ class GateMode(StrEnum):
 
 
 class Decision(StrEnum):
-    """Só APPROVE libera o merge.
+    """APPROVE e RESERVATIONS chegam à entrega; com RESERVATIONS, só com o aceite da pessoa.
 
     Precedência: STOP, NEEDS_PERSON, REJECT, LIMIT_SUSPECTED, INCONCLUSIVE, RESERVATIONS, APPROVE.
     """
@@ -209,14 +198,6 @@ class VerdictStatus(StrEnum):
 class ActionKind(StrEnum):
     AGENT_START = "agent_start"
     AGENT_MESSAGE = "agent_message"
-    PUSH = "push"
-    PR_OPEN = "pr_open"
-    PR_BODY = "pr_body"
-    VERDICT_COMMENT = "verdict_comment"
-    MERGE = "merge"
-    DEPLOY = "deploy"
-    ROLLBACK = "rollback"
-    REVERT_PR = "revert_pr"
 
 
 class ActionStatus(StrEnum):
@@ -240,7 +221,6 @@ class DecisionKind(StrEnum):
     ISOLATION_FAILED = "isolation_failed"
     ENVIRONMENT_LIMIT = "environment_limit"
     UNFORESEEN = "unforeseen"
-    DELIVERY_FAILED = "delivery_failed"
     CANCEL = "cancel"
 
 
@@ -259,7 +239,6 @@ class TimeKind(StrEnum):
     """Partição do tempo de relógio do run. Cada instante pertence a um só tipo."""
 
     AGENT = "agent"
-    GITHUB = "github"
     PERSON = "person"
     PAUSED = "paused"
     ASLEEP = "asleep"
@@ -301,7 +280,7 @@ class AdviceOutcome(StrEnum):
 
 class LaunchMode(StrEnum):
     INTERACTIVE = "interactive"  # developer-factory, tester-factory: a pessoa pode escrever durante o trabalho
-    HEADLESS = "headless"  # reviewer-factory, security-factory, deployer, advisor-factory: saída por JSON Schema
+    HEADLESS = "headless"  # reviewer-factory, security-factory, advisor-factory: saída por JSON Schema
 
 
 class AgentFinish(StrEnum):
@@ -323,20 +302,6 @@ class TerminalState(StrEnum):
     IDLE = "idle"
     EXITED = "exited"
     UNKNOWN = "unknown"
-
-
-class CiState(StrEnum):
-    PENDING = "pending"
-    PASSED = "passed"
-    FAILED = "failed"
-    MISSING = "missing"
-
-
-class MergeOutcome(StrEnum):
-    MERGED = "merged"
-    ALREADY_MERGED = "already_merged"
-    HEAD_MOVED = "head_moved"
-    NOT_ALLOWED = "not_allowed"
 
 
 class DependencyStatus(StrEnum):
@@ -401,7 +366,7 @@ class PermanentError(FactoryError):
 
 
 class StaleShaError(FactoryError):
-    """O PR ou a base mudou. O resultado em mãos não vale mais."""
+    """A branch do run ou a base mudou. O resultado em mãos não vale mais."""
 
 
 class LeaseLostError(FactoryError):
@@ -562,7 +527,6 @@ class Run:
     state_reason: str | None
     plan: PlanSnapshot | None  # None só em DRAFT
     branch: str  # factory/<run_id>
-    pr: int | None
     shas: ShaPair | None
     round_no: int  # 0 antes do primeiro trabalho
     rounds_used: int  # SHAs de head distintos com ao menos um veredito válido de review ou teste
@@ -635,7 +599,7 @@ class Scenario:
     expected: str
     expect_exit: int = 0
     depends_on: tuple[str, ...] = ()
-    main: bool = False  # um por feature: roda de novo após a entrega
+    main: bool = False  # um por feature: o que a pessoa repete no UAT
     command: tuple[str, ...] = ()  # obrigatório quando main; sem shell
     needs: tuple[LimitKind, ...] = ()
 
@@ -693,7 +657,6 @@ class Verdict:
     kind: StepName  # REVIEW, TEST ou SECURITY
     run_id: str
     round_no: int
-    pr: int | None  # None: run sem PR; sai com o fluxo do GitHub, no commit 3.5
     shas: ShaPair  # base preenchida por código
     decision: Decision  # calculada por código
     summary: str
@@ -862,7 +825,7 @@ class TeamBuild:
     feature: str
     access_version: int
     extra_access: tuple[ExtraAccess, ...]
-    stages: Mapping[AgentRole, AgentChoice]  # os seis papéis são obrigatórios
+    stages: Mapping[AgentRole, AgentChoice]  # os cinco papéis são obrigatórios
     tasks: tuple[TeamTask, ...]
     limits: Limits
 
@@ -1043,96 +1006,7 @@ class Orca(Protocol):
         ...
 
 
-# --------------------------------------------------------------------------- GitHub e git
-
-
-@dataclass(frozen=True, slots=True)
-class PullRequest:
-    number: int
-    url: str
-    open: bool
-    merged: bool
-    merge_sha: str | None
-    shas: ShaPair  # base é a ponta atual da branch base
-
-
-@dataclass(frozen=True, slots=True)
-class ExternalCheck:
-    """Check ou commit status que não é do GitHub Actions. Nome e link são dados de terceiros."""
-
-    name: str  # como veio: quem mostra limpa e corta
-    url: str | None  # só https, já conferido; None: sem link confiável
-
-
-@dataclass(frozen=True, slots=True)
-class CiResult:
-    sha: str
-    state: CiState
-    failed_checks: tuple[str, ...]  # só do GitHub Actions: o developer-factory corrige
-    log_paths: tuple[Path, ...]
-    external_failures: tuple[ExternalCheck, ...]  # FAILED só com estes: REQUIRED_CHECK passou, e a pessoa resolve
-
-
-@dataclass(frozen=True, slots=True)
-class CoverageReport:
-    sha: str
-    available: bool
-    uncovered_new_lines: Mapping[str, tuple[int, ...]]
-
-
-class GitHub(Protocol):
-    """Único lugar com credencial do GitHub. Aqui `project_id` é OWNER/REPO. Tempo máximo por chamada: 60 s.
-
-    Leitura que falha: TransientError. Escrita com tempo esgotado: UnknownOutcomeError.
-    Falta de permissão: PermanentError.
-    """
-
-    def auth_problems(self) -> Sequence[str]: ...
-
-    def branch_head(self, project_id: str, branch: str) -> str | None: ...
-
-    def push(self, project_id: str, source: Path, sha: str, branch: str) -> None:
-        """Sai do espelho da factory, sem hooks e sem forçar. Se a ponta já é sha, não faz nada."""
-        ...
-
-    def find_pr(self, project_id: str, branch: str) -> PullRequest | None:
-        """Procura em abertos, fechados e mesclados."""
-        ...
-
-    def get_pr(self, project_id: str, pr: int) -> PullRequest: ...
-
-    def open_pr(self, project_id: str, branch: str, base: str, title: str, body: str) -> PullRequest: ...
-
-    def set_pr_body(self, project_id: str, pr: int, body: str) -> None: ...
-
-    def find_comment(self, project_id: str, pr: int, marker: str) -> str | None:
-        """Só conta comentário que começa com marker e é do login em uso."""
-        ...
-
-    def add_comment(self, project_id: str, pr: int, body: str) -> str: ...
-
-    def ci(self, project_id: str, sha: str, out_dir: Path) -> CiResult:
-        """PASSED exige REQUIRED_CHECK, do GitHub Actions, com success neste SHA, e nenhum outro pendente ou com falha.
-
-        MISSING: nada pendente, e REQUIRED_CHECK não apareceu ou foi pulado, mesmo que outros checks tenham concluído.
-        """
-        ...
-
-    def coverage(self, project_id: str, shas: ShaPair, out_dir: Path) -> CoverageReport:
-        """Lê o artefato do CI como dado. Ausente ou ilegível: available=False."""
-        ...
-
-    def snapshot_pr(self, project_id: str, pr: int, sha: str, out_dir: Path) -> Sequence[str]:
-        """Grava diff e arquivos como dado e devolve os caminhos alterados. SHA mudou: StaleShaError."""
-        ...
-
-    def merge(self, project_id: str, pr: int, shas: ShaPair) -> MergeOutcome:
-        """Confere a base e envia o SHA esperado do head. Nunca usa poder de administrador."""
-        ...
-
-    def configure_repository(self, project_id: str, base_branch: str, required_check: str) -> Sequence[str]:
-        """Idempotente. Devolve o que não pôde configurar."""
-        ...
+# --------------------------------------------------------------------------- git
 
 
 class Workspace(Protocol):
@@ -1162,7 +1036,7 @@ class Workspace(Protocol):
     def is_clean(self, worktree: Path, ignore: Sequence[str]) -> bool: ...
 
     def uncommitted(self, worktree: Path) -> Sequence[str]:
-        """Arquivos rastreados com mudança sem commit. O que não é rastreado fica de fora: não vai no push."""
+        """Arquivos rastreados com mudança sem commit. O que não é rastreado fica de fora: não entra na branch."""
         ...
 
     def file_at(self, worktree: Path, sha: str, name: str) -> bytes | None:
@@ -1259,7 +1133,7 @@ class RunReader(Protocol):
     def steps(self, run_id: str, round_no: int | None = None) -> Sequence[Step]: ...
 
     def verdict(self, run_id: str, kind: StepName, shas: ShaPair) -> VerdictRecord | None:
-        """Confere hash, run, PR e SHAs. Qualquer divergência: None."""
+        """Confere hash, run e SHAs. Qualquer divergência: None."""
         ...
 
     def open_decisions(self, run_id: str) -> Sequence[PendingDecision]: ...
@@ -1329,7 +1203,7 @@ class ExecutorRegistry(RunReader, Protocol):
         """Atômica com o evento. Estado diferente de expected: InvalidContractError."""
         ...
 
-    def set_shas(self, lease: Lease, shas: ShaPair, pr: int | None = None) -> Run: ...
+    def set_shas(self, lease: Lease, shas: ShaPair) -> Run: ...
 
     def start_round(self, lease: Lease) -> int: ...
 
@@ -1397,11 +1271,10 @@ class VerificationContext:
     scenarios: tuple[Scenario, ...]
     scenarios_sha256: str
     changed_paths: tuple[str, ...]
-    coverage: CoverageReport
     ended_sessions: tuple[AgentOutcome, ...]
     other_verifiers_ended: bool
     accepted_alerts: tuple[SessionReading, ...]
-    lockfile: str = ""  # caminho que o LockfileGuard já conferiu antes do push; vazio se não há
+    lockfile: str = ""  # caminho que o LockfileGuard já conferiu em `checking`; vazio se não há
     commands: tuple[Scenario, ...] = ()
     risks: tuple[AssumedRisk, ...] = ()
     limits: tuple[LimitKind, ...] = ()
@@ -1465,7 +1338,7 @@ class DependencyGuard(Protocol):
 
 class SecretScanner(Protocol):
     def scan_commits(self, repo: Path, shas: ShaPair) -> Sequence[Finding]:
-        """Confere todos os commits do intervalo. Ferramenta falhou: PermanentError; o push não sai."""
+        """Confere todos os commits do intervalo. Ferramenta falhou: PermanentError, e o run não segue."""
         ...
 
 
@@ -1503,7 +1376,6 @@ class PlannedFile:
 
 @dataclass(frozen=True, slots=True)
 class PreparationPlan:
-    github_name: str | None  # OWNER/REPO, se houver remoto no GitHub; só o fluxo antigo o usa, e sai no commit 3.5
     project_path: Path
     base_branch: str
     base_sha: str
@@ -1528,15 +1400,3 @@ class ProjectSetup(Protocol):
     def apply(self, plan: PreparationPlan) -> PreparationResult:
         """Idempotente. Cria uma branch local e nunca escreve na branch base."""
         ...
-
-
-@dataclass(frozen=True, slots=True)
-class CommandResult:
-    exit_code: int | None  # None: tempo esgotado
-    output_path: Path
-
-
-class CommandRunner(Protocol):
-    """Executa os comandos de entrega do factory.yml da base, depois do merge. Sem shell."""
-
-    def run(self, argv: Sequence[str], cwd: Path, log: Path, timeout_s: int) -> CommandResult: ...

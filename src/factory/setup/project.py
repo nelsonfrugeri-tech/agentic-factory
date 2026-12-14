@@ -18,8 +18,6 @@ from factory.setup.commands import Done, run
 CONFIG_PATH: Final = "factory.yml"
 CI_PATH: Final = ".github/workflows/factory.yml"
 PRESETS_PATH: Final = ".specify/presets"
-# O uv não lê o uv.lock nesta instalação: a espera de 7 dias vai no comando.
-UV_TOOL_INSTALL: Final = "uv tool install --force --exclude-newer '7 days'"
 PROTECTED: Final = (
     ".github/**",
     ".factory/**",
@@ -49,19 +47,6 @@ def repository_root(path: Path) -> Path:
     if not result.ok:
         raise PermanentError(f"{path} não é uma pasta de um repositório git.")
     return Path(result.text.rstrip("\n"))
-
-
-def github_name(root: Path) -> str | None:
-    """OWNER/REPO do remoto, lido da configuração local. None: não há remoto no GitHub."""
-    names = git(root, "remote").text.split()
-    for name in sorted(names, key=lambda item: item != "origin"):
-        url = git(root, "remote", "get-url", name).text.strip()
-        match = re.fullmatch(
-            r"(?:https://(?:[^/@]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([\w.-]+)/([\w.-]+?)(?:\.git)?/?", url
-        )
-        if match:
-            return f"{match[1]}/{match[2]}"
-    return None
 
 
 def base_candidates(root: Path) -> list[str]:
@@ -128,7 +113,7 @@ class Tree:
 # --------------------------------------------------------------------------- linguagem e comandos
 
 
-def detect(tree: Tree, github: str | None, base_branch: str) -> FactoryConfig:
+def detect(tree: Tree, base_branch: str) -> FactoryConfig:
     """Só Python com uv nesta entrega: a regra de dependências precisa de um lockfile que ela saiba ler."""
     raw = tree.read("pyproject.toml")
     if raw is None:
@@ -154,8 +139,7 @@ def detect(tree: Tree, github: str | None, base_branch: str) -> FactoryConfig:
     options = "".join(
         dict.fromkeys(tools[name] for name in ("pytest", "pytest-cov", *CHECKERS, "ruff") if name in tools)
     )
-    script, name = _command_name(project)
-    delivered = script if github else None  # os comandos de entrega instalam a partir do GitHub
+    script = _command_name(project)
     return FactoryConfig(
         schema=1,
         language="python",
@@ -169,11 +153,7 @@ def detect(tree: Tree, github: str | None, base_branch: str) -> FactoryConfig:
         lockfile="uv.lock",
         coverage_artifact="coverage-json",
         protected_paths=PROTECTED,
-        delivery=DeliveryConfig(
-            install=f"{UV_TOOL_INSTALL} git+https://github.com/{github}@{{ref}}" if delivered else "",
-            smoke=f"{script} --help" if delivered else "",
-            uninstall=f"uv tool uninstall {name}" if delivered else "",
-        ),
+        delivery=DeliveryConfig(install="", smoke="", uninstall=""),  # ninguém lê; sai com o factory.yml
     )
 
 
@@ -227,13 +207,13 @@ def _checker_command(name: str, tree: Tree, project: Mapping[str, object]) -> st
     return f"{command} {'src' if any(path.startswith('src/') for path in tree.entries) else '.'}"
 
 
-def _command_name(project: Mapping[str, object]) -> tuple[str | None, str]:
+def _command_name(project: Mapping[str, object]) -> str | None:
     table = _table(project, "project")
     name = table.get("name")
     scripts = [item for item in _table(table, "scripts") if _NAME.fullmatch(item)]
     if not isinstance(name, str) or not _NAME.fullmatch(name) or not scripts:
-        return None, ""
-    return (name if name in scripts else scripts[0]), name
+        return None
+    return name if name in scripts else scripts[0]
 
 
 def _table(data: Mapping[str, object], key: str) -> Mapping[str, object]:
@@ -244,14 +224,11 @@ def _table(data: Mapping[str, object], key: str) -> Mapping[str, object]:
 def config_notes(config: Mapping[str, object]) -> list[str]:
     """O que a pessoa precisa conferir no factory.yml gerado."""
     checks = str(config["checks"])
-    delivery = _table(config, "delivery")
     notes = []
     if not any(checker in checks for checker in CHECKERS):
         notes.append("Não achei verificador de tipos. Se quiser um, adicione o mypy e inclua em `checks`.")
     if "ruff" not in checks:
         notes.append("Não achei lint. Se quiser um, adicione o ruff e inclua em `checks`.")
-    if delivery.get("install"):
-        notes.append(f"O teste depois da entrega é `{delivery['smoke']}`. Confirme que ele termina sem erro.")
-    else:
-        notes.append("O projeto não tem comando próprio. Preencha `health` e `delivery` no `factory.yml`.")
+    if not config["health"]:
+        notes.append("O projeto não tem comando próprio. Preencha `health` no `factory.yml`.")
     return notes

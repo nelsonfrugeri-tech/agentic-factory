@@ -1,6 +1,6 @@
 # Guia da agentic-factory
 
-Você conversa, e a factory entrega a feature revisada, testada e instalada no seu Mac.
+Você conversa, e a factory entrega a feature revisada e testada em uma branch do seu projeto.
 
 ## Instalar, uma vez
 
@@ -40,22 +40,25 @@ Abra o Claude Code na pasta do projeto e peça com as suas palavras. Se quiser u
 
 ## O que esperar
 
-1. **Preparação.** Você recebe um PR com os arquivos da factory e o CI. Ele não muda o código do produto. Revise e
-   faça o merge.
+1. **Preparação.** Você recebe uma branch local com os arquivos da factory. Ela não muda o código do produto. Revise e
+   junte à sua.
 2. **Plano.** A conversa gera a spec, o plano, as tarefas e o time. Nada é construído antes da sua aprovação.
 3. **Aprovação.** Aparece um formulário. Só ele aprova: escrever "aprovado" na conversa ou no terminal não vale.
 4. **Construção.** Os agentes aparecem no Orca, cada um no próprio terminal. Você pode ler tudo. Com o
    developer-factory e o tester-factory, pode escrever durante o trabalho. Com o reviewer-factory e o security-factory,
    depois do veredito.
-5. **Entrega.** Depois do merge, a feature é instalada e testada no Mac. Se falhar, a versão anterior volta.
+5. **Entrega.** A feature fica pronta em uma branch `factory/<número>`, no seu repositório. A factory não envia nada e
+   não mexe na sua pasta nem na branch principal. A mensagem final diz como juntar, com `git merge`, e o que não foi
+   verificado. Se você desistir no meio, a branch fica com o que já foi feito.
 
-Se algo sair do previsto, a factory para, explica e pergunta. Se a conversa estiver fechada, ela espera você voltar.
+Se algo sair do previsto, a factory para, explica e pergunta. O trabalho continua com a conversa fechada. Se algo
+precisar de você, ele espera.
 
 ## Fora desta entrega
 
 - Codex. A conversa e os agentes usam o Claude Code.
 - Agentes abrindo portas locais. Projeto que precisa subir um servidor para ser testado ainda não funciona.
-- Projetos que não sejam Python com `uv.lock` e `pytest` e remoto no GitHub.
+- Projetos que não sejam Python com `uv.lock` e `pytest`.
 - Linux e Windows.
 
 ## Tirar

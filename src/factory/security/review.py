@@ -57,8 +57,6 @@ def check_review(output: Mapping[str, object] | None, ctx: VerificationContext, 
         raise InvalidOutputError("a saída contém o valor de um segredo")
     if output["sha"] != ctx.shas.head:
         raise InvalidOutputError("a saída é de outro SHA")
-    if output["pr"] != ctx.run.pr:
-        raise InvalidOutputError("o PR da saída difere do PR da etapa")
     data: Mapping[str, Any] = output
     findings = tuple(
         finding(

@@ -2,39 +2,90 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from factory_agents import BAD_SMOKE_APP, GOOD_APP, OPEN_APP, approval
+import pytest
+from factory_agents import GOOD_APP, OPEN_APP, approval
 from factory_world import World
-from github_samples import git
 
 from factory.contracts import DecisionKind, RunState, StepName
+from tests.git.git_samples import git, picture
 
 LEFTOVERS = ("lista.egg-info/PKG-INFO", "src/__pycache__/lista.cpython-314.pyc", ".coverage", "coverage.json")
 
 
-def test_run_goes_from_the_plan_form_to_the_delivery(world: World) -> None:
+def test_run_goes_from_the_plan_form_to_a_branch_the_person_can_merge(world: World) -> None:
+    """Sem `gh`, sem remoto e sem rede (a fixture prova), com a pessoa no meio do trabalho dela."""
+    assert git(world.repo, "remote") == ""
     world.confirm()
     assert world.work().state is RunState.REVIEW_GATE
     assert world.verdicts() == {kind: [("approve", None)] for kind in ("review", "test", "security")}
+    assert world.call("run_status")["data"]["delivery"] is None
     world.decide("aceitar")
-    assert world.work().state is RunState.UAT_GATE
-    assert world.hub.effects("merge") == []
+    run = world.work()
+    assert run.state is RunState.UAT_GATE
+    (gate,) = world.person.open_decisions(run.run_id)
+    assert str(world.orca.folder / f"{run.run_id}-build") in gate.context and "`lista ver`" in gate.context
+    world.decide("aceitar")
+    run = world.work()
+    assert run.state is RunState.DELIVERED and run.shas is not None
+    assert list(world.orca.find_terminals("factory/")) == []
+    assert world.branches() == [run.branch, "main"]
+    assert [path.name for path in world.orca.folder.iterdir()] == [f"{run.run_id}-build"]
+    assert picture(world.repo) == world.before  # a pasta, o índice, HEAD, o stash, a main e os hooks, byte a byte
+
+    delivery = world.call("run_status")["data"]["delivery"]
+    assert (delivery["branch"], delivery["commit"]) == (run.branch, run.shas.head)
+    for expected in (f"`git merge {run.branch}`", f"recusa `git switch {run.branch}`", "`python3 bin/lista ver`"):
+        assert expected in delivery["message"]
+
+
+def test_the_delivery_message_tells_the_truth(world: World) -> None:
+    """Cada afirmação dela, feita no repositório: o `git switch` recusado, o rascunho que atrapalha e o `git merge`."""
+    world.confirm(review_gate="auto", uat_gate="auto")
+    run = world.work()
+    git(world.repo, "stash", "push", "--quiet")  # a pessoa guarda o que estava fazendo
+    assert "already used by worktree" in refused(world.repo, "switch", run.branch)
+    assert f"specs/{run.feature}/spec.md" in refused(world.repo, "merge", run.branch)
+    (world.repo / "specs" / run.feature).rename(world.repo.parent / "rascunho")
+    git(world.repo, "merge", "--quiet", run.branch)
+    assert (world.repo / "bin" / "lista").read_text(encoding="utf-8") == GOOD_APP
+    git(world.repo, "worktree", "remove", "--force", str(world.orca.folder / f"{run.run_id}-build"))
+    git(world.repo, "switch", "--quiet", run.branch)
+
+
+@pytest.mark.parametrize("answered", [False, True], ids=["antes do sim", "depois do sim"])
+def test_base_that_moves_at_the_uat_undoes_the_approval(world: World, answered: bool) -> None:
+    """B-24: a pessoa aceitou um commit que já não é o que ela vai juntar."""
+    world.confirm(review_gate="auto")
+    old = world.work().shas
+    if answered:
+        world.decide("aceitar")
+    moved = world.move_base()
+    run = world.work()
+    assert run.state is RunState.UAT_GATE
+    assert run.shas is not None and old is not None
+    assert run.shas.base == moved and run.shas.head != old.head
+    assert world.verdicts() == {kind: [("approve", None)] * 2 for kind in ("review", "test", "security")}
+    assert len([step for step in world.claude.opened if "/build/" in step]) == 1
     world.decide("aceitar")
     assert world.work().state is RunState.DELIVERED
+    assert git(world.repo, "merge-base", "main", run.branch) == moved
+    assert picture(world.repo) == world.before
 
-    (merge,) = world.hub.effects("merge")
-    assert json.loads((world.home / "deliveries" / "dono__projeto.json").read_text())["sha"] == merge["merge_sha"]
-    assert (Path.home() / ".local" / "bin" / "lista").read_text(encoding="utf-8") == GOOD_APP
-    assert len(world.hub.effects("pr_open")) == 1
-    comments = [item["body"] for item in world.hub.effects("comment")]
-    assert len(comments) == 2
-    assert all("APROVADO" in body for body in comments)
-    assert not any("kind=security" in body for body in comments)
-    assert list(world.orca.find_terminals("factory/")) == []
+
+def test_giving_up_keeps_the_branch(world: World) -> None:
+    world.confirm()
+    world.work()
+    body = world.call("control_run", {"action": "cancel"}, encerrar=True)
+    assert body["ok"], body
+    run = world.work()
+    assert run.state is RunState.CANCELLED and run.branch in (run.state_reason or "")
+    assert world.branches() == [run.branch, "main"] and "branch" in world.forms[-1]
+    assert git(world.repo, "show", f"{run.branch}:bin/lista") == GOOD_APP.strip()
+    assert picture(world.repo) == world.before
 
 
 def test_leftovers_of_install_and_tests_keep_the_tester_verdict_valid(world: World) -> None:
@@ -59,9 +110,9 @@ def test_rejection_goes_back_to_the_developer_and_the_fix_is_verified_again(worl
     world.cast.apps = [OPEN_APP, GOOD_APP]
     heads: list[str] = []
 
-    def review(pr: int, sha: str) -> dict[str, Any]:
+    def review(sha: str) -> dict[str, Any]:
         heads.append(sha)
-        return _rejection(pr, sha) if len(heads) == 1 else approval(pr, sha)
+        return _rejection(sha) if len(heads) == 1 else approval(sha)
 
     world.cast.review = review
     world.confirm()
@@ -79,7 +130,6 @@ def test_rejection_goes_back_to_the_developer_and_the_fix_is_verified_again(worl
     assert heads[-1] == run.shas.head
     (fix,) = [text for step, text in world.claude.prompts.items() if "/build/2/" in step]
     assert "Aceita caminho com .." in fix  # o achado do reviewer-factory
-    assert len(world.hub.effects("pr_open")) == 1
 
 
 def test_developer_is_told_which_security_test_failed(world: World) -> None:
@@ -101,7 +151,7 @@ def test_leftovers_of_install_and_tests_keep_the_security_verdict_valid(world: W
 
 def test_invalid_verdict_never_approves(world: World) -> None:
     """O reviewer-factory diz que aprova e, na mesma resposta, aponta falha grave. Nem com os gates em auto passa."""
-    world.cast.review = lambda pr, sha: _rejection(pr, sha) | {"decision": "approve"}
+    world.cast.review = lambda sha: _rejection(sha) | {"decision": "approve"}
     world.confirm(review_gate="auto", uat_gate="auto")
     run = world.work()
 
@@ -111,12 +161,10 @@ def test_invalid_verdict_never_approves(world: World) -> None:
     assert {decision for decision, _ in reviews} == {"invalid"}
     assert all(reason and "contradiz" in reason for _, reason in reviews)
     assert [item.kind for item in world.person.open_decisions(run.run_id)] == [DecisionKind.UNFORESEEN]
-    assert world.hub.effects("merge") == []
 
     world.decide("tentar de novo")  # a resposta da pessoa pede outra verificação, e não vale como aprovação
     assert world.work().state is RunState.WAITING_PERSON
     assert {decision for decision, _ in world.verdicts()["review"]} == {"invalid"}
-    assert world.hub.effects("merge") == []
 
 
 def test_manual_gate_waits_for_the_person(world: World) -> None:
@@ -130,7 +178,6 @@ def test_manual_gate_waits_for_the_person(world: World) -> None:
     assert (world.clock.now() - started).total_seconds() == 1500
     assert after.state is RunState.REVIEW_GATE
     assert world.claude.opened == opened
-    assert world.hub.effects("merge") == []
     assert after.agent_ms == before.agent_ms  # a espera pela pessoa não gasta o limite
     (gate,) = world.person.open_decisions(after.run_id)
     assert gate.kind is DecisionKind.REVIEW_GATE
@@ -152,40 +199,9 @@ def test_refused_gate_returns_the_comment_to_the_developer(world: World) -> None
     assert run.shas.head != refused.head  # o commit recusado não pode voltar ao gate como se fosse o novo
     (fix,) = [text for step, text in world.claude.prompts.items() if "/build/2/" in step]
     assert "troque a mensagem de recusa" in fix
-    assert world.hub.effects("merge") == []
 
 
-def test_failed_delivery_restores_the_last_good_version_and_asks_the_person(world: World) -> None:
-    """Todos aprovam, e só o teste de fumaça, depois do merge, percebe que o programa novo não serve."""
-    world.cast.apps = [GOOD_APP, BAD_SMOKE_APP]
-    world.confirm(review_gate="auto", uat_gate="auto")
-    assert world.work().state is RunState.DELIVERED
-    good = world.hub.effects("merge")[0]["merge_sha"]
-
-    world.next_run()
-    world.confirm(review_gate="auto", uat_gate="auto")
-    run = world.work()
-    assert run.state is RunState.WAITING_PERSON
-    (question,) = world.person.open_decisions(run.run_id)
-    assert question.kind is DecisionKind.DELIVERY_FAILED
-    assert "teste de fumaça saiu com código 3" in question.context
-    assert f"voltou a versão {good[:12]}" in question.context
-    assert "explicação do deployer" in question.context
-
-    assert (Path.home() / ".local" / "bin" / "lista").read_text(encoding="utf-8") == GOOD_APP
-    assert json.loads((world.home / "deliveries" / "dono__projeto.json").read_text())["sha"] == good
-    _, merged, revert = world.hub.state()["prs"]
-    assert merged["merged_at"] is not None
-    assert (revert["state"], revert["merged_at"]) == ("open", None)
-    assert git(world.hub.remote, "show", f"{revert['head']['ref']}:bin/lista") == GOOD_APP.strip()
-    assert git(world.hub.remote, "show", "main:bin/lista") == BAD_SMOKE_APP.strip()  # só a pessoa desfaz no GitHub
-
-    world.decide("encerrar")
-    assert world.work().state is RunState.NOT_DELIVERED
-    assert len(world.hub.effects("merge")) == 2
-
-
-def _rejection(pr: int, sha: str) -> dict[str, Any]:
+def _rejection(sha: str) -> dict[str, Any]:
     finding = {
         "file": "bin/lista",
         "line": 1,
@@ -194,7 +210,13 @@ def _rejection(pr: int, sha: str) -> dict[str, Any]:
         "title": "Aceita caminho com ..",
         "body": "Um nome com .. lê fora da pasta de dados.",
     }
-    return approval(pr, sha) | {"decision": "reject", "summary": "Há uma falha grave.", "findings": [finding]}
+    return approval(sha) | {"decision": "reject", "summary": "Há uma falha grave.", "findings": [finding]}
+
+
+def refused(repo: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    assert done.returncode != 0
+    return done.stderr
 
 
 def _untracked(worktree: Path) -> list[str]:

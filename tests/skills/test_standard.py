@@ -13,7 +13,6 @@ AGENTS = REPO / "team-factory" / "agents"
 OURS = {
     "developer-factory",
     "tester-factory",
-    "deployer",
     "advisor-factory",
     "architect-factory",
     "architect",

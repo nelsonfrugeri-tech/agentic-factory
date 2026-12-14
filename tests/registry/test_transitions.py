@@ -15,7 +15,7 @@ STILL = (S.DRAFT, S.PAUSED, S.WAITING_PERSON, *FINAL)
 ACTIVE = tuple(state for state in S if state not in STILL)
 
 # specs/004-builder-e-architect/contracts.md, seção 2.
-LOCAL = {
+TABLE = {
     (S.DRAFT, E.PLAN_CONFIRMED, S.BUILDING),
     (S.BUILDING, E.DEVELOPER_DONE, S.CHECKING),
     (S.CHECKING, E.CHANGE_REFUSED, S.BUILDING),
@@ -33,29 +33,13 @@ LOCAL = {
     *product(ACTIVE, (E.DEPENDENCY_DOWN, E.PAUSE_REQUESTED), (S.PAUSED,)),
     *product((state for state in S if state not in FINAL), (E.CANCEL_CONFIRMED,), (S.CANCELLED,)),
 }
-# O fluxo com GitHub, que sai no commit 3.5.
-WITH_GITHUB = {
-    (S.BUILDING, E.DEVELOPER_DONE, S.PUBLISHING),
-    (S.PUBLISHING, E.CHANGE_REFUSED, S.BUILDING),
-    (S.PUBLISHING, E.CI_FAILED, S.BUILDING),
-    (S.PUBLISHING, E.CI_PASSED, S.VERIFYING),
-    (S.UAT_GATE, E.GATE_ACCEPTED, S.MERGING),
-    (S.MERGING, E.MERGED, S.DELIVERING),
-    (S.DELIVERING, E.SMOKE_PASSED, S.DELIVERED),
-    (S.DELIVERING, E.SMOKE_FAILED, S.WAITING_PERSON),
-    *product(
-        (S.PUBLISHING, S.VERIFYING, S.REVIEW_GATE, S.UAT_GATE, S.MERGING),
-        (E.HEAD_CHANGED, E.BASE_CHANGED),
-        (S.PUBLISHING,),
-    ),
-}
 
 
 def test_so_a_tabela_pode_acontecer() -> None:
     """Todas as combinações de estado, evento e destino, sem nenhum estado a que voltar."""
     found = {(state, event, to) for state, event, to in product(S, E, S) if allowed(state, event, to, None)}
     back = set(product((S.WAITING_PERSON,), (E.PERSON_ANSWERED,), (S.BUILDING, S.NOT_DELIVERED)))
-    assert found == LOCAL | WITH_GITHUB | back
+    assert found == TABLE | back
 
 
 @pytest.mark.parametrize("resume", ACTIVE)

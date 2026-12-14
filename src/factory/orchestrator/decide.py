@@ -13,9 +13,9 @@ from factory.contracts import (
     VERIFICATION_STEPS,
     AdviceOutcome,
     AdvisorAction,
+    AgentRole,
     Decision,
     DecisionKind,
-    PullRequest,
     Run,
     RunState,
     Severity,
@@ -58,7 +58,6 @@ OPTIONS: Final[Mapping[DecisionKind, tuple[str, ...]]] = {
     DecisionKind.CRITICAL_POINT: (CONTINUE, CHANGE_PLAN, END),
     DecisionKind.ISOLATION_FAILED: (RETRY, END),
     DecisionKind.UNFORESEEN: (RETRY, CHANGE_PLAN, END),
-    DecisionKind.DELIVERY_FAILED: (RETRY, END),
 }
 GATES: Final = (DecisionKind.REVIEW_GATE, DecisionKind.UAT_GATE)
 
@@ -132,13 +131,17 @@ def time_kind(state: RunState, agent_working: bool) -> TimeKind:
         return TimeKind.PAUSED
     if state in (RunState.DRAFT, RunState.WAITING_PERSON, RunState.REVIEW_GATE, RunState.UAT_GATE):
         return TimeKind.PERSON
-    if state in (RunState.PUBLISHING, RunState.MERGING):
-        return TimeKind.GITHUB
     return TimeKind.FACTORY
 
 
-# --------------------------------------------------------------------------- vereditos e merge
+# --------------------------------------------------------------------------- vereditos e entrega
 
+ROLES: Final[Mapping[StepName, AgentRole]] = {
+    StepName.REVIEW: AgentRole.REVIEWER,
+    StepName.TEST: AgentRole.TESTER,
+    StepName.SECURITY: AgentRole.SECURITY,
+}
+PASSES: Final = (Decision.APPROVE, Decision.RESERVATIONS)  # só estes chegam à entrega
 _PRECEDENCE: Final = (
     Decision.STOP,
     Decision.NEEDS_PERSON,
@@ -167,23 +170,17 @@ def repeated_findings(records: Iterable[VerdictRecord], earlier: Iterable[str]) 
     return tuple(f.title for f in findings if f.severity is Severity.BLOCKING and f.fingerprint in known)
 
 
-def merge_blockers(run: Run, pr: PullRequest, records: Mapping[StepName, VerdictRecord | None]) -> tuple[str, ...]:
-    """Tudo o que impede o merge. Vazio é a única resposta que libera."""
+def delivery_blockers(run: Run, records: Mapping[StepName, VerdictRecord | None]) -> tuple[str, ...]:
+    """Tudo o que impede a entrega. Vazio é a única resposta que libera."""
     problems = []
-    if run.state is not RunState.MERGING:
-        problems.append("o run não está na etapa de merge")
-    if run.pr is None or pr.number != run.pr or not pr.open or pr.merged:
-        problems.append("o PR não é o do run ou não está aberto")
-    if run.shas is None or pr.shas != run.shas:
-        problems.append("o PR ou a base mudou depois da verificação")
     for kind in VERIFICATION_STEPS:
         record = records.get(kind)
         verdict = record.verdict if record is not None and record.status is VerdictStatus.VALID else None
         if verdict is None:
             problems.append(f"{kind}: sem veredito válido")
-        elif (verdict.kind, verdict.run_id, verdict.pr, verdict.shas) != (kind, run.run_id, run.pr, run.shas):
+        elif (verdict.kind, verdict.run_id, verdict.shas) != (kind, run.run_id, run.shas):
             problems.append(f"{kind}: o veredito é de outro commit")
-        elif verdict.decision is not Decision.APPROVE:
+        elif verdict.decision not in PASSES:
             problems.append(f"{kind}: {verdict.decision}")
     return tuple(problems)
 

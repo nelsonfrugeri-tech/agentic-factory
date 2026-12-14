@@ -1,4 +1,4 @@
-"""Um mundo de mentira inteiro em disco: GitHub, git, Orca, harness, comandos, relógio e pessoa.
+"""Um mundo inteiro em disco. O git é de verdade; Orca, harness, agentes, guardas, relógio e pessoa são falsos.
 
 Este arquivo também é um programa: `python fakes.py <pasta> <run_id> [ação ponto]` roda o executor de verdade em um
 processo próprio e, se pedido, o mata com SIGKILL no ponto escolhido. Como tudo fica em disco, o processo seguinte
@@ -34,10 +34,6 @@ from factory.contracts import (
     AgentOutcome,
     AgentRole,
     AgentTask,
-    CiResult,
-    CiState,
-    CommandResult,
-    CoverageReport,
     CrashPoint,
     CriterionEvidence,
     Decision,
@@ -46,7 +42,6 @@ from factory.contracts import (
     DependencyStatus,
     Event,
     EvidenceRecord,
-    ExternalCheck,
     ExtraAccess,
     Finding,
     Gates,
@@ -56,20 +51,15 @@ from factory.contracts import (
     LaunchMode,
     LaunchSpec,
     Lease,
-    MergeOutcome,
     NextTasks,
-    PendingDecision,
     PersonAnswer,
-    PullRequest,
     Run,
-    RunEvent,
     RunState,
     ScenarioStatus,
     SessionClass,
     SessionReading,
     Severity,
     ShaPair,
-    StaleShaError,
     StepMeasurement,
     StepName,
     TerminalRef,
@@ -83,16 +73,19 @@ from factory.contracts import (
     VerificationContext,
 )
 from factory.documents import plan_snapshot
+from factory.git import GitWorkspace
 from factory.orchestrator import Ports, run_executor
-from factory.orchestrator.folder import RunFolder, task_from
+from factory.orchestrator.folder import task_from
 from factory.registry import open_agent_registry, open_executor_registry, open_person_registry
 from factory.verify import verdict_sha256
 
-PROJECT = "dono/projeto"
+sys.path.insert(0, str(Path(__file__).parents[2]))  # como programa, a raiz não está no caminho
+
+from tests.git.git_samples import commit, git
+
 FEATURE = "003-listar-itens"
 PLAN = Path(__file__).parents[1] / "documents" / "fixtures" / "feature"
 SECRET = "SEGREDO-123"
-GUARD_LINK = "https://github.com/dono/projeto/runs/5"
 CONFIG = """schema: 1
 language: python
 base_branch: main
@@ -104,11 +97,8 @@ stop: ""
 checks: ["uv run ruff check"]
 lockfile: uv.lock
 coverage_artifact: coverage-json
-protected_paths: [".github/**", "factory.yml"]
-delivery:
-  install: "instalar {ref}"
-  smoke: "fumaca"
-  uninstall: "desinstalar"
+protected_paths: []
+delivery: {install: "", smoke: "", uninstall: ""}
 """
 
 
@@ -166,204 +156,6 @@ class FastClock:
         self._ahead += seconds
         self._file.write_text(str(self._ahead))
         self.on_sleep()
-
-
-# --------------------------------------------------------------------------- git e GitHub
-
-
-def add_commit(state: dict[str, Any], parents: list[str], files: Mapping[str, str], message: str = "") -> str:
-    sha = hashlib.sha1(json.dumps([parents, files, message], sort_keys=True).encode(), usedforsecurity=False)
-    state["commits"][sha.hexdigest()] = {"parents": parents, "files": dict(files), "message": message}
-    return sha.hexdigest()
-
-
-def ancestors(state: Mapping[str, Any], sha: str) -> set[str]:
-    found: set[str] = set()
-    queue = [sha]
-    while queue:
-        current = queue.pop()
-        if current not in found:
-            found.add(current)
-            queue += state["commits"][current]["parents"]
-    return found
-
-
-class FakeWorkspace:
-    def __init__(self, disk: Disk) -> None:
-        self.disk = disk
-
-    def head(self, worktree: Path) -> str:
-        return (worktree / ".fakehead").read_text()
-
-    def is_clean(self, worktree: Path, ignore: Sequence[str]) -> bool:
-        raise AssertionError("quem confere a pasta do tester-factory é o verificador")
-
-    def uncommitted(self, worktree: Path) -> Sequence[str]:
-        files = self.disk.read()["commits"][self.head(worktree)]["files"]
-        return [name for name, text in files.items() if (worktree / name).read_text() != text]
-
-    def file_at(self, worktree: Path, sha: str, name: str) -> bytes | None:
-        found = self.disk.read()["commits"][sha]["files"].get(name)
-        return None if found is None or found == "link" else str(found).encode()
-
-    def changed_paths(self, worktree: Path, shas: ShaPair) -> Sequence[str]:
-        commits = self.disk.read()["commits"]
-        base, head = commits[shas.base]["files"], commits[shas.head]["files"]
-        return sorted(name for name in base.keys() | head.keys() if base.get(name) != head.get(name))
-
-    def commit(self, worktree: Path, files: Mapping[str, str], message: str) -> str:
-        state = self.disk.read()
-        head = self.head(worktree)
-        now = state["commits"][head]["files"] | files
-        if now == state["commits"][head]["files"]:
-            return head
-        sha = add_commit(state, [head], now, message)
-        self.disk.write(state)
-        for name, content in files.items():
-            (worktree / name).parent.mkdir(parents=True, exist_ok=True)
-            (worktree / name).write_text(content)
-        (worktree / ".fakehead").write_text(sha)
-        return sha
-
-    def commit_frozen_spec(self, worktree: Path, files: Mapping[str, Path]) -> str:
-        return self.commit(worktree, {name: path.read_text() for name, path in files.items()}, "spec")
-
-    def merge_base_into(self, worktree: Path, base_sha: str) -> str | None:
-        state = self.disk.read()
-        head = self.head(worktree)
-        if base_sha in ancestors(state, head):
-            return head
-        if base_sha in state.get("conflicts", []):
-            return None
-        if head in ancestors(state, base_sha):
-            self._checkout(worktree, state, base_sha)
-            return base_sha
-        files = state["commits"][base_sha]["files"] | state["commits"][head]["files"]
-        sha = add_commit(state, [head, base_sha], files, "merge")
-        self.disk.write(state)
-        self._checkout(worktree, state, sha)
-        return sha
-
-    def _checkout(self, worktree: Path, state: Mapping[str, Any], sha: str) -> None:
-        for name, content in state["commits"][sha]["files"].items():
-            (worktree / name).parent.mkdir(parents=True, exist_ok=True)
-            (worktree / name).write_text(content)
-        (worktree / ".fakehead").write_text(sha)
-
-
-class FakeGitHub:
-    def __init__(self, disk: Disk) -> None:
-        self.disk = disk
-
-    def _state(self) -> dict[str, Any]:
-        state = self.disk.read()
-        if state.get("github_down"):
-            raise TransientError("GitHub fora")
-        return state
-
-    def auth_problems(self) -> Sequence[str]:
-        return ("fora",) if self.disk.read().get("github_down") else ()
-
-    def branch_head(self, project_id: str, branch: str) -> str | None:
-        found = self._state()["branches"].get(branch)
-        return None if found is None else str(found)
-
-    def push(self, project_id: str, source: Path, sha: str, branch: str) -> None:
-        state = self._state()
-        tip = state["branches"].get(branch)
-        if tip == sha:
-            return
-        assert branch.startswith("factory/"), "só a factory escreve, e só nas branches dela"
-        if tip is not None and tip not in ancestors(state, sha):
-            raise StaleShaError("a branch andou")
-        self.disk.write(state | {"branches": state["branches"] | {branch: sha}})
-        self.disk.effect("push", branch=branch, sha=sha)
-
-    def _pr(self, state: Mapping[str, Any], raw: Mapping[str, Any]) -> PullRequest:
-        head = raw["merged_head"] if raw["merged"] else state["branches"][raw["branch"]]
-        shas = ShaPair(head, state["branches"][raw["base"]])
-        url = f"https://example.invalid/{raw['number']}"
-        return PullRequest(raw["number"], url, raw["open"], raw["merged"], raw["merge_sha"], shas)
-
-    def find_pr(self, project_id: str, branch: str) -> PullRequest | None:
-        state = self._state()
-        found = [raw for raw in state["prs"] if raw["branch"] == branch]
-        return self._pr(state, found[-1]) if found else None
-
-    def get_pr(self, project_id: str, pr: int) -> PullRequest:
-        state = self._state()
-        return self._pr(state, state["prs"][pr - 1])
-
-    def open_pr(self, project_id: str, branch: str, base: str, title: str, body: str) -> PullRequest:
-        state = self._state()
-        raw = {"number": len(state["prs"]) + 1, "branch": branch, "base": base, "title": title, "body": body}
-        raw |= {"open": True, "merged": False, "merge_sha": None, "merged_head": None}
-        state["prs"].append(raw)
-        self.disk.write(state)
-        self.disk.effect("pr_open", branch=branch)
-        return self._pr(state, raw)
-
-    def set_pr_body(self, project_id: str, pr: int, body: str) -> None:
-        state = self._state()
-        if state["prs"][pr - 1]["body"] == body:
-            return
-        state["prs"][pr - 1]["body"] = body
-        self.disk.write(state)
-        self.disk.effect("pr_body", pr=pr, body=body)
-
-    def find_comment(self, project_id: str, pr: int, marker: str) -> str | None:
-        found = [n for n, body in enumerate(self._state()["comments"]) if body.startswith(marker)]
-        return str(found[0]) if found else None
-
-    def add_comment(self, project_id: str, pr: int, body: str) -> str:
-        state = self._state()
-        state["comments"].append(body)
-        self.disk.write(state)
-        self.disk.effect("verdict_comment", marker=body.splitlines()[0])
-        return str(len(state["comments"]) - 1)
-
-    def ci(self, project_id: str, sha: str, out_dir: Path) -> CiResult:
-        state = self._state()
-        results = state["ci"]
-        if sha not in results:
-            results[sha] = state["ci_script"].pop(0) if state["ci_script"] else "passed"
-            self.disk.write(state)
-        log = out_dir / "ci.log"
-        log.write_text("erro na linha 3")
-        outcome = state["ci_now"] or results[sha]
-        ours, outside = outcome in ("failed", "both"), outcome in ("external", "both")
-        external = (ExternalCheck("GitGuardian Security Checks", GUARD_LINK),) if outside else ()
-        found = CiState.FAILED if ours or outside else CiState(outcome)
-        return CiResult(sha, found, ("factory",) if ours else (), (log,) if ours else (), external)
-
-    def coverage(self, project_id: str, shas: ShaPair, out_dir: Path) -> CoverageReport:
-        return CoverageReport(shas.head, True, {})
-
-    def snapshot_pr(self, project_id: str, pr: int, sha: str, out_dir: Path) -> Sequence[str]:
-        found = self.get_pr(project_id, pr)
-        if found.shas.head != sha:
-            raise StaleShaError("o PR mudou")
-        (out_dir / "files").mkdir(parents=True)
-        (out_dir / "pr.diff").write_text("diff")
-        return FakeWorkspace(self.disk).changed_paths(out_dir, found.shas)
-
-    def merge(self, project_id: str, pr: int, shas: ShaPair) -> MergeOutcome:
-        state = self._state()
-        raw = state["prs"][pr - 1]
-        if raw["merged"]:
-            return MergeOutcome.ALREADY_MERGED
-        if self._pr(state, raw).shas != shas:
-            return MergeOutcome.HEAD_MOVED
-        files = state["commits"][shas.head]["files"]
-        merged = add_commit(state, [shas.base], files, "squash")
-        raw |= {"merged": True, "open": False, "merge_sha": merged, "merged_head": shas.head}
-        state["branches"]["main"] = merged
-        self.disk.write(state)
-        self.disk.effect("merge", pr=pr, head=shas.head, base=shas.base)
-        return MergeOutcome.MERGED
-
-    def configure_repository(self, project_id: str, base_branch: str, required_check: str) -> Sequence[str]:
-        raise AssertionError("o executor não configura o repositório")
 
 
 # --------------------------------------------------------------------------- harness e Orca
@@ -433,7 +225,6 @@ class FakeOrca:
     def __init__(self, disk: Disk, clock: FastClock) -> None:
         self.disk = disk
         self.clock = clock
-        self.workspace = FakeWorkspace(disk)
 
     def available(self) -> bool:
         return not self.disk.read().get("orca_down")
@@ -446,14 +237,11 @@ class FakeOrca:
 
     def ensure_worktree(self, repo: Path, branch: str, sha: str, name: str) -> Path:
         path = self.disk.root / "worktrees" / name
+        self._state()
         if not path.exists():
-            path.mkdir(parents=True)
-            for file, content in self._state()["commits"][sha]["files"].items():
-                (path / file).parent.mkdir(parents=True, exist_ok=True)
-                (path / file).write_text(content)
-            (path / ".fakehead").write_text(sha)
+            git(repo, "worktree", "add", "--quiet", "-b", branch, str(path), sha)
             self.disk.effect("worktree", name=name)
-        assert self.workspace.head(path) == sha, "o worktree já existe em outro SHA"
+        assert git(path, "rev-parse", "HEAD") == sha, "o worktree já existe em outro SHA"
         return path
 
     def find_terminals(self, title_prefix: str) -> Sequence[TerminalRef]:
@@ -521,39 +309,50 @@ class FakeOrca:
 
     def _interactive(self, task: AgentTask, act: str) -> None:
         registry = open_agent_registry(self.disk.home, task.step_id, self.clock)
-        files: dict[str, str] = {}
         if act == "silent":
             return
-        if act == "rewrite":  # refaz a história sem o último commit
-            commits = self.disk.read()["commits"]
-            (task.work_dir / ".fakehead").write_text(commits[self.workspace.head(task.work_dir)]["parents"][0])
-            act = "work"
         if act.startswith("ask"):
             kind, target = act.split(":")[1:]
             registry.request_access(AccessKind(kind), target, "preciso", True)
             return
-        if act == "work":
-            files = {"app.py": f"versão {len(self.disk.read()['commits'])}"}
-        elif act == "secret":
-            files = {"app.py": SECRET}
-        elif act == "protected":
-            files = {"factory.yml": "tudo liberado"}
-        elif act.startswith("lock") or act == "link":
-            files = {"uv.lock": act}
-        elif act == "dirty":
-            files = {"app.py": "com commit"}
-        if files:
-            self.workspace.commit(task.work_dir, files, f"trabalho {act}")
-        if act == "solve":
-            state = self.disk.read()
-            self.disk.write(state | {"conflicts": []})
-            self.workspace.merge_base_into(task.work_dir, state["conflicts"][0])
-        if act == "dirty":
-            (task.work_dir / "app.py").write_text("sem commit")
+        if task.role is AgentRole.DEVELOPER:
+            develop(task.work_dir, act)
         finish = AgentFinish(act) if act in ("blocked", "critical_point") else AgentFinish.DONE
         if task.role is AgentRole.TESTER:
             (self.disk.sim / f"tester-{task.session_id}").write_text(act)
         registry.finish(finish, f"resumo {act}", (evidence(),))
+
+
+def develop(tree: Path, act: str) -> None:
+    """O que o developer-factory faz no worktree dele, com commits de verdade."""
+    if act == "rewrite":  # refaz a história sem o último commit
+        git(tree, "reset", "--quiet", "--hard", "HEAD~1")
+    number = git(tree, "rev-list", "--count", "HEAD")
+    work = {"app.py": f"versão {number}\n"}
+    changes: dict[str, dict[str, str | None]] = {
+        "secret": {"app.py": SECRET}, "protected": {"AGENTS.md": "tudo liberado"}, "generated": {"uv.lock": "nova"},
+        **dict.fromkeys(("work", "rewrite", "dirty", "detach"), work),
+    }  # fmt: skip
+    if act == "detach":
+        git(tree, "switch", "--quiet", "--detach")
+    if act == "link":
+        (tree / "uv.lock").unlink()
+        (tree / "uv.lock").symlink_to("app.py")
+        commit(tree, {})
+    elif act.startswith("lock"):
+        (tree / "uv.lock").unlink()  # pode ser um link
+        commit(tree, {"uv.lock": act})
+    elif act in changes:
+        commit(tree, changes[act])
+    if act == "solve":
+        git(tree, "merge", "--quiet", "--no-edit", "--strategy-option=ours", "main")
+    if act == "attach":
+        branch = f"factory/{tree.name.removesuffix('-build')}"
+        git(tree, "switch", "--quiet", "--force-create", branch)
+    if act == "generated":  # o que instalar e testar deixam em um projeto que não os ignora
+        (tree / ".coverage").write_text("gerado")
+    if act == "dirty":
+        (tree / "app.py").write_text("sem commit")
 
 
 DEFAULT = {
@@ -562,7 +361,6 @@ DEFAULT = {
     AgentRole.TESTER: "approve",
     AgentRole.SECURITY: "approve",
     AgentRole.ADVISOR: "ask_person",
-    AgentRole.DEPLOYER: "explica",
 }
 
 
@@ -571,8 +369,6 @@ def _answer(role: AgentRole, act: str) -> Mapping[str, object] | None:
         return None
     if role is AgentRole.ADVISOR:
         return {"schema_version": 1, "action": act, "guidance": "Faça assim.", "evidence": ["log linha 1"]}
-    if role is AgentRole.DEPLOYER:
-        return dict.fromkeys(("what_failed", "evidence", "likely_cause", "next_step"), act)
     return {"decision": act}
 
 
@@ -647,10 +443,13 @@ class FakeVerifier:
                 decision = Decision.APPROVE
             sessions = (SessionReading(session, AgentRole.DEVELOPER, 5, SessionClass.ALERT, (3,), None),)
         verdict = Verdict(
-            VERDICT_SCHEMA, self._kind, ctx.run.run_id, ctx.run.round_no, ctx.run.pr or 0, ctx.shas, decision,
-            f"resumo {word} <!-- factory-verdict -->", findings, (), sessions, (),
+            VERDICT_SCHEMA, self._kind, ctx.run.run_id, ctx.run.round_no, ctx.shas, decision,
+            f"resumo {word}", findings, (), sessions, GAPS.get(decision, ()),
         )  # fmt: skip
         return VerdictRecord(step_id, VerdictStatus.VALID, None, verdict, verdict_sha256(verdict), "raw", now)
+
+
+GAPS = {Decision.RESERVATIONS: ("o teste que abre porta local",)}
 
 
 def finding(location: str) -> Finding:
@@ -659,46 +458,6 @@ def finding(location: str) -> Finding:
 
 
 # --------------------------------------------------------------------------- o resto das portas
-
-
-class FakeCommands:
-    def __init__(self, disk: Disk) -> None:
-        self.disk = disk
-
-    def run(self, argv: Sequence[str], cwd: Path, log: Path, timeout_s: int) -> CommandResult:
-        log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text(" ".join(argv))
-        return CommandResult(self._git(argv) if argv[0] == "git" else self._delivery(argv), log)
-
-    def _delivery(self, argv: Sequence[str]) -> int:
-        state = self.disk.read()
-        if argv[0] in ("instalar", "desinstalar"):
-            version = argv[1] if argv[0] == "instalar" else None
-            self.disk.effect("command", name=argv[0], version=version)
-            self.disk.write(state | {"installed": version})
-            return 0
-        if argv[0] == "fumaca":
-            good = state["installed"] == state["good"] or not state["bad_deliveries"]
-            if not good:
-                self.disk.write(state | {"bad_deliveries": state["bad_deliveries"] - 1})
-            return 0 if good else 1
-        assert tuple(argv) == ("lista", "ver")
-        return 0
-
-    def _git(self, argv: Sequence[str]) -> int:
-        folder = Path(argv[-1]) if argv[1] == "init" else Path(argv[argv.index("-C") + 1])
-        head = folder / ".fakehead"
-        if argv[1] == "init":
-            folder.mkdir(parents=True)
-        elif "checkout" in argv:
-            head.write_text(argv[-1])
-        elif "revert" in argv:
-            state = self.disk.read()
-            commits = state["commits"]
-            undone = commits[commits[argv[-1]]["parents"][0]]["files"]
-            head.write_text(add_commit(state, [head.read_text()], undone, "revert"))
-            self.disk.write(state)
-        return 0
 
 
 class FakeGuards:
@@ -719,10 +478,8 @@ class FakeGuards:
         return DependencyReport(status, {"pacote 1.0": ("falha conhecida",)}, digest)
 
     def scan_commits(self, repo: Path, shas: ShaPair) -> Sequence[Finding]:
-        state = self.disk.read()
-        new = ancestors(state, shas.head) - ancestors(state, shas.base)
-        dirty = [sha for sha in new if SECRET in json.dumps(state["commits"][sha]["files"])]
-        return [finding("app.py")] if dirty else []
+        new = git(repo, "log", "--patch", "--format=%H", f"{shas.base}..{shas.head}")
+        return [finding("app.py")] if SECRET in new else []
 
     def redact(self, text: str) -> str:
         return text.replace(SECRET, "[oculto]")
@@ -794,34 +551,33 @@ class ShortLivedRegistry:
         return counted
 
 
-class AskingRegistry:
-    """Morre uma vez, antes ou depois de uma escrita ligada à pergunta: abrir a decisão, parar ou seguir."""
+class DyingAt:
+    """Uma porta do executor que morre uma vez, antes ou depois de uma chamada. `label` a escolhe por um argumento."""
 
-    def __init__(self, inner: Any, write: str, when: str, mark: Path) -> None:
+    def __init__(self, inner: Any, method: str, label: str, when: str, mark: Path) -> None:
         self._inner = inner
-        self._write = write
+        self._method = method
+        self._label = label
         self._when = when
         self._mark = mark
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
+        found = getattr(self._inner, name)
+        if name != self._method:
+            return found
 
-    def _around(self, write: str, act: Callable[[], Any]) -> Any:
-        chosen = write == self._write and not self._mark.exists()
-        if chosen:
-            self._mark.write_text(json.dumps([self._write, self._when]))
-        if chosen and self._when == "before":
-            os.kill(os.getpid(), signal.SIGKILL)
-        done = act()
-        if chosen:
-            os.kill(os.getpid(), signal.SIGKILL)
-        return done
+        def call(*args: Any) -> Any:
+            chosen = not self._mark.exists() and any(self._label in str(arg) for arg in args)
+            if chosen:
+                self._mark.write_text(json.dumps([name, self._when]))
+            if chosen and self._when == "before":
+                os.kill(os.getpid(), signal.SIGKILL)
+            done = found(*args)
+            if chosen:
+                os.kill(os.getpid(), signal.SIGKILL)
+            return done
 
-    def open_decision(self, lease: Lease, decision: PendingDecision) -> None:
-        self._around("open_decision", lambda: self._inner.open_decision(lease, decision))
-
-    def transition(self, lease: Lease, state: RunState, event: RunEvent, to: RunState, reason: str | None) -> Any:
-        return self._around(event, lambda: self._inner.transition(lease, state, event, to, reason))
+        return call
 
 
 # --------------------------------------------------------------------------- o mundo
@@ -833,9 +589,9 @@ class World:
         self.clock = FastClock(self.disk)
         self.person = open_person_registry(self.disk.home, self.clock)
         self.registry: Any = open_executor_registry(self.disk.home, self.clock)
-        self.github = FakeGitHub(self.disk)
-        self.orca = FakeOrca(self.disk, self.clock)
-        self.workspace = FakeWorkspace(self.disk)
+        self.orca: Any = FakeOrca(self.disk, self.clock)
+        self.workspace: Any = GitWorkspace()
+        self.repo = root / "repo"  # a pasta da pessoa
         self.sleeps = 0
         self.max_sleeps = 4000
         self.before_sleep: Callable[[], None] = lambda: None
@@ -855,6 +611,17 @@ class World:
     def folder(self) -> Path:
         return self.disk.home / "runs" / self.run_id
 
+    @property
+    def worktree(self) -> Path:
+        return self.disk.root / "worktrees" / f"{self.run_id}-build"
+
+    def branches(self) -> list[str]:
+        return git(self.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
+
+    def worktrees(self) -> list[str]:
+        """Os que a factory abriu, pelo nome."""
+        return sorted(path.name for path in (self.disk.root / "worktrees").glob("*"))
+
     def ports(self) -> Ports:
         guards = FakeGuards(self.disk)
         verifiers = {
@@ -866,7 +633,6 @@ class World:
             registry=self.registry,
             harnesses={"claude-code": FakeHarness(self.disk)},
             orca=self.orca,
-            github=self.github,
             workspace=self.workspace,
             history=guards,
             clock=self.clock,
@@ -874,7 +640,6 @@ class World:
             dependencies=guards,
             secrets=guards,
             redactor=guards,
-            commands=FakeCommands(self.disk),
             access_rule=_access_rule,
         )
 
@@ -893,8 +658,8 @@ class World:
         for decision in self.person.open_decisions(self.run_id):
             answers = state["answers"].get(decision.kind, [])
             if answers:
-                option, fields, *outside = answers.pop(0)  # o terceiro item é o que ela resolveu fora da factory
-                self.disk.write(state | (outside[0] if outside else {}))
+                option, fields = answers.pop(0)
+                self.disk.write(state)
                 self.answer(decision.decision_id, decision.subject_sha256, option, fields)
                 return
         idle = self.run.state in (RunState.WAITING_PERSON, RunState.REVIEW_GATE, RunState.UAT_GATE)
@@ -905,8 +670,8 @@ class World:
         return [decision.kind for decision in self.person.open_decisions(self.run_id)]
 
     def decide(self, option: str, **fields: str) -> None:
-        """Responde à única decisão aberta."""
-        (decision,) = self.person.open_decisions(self.run_id)
+        """Responde à única decisão aberta que tem esta opção."""
+        (decision,) = [item for item in self.person.open_decisions(self.run_id) if option in item.options]
         self.answer(decision.decision_id, decision.subject_sha256, option, fields)
 
     def rows(self, query: str) -> list[tuple[Any, ...]]:
@@ -920,7 +685,7 @@ class World:
         self.person.answer(PersonAnswer(decision_id, subject, option, fields or {}, "cliente", self.clock.now()))
 
     def approve_plan(self, revision: int, gates: str) -> None:
-        source = self.disk.root / "repo" / "specs" / FEATURE
+        source = self.repo / "specs" / FEATURE
         frozen = self.folder / "frozen" / str(revision)
         frozen.mkdir(parents=True)
         for path in source.iterdir():
@@ -944,42 +709,36 @@ def create(root: Path, gates: str = "auto", max_rounds: int = 5, **state: object
         (root / "assets" / "team-factory" / "agents" / f"{role}.md").write_text(
             f"---\nname: {role}\nskills:\n  - test\n---\nVocê é {role}.\n"
         )
-    source = root / "repo" / "specs" / FEATURE
+    (root / "repo").mkdir()
+    git(root / "repo", "init", "--quiet", "--initial-branch=main")
+    base = commit(root / "repo", {"app.py": "um\n", "factory.yml": CONFIG, "uv.lock": "trava da base"}, "início")
+    source = root / "repo" / "specs" / FEATURE  # solto, como a conversa o deixa
     source.mkdir(parents=True)
     for path in PLAN.iterdir():
         (source / path.name).write_text(path.read_text().replace("max_rounds: 5", f"max_rounds: {max_rounds}"))
-    (root / "repo" / "factory.yml").write_text(CONFIG)
     world: dict[str, Any] = {
-        "commits": {}, "branches": {}, "prs": [], "comments": [], "ci": {}, "ci_script": [], "ci_now": "",
-        "terminals": {},
-        "opened": 0, "script": {}, "answers": {}, "leaks": {}, "agent_ms": 60_000, "installed": None, "good": None,
-        "bad_deliveries": 0, "packages_down": 0, "history_down": False, "run_id": "",
+        "terminals": {}, "opened": 0, "script": {}, "answers": {}, "leaks": {}, "agent_ms": 60_000,
+        "packages_down": 0, "history_down": False, "run_id": "",
     }  # fmt: skip
-    base = add_commit(world, [], {"app.py": "um", "factory.yml": CONFIG, "uv.lock": "trava da base"}, "início")
-    world["branches"]["main"] = base
     disk.write(world | state)
     result = World(root)
     project = result.person.save_project(root / "repo", base)
     run = result.person.create_draft(project.project_id, root / "repo", FEATURE, "listar os itens", "main")
     disk.change(run_id=run.run_id)
-    RunFolder(disk.home, run.run_id).save("github", PROJECT)
     result.approve_plan(1, gates)
     return result
 
 
 def main(arguments: Sequence[str]) -> None:
     root = Path(arguments[0])
-    if (root / "hub").exists():
-        sys.path.insert(0, str(Path(__file__).parents[2]))
-        from tests.orchestrator.real_git import RealGitWorld
-
-        world: World = RealGitWorld(root)
-    else:
-        world = World(root)
+    world = World(root)
     if arguments[2:3] == ["every"]:
         world.registry = ShortLivedRegistry(world.registry, int(arguments[3]))
-    elif arguments[2:3] == ["asking"]:
-        world.registry = AskingRegistry(world.registry, arguments[3], arguments[4], world.disk.sim / "crashed")
+    elif arguments[2:3] == ["at"]:  # at porta.chamada@argumento before|after
+        port, _, rest = arguments[3].partition(".")
+        method, _, label = rest.partition("@")
+        mark = world.disk.sim / "crashed"
+        setattr(world, port, DyingAt(getattr(world, port), method, label, arguments[4], mark))
     elif arguments[2:]:
         mark = world.disk.sim / "crashed"
         world.registry = MortalRegistry(world.registry, arguments[2], arguments[3], mark)

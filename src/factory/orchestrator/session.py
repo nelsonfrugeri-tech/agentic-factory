@@ -58,14 +58,6 @@ class Session:
             raise InvalidContractError("o run não existe mais")
         return run
 
-    @property
-    def github_project(self) -> str:
-        """OWNER/REPO, gravado pela conversa no rascunho: o developer-factory pode mudar o remoto do repositório."""
-        name = self.folder.load("github")
-        if not isinstance(name, str):
-            raise PermanentError("o run não diz qual é o projeto no GitHub; encerre-o e comece a feature de novo")
-        return name
-
     def frozen(self, run: Run) -> Path:
         if run.plan is None:
             raise InvalidContractError("o run não tem plano aprovado")
@@ -79,7 +71,7 @@ class Session:
         return load_factory_config(self.folder.root / "base" / "factory.yml")
 
     def due(self, name: str, seconds: int) -> bool:
-        """Espaça as leituras do GitHub. A primeira consulta sempre vale."""
+        """Espaça o que não precisa de toda volta do laço. A primeira consulta sempre vale."""
         now = self.ports.clock.monotonic_ms()
         if name in self._checked_at and now - self._checked_at[name] < seconds * 1000:
             return False

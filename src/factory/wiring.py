@@ -109,9 +109,8 @@ def serve_step(home: Path, assets: Path, step_id: str) -> None:
 
 def executor_ports(home: Path, assets: Path) -> Ports:
     from factory.git import GitWorkspace
-    from factory.github import GhCli
     from factory.guards import GitleaksScanner, LockfileGuard, access_rule
-    from factory.orchestrator import Ports, SubprocessRunner
+    from factory.orchestrator import Ports
     from factory.security import SecurityVerifier
     from factory.setup import gitleaks_path
     from factory.verify import ReviewVerifier, TestVerifier
@@ -126,7 +125,6 @@ def executor_ports(home: Path, assets: Path) -> Ports:
         registry=open_executor_registry(home, parts.clock),
         harnesses=_harnesses(home, assets, redactor),
         orca=orca_cli(),
-        github=GhCli(home, redactor),
         workspace=GitWorkspace(),
         history=parts.history,
         clock=parts.clock,
@@ -139,7 +137,6 @@ def executor_ports(home: Path, assets: Path) -> Ports:
         dependencies=LockfileGuard(policy, parts.clock),
         secrets=secrets,
         redactor=redactor,
-        commands=SubprocessRunner(),
         access_rule=access_rule(policy),
     )
 

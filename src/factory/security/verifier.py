@@ -156,7 +156,6 @@ class SecurityVerifier:
         out = ctx.work_dir / OUT_DIR
         fields = ("id", "criterion", "title", "steps", "expected", "expect_exit", "depends_on", "command")
         data = {
-            "pr": ctx.run.pr,
             "sha": ctx.shas.head,
             "changed_files": list(ctx.changed_paths),
             "scanner_findings": [asdict(item) for item in result.findings],
@@ -301,7 +300,6 @@ class SecurityVerifier:
             kind=StepName.SECURITY,
             run_id=ctx.run.run_id,
             round_no=ctx.run.round_no,
-            pr=ctx.run.pr,
             shas=ctx.shas,
             decision=decision,
             summary=secrets.hide(_summary(in_code, review, reads, gaps)),
@@ -391,9 +389,7 @@ def report_dir(ctx: VerificationContext) -> Path:
 
 
 def _change_of(ctx: VerificationContext) -> str:
-    """O que o agente verifica, nas palavras do pedido: o PR ou, sem ele, a branch do run e o par de SHAs."""
-    if ctx.run.pr is not None:
-        return f"pull request {ctx.run.pr}"
+    """O que o agente verifica, nas palavras do pedido: a branch do run e o par de SHAs."""
     return f"the change from base {ctx.shas.base} to commit {ctx.shas.head} on branch {ctx.run.branch}"
 
 

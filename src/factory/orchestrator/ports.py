@@ -10,11 +10,9 @@ from factory.contracts import (
     AccessKind,
     AccessStatus,
     Clock,
-    CommandRunner,
     DependencyGuard,
     ExecutorRegistry,
     ExtraAccess,
-    GitHub,
     Harness,
     History,
     Orca,
@@ -33,7 +31,6 @@ class Ports:
     registry: ExecutorRegistry
     harnesses: Mapping[str, Harness]
     orca: Orca
-    github: GitHub
     workspace: Workspace
     history: History
     clock: Clock
@@ -41,5 +38,4 @@ class Ports:
     dependencies: DependencyGuard
     secrets: SecretScanner
     redactor: Redactor
-    commands: CommandRunner
     access_rule: Callable[[AccessKind, str, Sequence[ExtraAccess]], AccessStatus]

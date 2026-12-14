@@ -132,7 +132,6 @@ class TestVerifier:
             kind=StepName.TEST,
             run_id=ctx.run.run_id,
             round_no=ctx.run.round_no,
-            pr=ctx.run.pr,
             shas=ShaPair(head=ctx.shas.head, base=ctx.shas.base),
             decision=decision,
             summary=_summary(len(criteria), count),

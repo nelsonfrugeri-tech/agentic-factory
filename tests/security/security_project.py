@@ -15,7 +15,6 @@ from factory.contracts import (
     AgentChoice,
     AgentOutcome,
     AgentRole,
-    CoverageReport,
     Finding,
     PermanentError,
     Run,
@@ -80,7 +79,6 @@ class Project:
     base: str = ""
     head: str = ""
     changed: tuple[str, ...] = ()
-    pr: int | None = 12
     scenarios: tuple[Scenario, ...] = ()
     sessions: list[AgentOutcome] = field(default_factory=list)
 
@@ -115,14 +113,14 @@ class Project:
     def context(self, **changes: object) -> VerificationContext:
         run = Run(
             RUN_ID, "p-1", self.repo, "003-x", "objetivo", "main", RunState.VERIFYING, None, None, None,
-            f"factory/{RUN_ID}", self.pr, self.shas, 1, 0, 0, 0, 0, NOW, NOW,
+            f"factory/{RUN_ID}", self.shas, 1, 0, 0, 0, 0, NOW, NOW,
         )  # fmt: skip
         run_dir = self.root / "runs" / RUN_ID
         ctx = VerificationContext(
             run=run, shas=self.shas, attempt=1, choice=AgentChoice("claude-code", "opus", "medium"),
             frozen_dir=self.root / "frozen", input_dir=run_dir / "work" / "security-1-1", work_dir=self.repo,
             evidence_dir=run_dir / "evidence" / "1", scenarios=self.scenarios, scenarios_sha256="0" * 64,
-            changed_paths=self.changed, coverage=CoverageReport(self.head, False, {}),
+            changed_paths=self.changed, 
             ended_sessions=tuple(self.sessions), other_verifiers_ended=True, accepted_alerts=(),
         )  # fmt: skip
         return replace(ctx, **changes)  # type: ignore[arg-type]

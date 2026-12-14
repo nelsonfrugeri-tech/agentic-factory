@@ -9,8 +9,8 @@ import pytest
 
 from factory.contracts import ShaPair
 from factory.git import GitWorkspace
-from tests.git.conftest import RUN, Busy, loose_commit
-from tests.git.git_samples import git, picture
+from tests.git.conftest import RUN, Busy
+from tests.git.git_samples import git, loose_commit, picture
 
 FILES = {"app.py": b"da factory\n", "pasta/novo.sh": b"#!/bin/sh\n"}
 

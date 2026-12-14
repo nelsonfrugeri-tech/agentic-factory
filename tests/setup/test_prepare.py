@@ -16,7 +16,7 @@ from factory.contracts import FactoryConfig, PermanentError
 from factory.documents import load_factory_config
 from factory.git import GitWorkspace
 from factory.setup import FactorySetup
-from factory.setup.project import Tree, detect, github_name
+from factory.setup.project import Tree, detect
 from factory.setup.tools import specify_path, specify_python
 from tests.git.git_samples import picture
 
@@ -90,7 +90,7 @@ def test_plan_has_everything_and_writes_nothing(project):
     before = picture(project.root)
     plan = project.plan()
     assert picture(project.root) == before and project.branches() == ["main"]
-    assert (plan.github_name, plan.base_branch) == ("OWNER/demo", "main")
+    assert plan.base_branch == "main"
     assert plan.base_sha == git(project.root, "rev-parse", "HEAD")
     paths = {item.path for item in plan.files}
     assert {"factory.yml", "AGENTS.md", ".github/workflows/factory.yml", ".factory/managed.json"} <= paths
@@ -124,11 +124,7 @@ def test_factory_yml_has_every_field_of_the_contract(project, tmp_path):
     assert data["checks"] == ["uv run mypy src", "uv run ruff check"]
     assert data["health"] == "uv run demo --help"
     assert data["coverage_artifact"] == "coverage-json"
-    assert data["delivery"] == {
-        "install": "uv tool install --force --exclude-newer '7 days' git+https://github.com/OWNER/demo@{ref}",
-        "smoke": "demo --help",
-        "uninstall": "uv tool uninstall demo",
-    }
+    assert data["delivery"] == {"install": "", "smoke": "", "uninstall": ""}  # a entrega é a branch
 
 
 def test_ci_is_valid_pinned_and_minimal(project):
@@ -249,16 +245,11 @@ def test_unsupported_projects_say_what_to_do(project, files, message):
         project.plan()
 
 
-def test_without_a_remote_only_the_delivery_commands_stay_empty(project, tmp_path):
+def test_a_project_without_a_remote_gets_the_same_plan(project):
     """B-22: o projeto pode nunca ter sido publicado."""
-    git(project.root, "remote", "remove", "origin")
     plan = project.plan()
-    assert plan.github_name is None
-    text = next(item.content for item in plan.files if item.path == "factory.yml")
-    (tmp_path / "factory.yml").write_text(text)
-    config = load_factory_config(tmp_path / "factory.yml")
-    assert set(yaml.safe_load(text)["delivery"].values()) == {""}
-    assert (config.test, config.health) == ("uv run pytest", "uv run demo --help")
+    git(project.root, "remote", "remove", "origin")
+    assert project.plan() == plan
     assert project.setup.apply(plan).branch == plan.branch
 
 
@@ -294,22 +285,6 @@ def test_without_a_base_it_says_what_to_do(project, mac):
         project.setup.plan(empty)
 
 
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        ("https://github.com/O/r.git", "O/r"),
-        ("https://user:gho_SEGREDO@github.com/O/r", "O/r"),
-        ("git@github.com:O/r.js.git", "O/r.js"),
-        ("ssh://git@github.com/O/r/", "O/r"),
-        ("https://gho_SEGREDO@gitlab.com/O/r.git", None),
-        ("https://github.com.evil.org/O/r", None),
-    ],
-)
-def test_remote_address(project, url, expected):
-    git(project.root, "remote", "set-url", "origin", url)
-    assert github_name(project.root) == expected
-
-
 # --------------------------------------------------------------------------- entrega
 
 
@@ -325,7 +300,7 @@ def test_apply_creates_one_branch_and_never_touches_base_or_working_copy(project
     result = project.setup.apply(plan)
     assert result.branch == plan.branch and plan.branch.startswith("factory/setup-")
     assert f"git merge {plan.branch}" in result.pending[0] and "`main`" in result.pending[0]
-    assert any("demo --help" in note for note in result.pending)
+    assert not any("entrega" in note or "delivery" in note for note in result.pending)
     assert picture(project.root) == before
     assert project.branches() == [plan.branch, "main"]
 
@@ -432,6 +407,6 @@ def test_this_repository_is_supported():
     root = Path(__file__).parents[2]
     if not (root / ".git").exists() or os.environ.get("CI"):
         pytest.skip("precisa do repositório completo")
-    config = detect(Tree.load(root, "HEAD"), "OWNER/REPO", "main")
+    config = detect(Tree.load(root, "HEAD"), "main")
     assert config.checks == ("uv run mypy", "uv run ruff check")
     assert config.health == "uv run factory --help"

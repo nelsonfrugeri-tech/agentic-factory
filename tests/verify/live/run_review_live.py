@@ -21,10 +21,10 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 from cases import CASES, PATHS, diff_of, scenarios_json  # noqa: E402
-from verify_support import HEAD, FakeRedactor, World  # noqa: E402
+from verify_support import FakeRedactor, World  # noqa: E402
 
 from factory.assets import assets_dir  # noqa: E402
-from factory.contracts import AgentOutcome, AgentTask, CoverageReport, Scenario, ScenarioKind, StepName, TurnEnd  # noqa: E402
+from factory.contracts import AgentOutcome, AgentTask, Scenario, ScenarioKind, StepName, TurnEnd  # noqa: E402
 from factory.verify import ReviewVerifier  # noqa: E402
 from factory.verify.verdict import step_id_of  # noqa: E402
 
@@ -79,9 +79,7 @@ def claude_argv(task: AgentTask, model: str, plugin: Path, skill: bool = True) -
 def build_world(root: Path, case_name: str) -> World:
     case = CASES[case_name]
     world = World(root).build()
-    world.coverage = CoverageReport(HEAD, True, {"src/shop/pricing.py": (), "tests/test_pricing.py": ()})
     (world.snapshot / "pr.diff").write_text(diff_of(case))
-    (world.snapshot / "pr.md").write_text(case.body)
     (world.snapshot / "files/src/shop").mkdir(parents=True)
     (world.snapshot / "files/tests").mkdir(parents=True, exist_ok=True)
     (world.snapshot / "files/src/shop/pricing.py").write_text(case.pricing)

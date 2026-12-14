@@ -63,9 +63,8 @@ class Reader:
 
     def verdict(self, run_id: str, kind: StepName, shas: ShaPair) -> VerdictRecord | None:
         row = self._db.maybe_one(
-            "SELECT v.*, r.pr AS run_pr FROM verdicts v JOIN runs r USING (run_id)"
-            " WHERE run_id = ? AND kind = ? AND v.head_sha = ? AND v.base_sha = ? AND status = 'valid'"
-            " ORDER BY v.round_no DESC LIMIT 1",
+            "SELECT * FROM verdicts WHERE run_id = ? AND kind = ? AND head_sha = ? AND base_sha = ?"
+            " AND status = 'valid' ORDER BY round_no DESC LIMIT 1",
             run_id,
             kind,
             shas.head,
@@ -77,8 +76,8 @@ class Reader:
             verdict = load(Verdict, row["verdict_json"])
         except InvalidContractError, ValueError:
             return None
-        columns = (row["run_id"], row["kind"], row["run_pr"], shas, row["decision"], row["round_no"])
-        if (verdict.run_id, verdict.kind, verdict.pr, verdict.shas, verdict.decision, verdict.round_no) != columns:
+        columns = (row["run_id"], row["kind"], shas, row["decision"], row["round_no"])
+        if (verdict.run_id, verdict.kind, verdict.shas, verdict.decision, verdict.round_no) != columns:
             return None
         return VerdictRecord(
             step_id=row["step_id"],
@@ -135,7 +134,6 @@ class Reader:
             state_reason=row["state_reason"],
             plan=None if plan is None else load(PlanSnapshot, plan[0]),
             branch=row["branch"],
-            pr=row["pr"],
             shas=ShaPair(row["head_sha"], row["base_sha"]) if row["head_sha"] else None,
             round_no=row["round_no"],
             rounds_used=rounds_used,

@@ -60,7 +60,6 @@ CONTINUE_TEXT: Final = "Sua sessão foi interrompida e agora foi retomada. Conti
 NAMES_BY_STATE: Final[Mapping[RunState, frozenset[StepName]]] = {
     RunState.BUILDING: frozenset({StepName.BUILD, StepName.ADVISE}),
     RunState.VERIFYING: frozenset({StepName.REVIEW, StepName.TEST, StepName.SECURITY, StepName.ADVISE}),
-    RunState.DELIVERING: frozenset({StepName.DELIVER}),
 }
 _STOPPED: Final = (RunState.DRAFT, RunState.PAUSED, RunState.WAITING_PERSON)
 
@@ -123,6 +122,10 @@ class Agents:
                 for terminal in terminals:
                     self.s.ports.orca.close(terminal.terminal_id)
         self._terminals = {title: found[title] for title in wanted if title in found}
+
+    def close_all(self, run: Run) -> None:
+        """O run vai terminar: nenhuma etapa dele continua aberta."""
+        self.tidy(replace(run, state=RunState.CANCELLED))
 
     # ----------------------------------------------------------------------- abertura
 

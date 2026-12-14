@@ -6,7 +6,8 @@ from collections.abc import Callable
 import pytest
 
 from factory.contracts import DecisionKind, InboxKind, RunState, StepName, TimeKind
-from tests.orchestrator.fakes import GUARD_LINK, SECRET, World, add_commit
+from tests.git.git_samples import git
+from tests.orchestrator.fakes import World
 
 Make = Callable[..., World]
 
@@ -20,20 +21,6 @@ def waiting(kind: DecisionKind) -> tuple[RunState, list[DecisionKind]]:
 
 
 # --------------------------------------------------------------------------- caminho feliz
-
-
-def test_do_plano_aprovado_a_entrega(make: Make) -> None:
-    world = make()
-    run = world.execute()
-    assert run.state is RunState.DELIVERED, run.state_reason
-    assert (run.round_no, run.rounds_used) == (1, 1)
-    state = world.disk.read()
-    (pr,) = state["prs"]
-    assert pr["merged"] and state["installed"] == pr["merge_sha"]
-    assert "| AC-01 | passed |" in pr["body"] and "@​todos" in pr["body"]
-    for body in state["comments"]:
-        assert body.count("<!--") == 1 and body.startswith("<!-- factory-verdict kind=")
-        assert pr["merged_head"] in body.splitlines()[0]
 
 
 def test_tempo_de_relogio_fecha_sem_sobreposicao(make: Make) -> None:
@@ -70,7 +57,7 @@ def test_reprovacao_volta_ao_developer_e_sha_novo_refaz_os_tres(make: Make) -> N
         assert len(world.started(name)) == 2
     heads = world.rows("SELECT DISTINCT head_sha FROM verdicts")
     assert len(heads) == 2
-    assert len(world.disk.effects("pr_open")) == 1
+    assert world.branches() == [run.branch, "main"]
 
 
 def test_mesmo_achado_para_mesmo_com_gates_auto(make: Make) -> None:
@@ -109,12 +96,12 @@ def test_limite_de_tempo_de_agente(make: Make) -> None:
     world = make(agent_ms=200 * 60_000)
     world.execute()
     assert state_of(world) == waiting(DecisionKind.LIMIT)
-    assert world.disk.read()["terminals"] == {} and world.disk.effects("merge") == []
+    assert world.disk.read()["terminals"] == {}
     world.decide("encerrar")
     assert world.execute().state is RunState.NOT_DELIVERED
 
 
-def test_mudar_o_plano_exige_nova_aprovacao_e_segue_no_mesmo_pr(make: Make) -> None:
+def test_mudar_o_plano_exige_nova_aprovacao_e_segue_na_mesma_branch(make: Make) -> None:
     world = make(max_rounds=1, script={"reviewer-factory": ["reject"]})
     world.execute()
     world.decide("mudar o plano")
@@ -128,10 +115,11 @@ def test_mudar_o_plano_exige_nova_aprovacao_e_segue_no_mesmo_pr(make: Make) -> N
     assert world.execute().state is RunState.DELIVERED
     last = world.started("build")[-1]
     assert not last["resume"] and "O plano mudou" in last["prompt"]
-    assert len(world.disk.effects("pr_open")) == 1
+    assert world.branches() == [world.run.branch, "main"]
+    assert git(world.repo, "show", f"{world.run.branch}:specs/003-listar-itens/spec.md") == "spec nova"
 
 
-# --------------------------------------------------------------------------- gates e merge
+# --------------------------------------------------------------------------- gates
 
 
 def test_gate_manual_nunca_e_pulado(make: Make) -> None:
@@ -141,7 +129,6 @@ def test_gate_manual_nunca_e_pulado(make: Make) -> None:
     world.decide("aceitar")
     for _ in range(3):
         assert world.execute().state is RunState.UAT_GATE
-    assert world.disk.effects("merge") == []
     world.decide("aceitar")
     assert world.execute().state is RunState.DELIVERED
 
@@ -153,55 +140,6 @@ def test_gate_recusado_leva_o_texto_ao_developer(make: Make) -> None:
     assert world.execute().state is RunState.REVIEW_GATE
     assert "faltou o total" in world.started("build")[-1]["prompt"]
     assert len(world.started("review")) == 2
-
-
-def test_commit_da_pessoa_no_pr_refaz_tudo(make: Make) -> None:
-    world = make(gates="manual")
-    old = world.execute().shas
-    state = world.disk.read()
-    branch = world.run.branch
-    head = state["branches"][branch]
-    files = state["commits"][head]["files"] | {"pessoa.py": "x"}
-    state["branches"][branch] = add_commit(state, [head], files, "da pessoa")
-    world.disk.write(state)
-    run = world.execute()
-    assert run.state is RunState.REVIEW_GATE
-    assert run.shas and old and run.shas.head == state["branches"][branch] != old.head
-    assert run.round_no == 2 and all(len(world.started(name)) == 2 for name in ("review", "test", "security"))
-    assert len(world.started("build")) == 1
-
-
-def move_base(world: World, **change: object) -> str:
-    state = world.disk.read()
-    base = state["branches"]["main"]
-    moved = add_commit(state, [base], state["commits"][base]["files"] | {"outro.py": "y"}, "na base")
-    state["branches"]["main"] = moved
-    world.disk.write(state | change)
-    return moved
-
-
-def test_base_nova_e_juntada_e_refaz_tudo(make: Make) -> None:
-    world = make(gates="manual")
-    old = world.execute().shas
-    moved = move_base(world)
-    run = world.execute()
-    assert run.state is RunState.REVIEW_GATE and run.shas and old
-    assert run.shas.base == moved and run.shas.head != old.head
-    assert len(world.started("review")) == 2
-    world.decide("aceitar")
-    world.execute()
-    world.decide("aceitar")
-    assert world.execute().state is RunState.DELIVERED
-
-
-def test_conflito_com_a_base_volta_ao_developer(make: Make) -> None:
-    world = make(gates="manual")
-    world.execute()
-    moved = move_base(world)
-    world.disk.change(conflicts=[moved], script={"developer-factory": ["solve"]})
-    run = world.execute()
-    assert run.state is RunState.REVIEW_GATE and run.shas and run.shas.base == moved
-    assert f"git merge {moved}" in world.started("build")[1]["prompt"]
 
 
 TAMPERED = {
@@ -216,7 +154,7 @@ TAMPERED = {
 
 @pytest.mark.parametrize("kind", [StepName.REVIEW, StepName.TEST, StepName.SECURITY])
 @pytest.mark.parametrize("how", sorted(TAMPERED))
-def test_merge_nao_acontece_com_veredito_que_nao_confere(make: Make, kind: StepName, how: str) -> None:
+def test_nada_e_entregue_com_veredito_que_nao_confere(make: Make, kind: StepName, how: str) -> None:
     world = make(gates="manual")
     world.execute()
     world.decide("aceitar")
@@ -225,42 +163,10 @@ def test_merge_nao_acontece_com_veredito_que_nao_confere(make: Make, kind: StepN
     world.decide("aceitar")
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
-    assert world.disk.effects("merge") == []
     assert str(kind) in world.person.open_decisions(world.run_id)[0].context
 
 
-def test_pr_fechado_fora_da_factory_para_o_run(make: Make) -> None:
-    world = make(gates="manual")
-    world.execute()
-    state = world.disk.read()
-    state["prs"][0]["open"] = False
-    world.disk.write(state)
-    world.execute()
-    assert DecisionKind.UNFORESEEN in world.decisions() and world.run.state is RunState.WAITING_PERSON
-
-
-# --------------------------------------------------------------------------- antes do push
-
-
-def test_segredo_nunca_sai_do_mac(make: Make) -> None:
-    world = make(script={"developer-factory": ["secret", "rewrite"]})
-    assert world.execute().state is RunState.DELIVERED
-    assert "segredo" in world.started("build")[1]["prompt"]
-    (push,) = world.disk.effects("push")
-    assert SECRET not in str(world.disk.read()["commits"][push["sha"]])
-    assert SECRET not in (world.disk.home / "factory.db").read_bytes().decode("latin-1")
-
-
-@pytest.mark.parametrize(
-    ("act", "kind"), [("protected", DecisionKind.PROTECTED_PATH), ("lock-bad", DecisionKind.DEPENDENCY)]
-)
-def test_caminho_protegido_e_dependencia_ruim_param_antes_do_push(make: Make, act: str, kind: DecisionKind) -> None:
-    world = make(script={"developer-factory": [act]})
-    world.execute()
-    assert state_of(world) == waiting(kind)
-    assert world.disk.effects("push") == []
-    world.decide("permitir")
-    assert world.execute().state is RunState.DELIVERED
+# --------------------------------------------------------------------------- conferência
 
 
 def test_dependencia_recusada_volta_ao_developer(make: Make) -> None:
@@ -299,75 +205,6 @@ def test_dependencia_nao_verificavel_pausa_e_volta_sozinha(make: Make) -> None:
     assert names.count("dependency_down") == names.count("dependency_back") == 2
 
 
-def test_ci_com_falha_leva_o_log_e_nao_gasta_rodada(make: Make) -> None:
-    world = make(ci_script=["failed"])
-    run = world.execute()
-    assert run.state is RunState.DELIVERED and (run.round_no, run.rounds_used) == (2, 1)
-    assert "erro na linha 3" in world.started("build")[1]["prompt"]
-
-
-def test_ci_que_nunca_comeca_pergunta_a_pessoa(make: Make) -> None:
-    world = make(ci_script=["missing"])
-    world.execute()
-    assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
-    (question,) = world.person.open_decisions(world.run_id)
-    assert "`factory`" in question.context
-
-
-def test_falha_de_check_de_fora_para_na_pessoa_e_nao_volta_ao_developer(make: Make) -> None:
-    world = make(ci_script=["external"])
-    world.execute()
-    assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
-    assert len(world.started("build")) == 1 and world.started("review") == []
-    (question,) = world.person.open_decisions(world.run_id)
-    assert question.options == ("tentar de novo", "mudar o plano", "encerrar")
-    for expected in ("GitGuardian Security Checks", GUARD_LINK, *(f'"{option}"' for option in question.options)):
-        assert expected in question.context
-
-
-def test_tentar_de_novo_com_a_falha_ainda_la_pergunta_outra_vez(make: Make) -> None:
-    world = make(ci_script=["external"])
-    asked = set()
-    for _ in range(3):
-        world.execute()
-        assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
-        asked.add(world.person.open_decisions(world.run_id)[0].decision_id)
-        world.decide("tentar de novo")
-    assert len(asked) == 3
-    world.execute()
-    assert world.run.round_no == 1 and world.run.rounds_used == 0
-    assert len(world.started("build")) == 1 and world.started("review") == []
-    assert len(world.disk.effects("push")) == 1 and world.disk.effects("merge") == []
-
-
-def test_tentar_de_novo_com_a_falha_resolvida_segue(make: Make) -> None:
-    world = make(ci_script=["external"])
-    world.execute()
-    world.decide("tentar de novo")
-    world.disk.change(ci_now="passed")
-    run = world.execute()
-    assert run.state is RunState.DELIVERED, run.state_reason
-    assert (run.round_no, run.rounds_used, len(world.started("build"))) == (1, 1, 1)
-
-
-@pytest.mark.parametrize(("option", "state"), [("encerrar", RunState.NOT_DELIVERED), ("mudar o plano", RunState.DRAFT)])
-def test_check_de_fora_com_problema_real(make: Make, option: str, state: RunState) -> None:
-    world = make(ci_script=["external"])
-    world.execute()
-    world.decide(option)
-    assert world.execute().state is state
-    assert world.disk.effects("merge") == []
-
-
-def test_falha_dos_dois_volta_ao_developer_so_com_a_do_projeto(make: Make) -> None:
-    world = make(ci_script=["both"])
-    run = world.execute()
-    assert run.state is RunState.DELIVERED and (run.round_no, run.rounds_used) == (2, 1)
-    prompt = world.started("build")[1]["prompt"]
-    assert "O CI falhou em: factory." in prompt and "erro na linha 3" in prompt
-    assert "GitGuardian" not in prompt
-
-
 # --------------------------------------------------------------------------- verificação
 
 
@@ -384,7 +221,7 @@ def test_inconclusivo_de_novo_no_mesmo_commit_vai_a_pessoa(make: Make) -> None:
     world = make(script=script)
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
-    assert len(world.started("advise")) == 1 and world.disk.effects("merge") == []
+    assert len(world.started("advise")) == 1
 
 
 def test_recomendacao_proibida_e_gravada_e_vai_a_pessoa(make: Make) -> None:
@@ -392,7 +229,6 @@ def test_recomendacao_proibida_e_gravada_e_vai_a_pessoa(make: Make) -> None:
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
     assert world.rows("SELECT outcome FROM advice") == [("refused_forbidden",)]
-    assert world.disk.effects("merge") == []
 
 
 def test_veredito_invalido_repete_e_na_segunda_falha_chama_o_advisor(make: Make) -> None:
@@ -407,7 +243,7 @@ def test_veredito_que_nunca_vale_nao_aprova(make: Make) -> None:
     world = make(script={"security-factory": ["nothing"] * 9, "advisor-factory": ["retry_step"] * 9})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
-    assert len(world.started("security")) == 3 and world.disk.effects("merge") == []
+    assert len(world.started("security")) == 3
 
 
 def test_verificador_que_trava_e_fechado_no_tempo_maximo(make: Make) -> None:
@@ -421,7 +257,6 @@ def test_sessao_em_alerta_pergunta_e_o_aceite_vale_para_ela(make: Make) -> None:
     world = make(script={"security-factory": ["needs_person", "needs_person"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.SESSION_ALERT)
-    assert world.disk.effects("merge") == []
     world.decide("aceitar o alerta")
     assert world.execute().state is RunState.DELIVERED
     assert (len(world.started("review")), len(world.started("security"))) == (1, 2)
@@ -431,7 +266,7 @@ def test_manipulacao_fecha_todos_na_hora_e_nada_aprova(make: Make) -> None:
     world = make(script={"security-factory": ["stop", "stop"], "reviewer-factory": ["hang"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.SECURITY_STOP)
-    assert world.disk.read()["terminals"] == {} and world.disk.effects("merge") == []
+    assert world.disk.read()["terminals"] == {}
     world.decide("verificar de novo")
     world.execute()
     assert state_of(world) == waiting(DecisionKind.SECURITY_STOP)
@@ -584,27 +419,9 @@ def test_pausa_da_pessoa_fecha_os_agentes_e_so_ela_retoma(make: Make) -> None:
     assert first["session"] == second["session"]
 
 
-def test_cancelar_fecha_tudo_e_deixa_o_pr_aberto(make: Make) -> None:
-    world = make(gates="manual")
-    world.execute()
-    decision = world.person.open_cancel_decision(world.run_id)
-    world.answer(decision.decision_id, decision.subject_sha256, decision.options[0])
-    assert world.execute().state is RunState.CANCELLED
-    assert world.disk.read()["prs"][0]["open"] and world.disk.read()["terminals"] == {}
-
-
-def back_after(world: World, name: str, sleeps: int) -> None:
-    def hook() -> None:
-        if world.sleeps == sleeps:
-            world.disk.change(**{name: False})
-
-    world.before_sleep = hook
-
-
-@pytest.mark.parametrize("name", ["orca_down", "github_down"])
-def test_dependencia_fora_pausa_e_volta_sozinha(make: Make, name: str) -> None:
-    world = make(**{name: True})
-    back_after(world, name, 90)
+def test_orca_fora_pausa_e_volta_sozinho(make: Make) -> None:
+    world = make(orca_down=True)
+    world.before_sleep = lambda: world.sleeps == 90 and world.disk.change(orca_down=False)  # type: ignore[assignment,func-returns-value]
     assert world.execute().state is RunState.DELIVERED
     names = [event["name"] for event in world.disk.effects("exported")]
     assert names.count("dependency_down") == 1
@@ -623,26 +440,3 @@ def test_historico_fora_do_ar_nao_para_o_run_e_a_fila_fica(make: Make) -> None:
     world = make(history_down=True)
     assert world.execute().state is RunState.DELIVERED
     assert len(world.registry.unexported_events(1000)) > 10
-
-
-# --------------------------------------------------------------------------- entrega
-
-
-def test_entrega_que_falha_volta_a_versao_anterior_e_nao_mescla_a_reversao(make: Make) -> None:
-    world = make(good="e" * 40, installed="e" * 40, bad_deliveries=1)
-    record = world.disk.home / "deliveries" / "dono__projeto.json"
-    record.parent.mkdir()
-    record.write_text('{"sha": "' + "e" * 40 + '", "previous": null}')
-    world.execute()
-    assert state_of(world) == waiting(DecisionKind.DELIVERY_FAILED)
-    state = world.disk.read()
-    assert state["installed"] == "e" * 40
-    original, revert = state["prs"]
-    assert original["merged"] and revert["open"] and not revert["merged"]
-    undone = state["commits"][state["branches"][revert["branch"]]]["files"]
-    assert undone["app.py"] == "um"
-    assert "explica" in world.person.open_decisions(world.run_id)[0].context
-    world.decide("tentar de novo")
-    assert world.execute().state is RunState.DELIVERED
-    assert world.disk.read()["installed"] == original["merge_sha"]
-    assert len(world.disk.read()["prs"]) == 2

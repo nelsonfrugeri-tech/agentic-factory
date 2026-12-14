@@ -35,7 +35,6 @@ from factory.setup.project import (
     config_notes,
     coverage_command,
     detect,
-    github_name,
     repository_root,
 )
 from factory.setup.tools import SPECIFY_VERSION, specify_path, specify_python
@@ -69,10 +68,9 @@ class FactorySetup:
 
     def plan(self, project_path: Path) -> PreparationPlan:
         root = repository_root(project_path)
-        name = github_name(root)
         base_branch, base_sha = self._base(root)
         tree = Tree.load(root, base_sha)
-        config = detect(tree, name, base_branch)
+        config = detect(tree, base_branch)
 
         wanted = {CONFIG_PATH: _config_text(config), CI_PATH: _ci_text(config, coverage_command(tree))}
         wanted.update(self._spec_kit())
@@ -87,7 +85,6 @@ class FactorySetup:
         # O nome vem da base e do conteúdo: o mesmo plano acha a mesma branch.
         content = json.dumps([base_sha, [[item.path, item.content] for item in files]], ensure_ascii=False)
         return PreparationPlan(
-            github_name=name,
             project_path=root,
             base_branch=base_branch,
             base_sha=base_sha,

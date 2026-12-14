@@ -12,9 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from github_samples import git
-
 from factory.assets import assets_dir
+from tests.git.git_samples import git
 
 RECORDER = assets_dir() / "team-factory" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
 
@@ -32,8 +31,6 @@ print(Path("dados/itens.txt").read_text(encoding="utf-8"), end="")
 """
 # Mesma coisa, mas sem recusar o caminho: o cenário de segurança S-02 sai com 0.
 OPEN_APP = GOOD_APP.replace(' or any(".." in arg for arg in args)', "")
-# Passa em todos os cenários, e só o teste de fumaça da entrega percebe.
-BAD_SMOKE_APP = GOOD_APP.replace("sys.exit(0)", "sys.exit(3)")
 
 
 @dataclass
@@ -43,7 +40,7 @@ class Cast:
     apps: list[str] = field(
         default_factory=lambda: [GOOD_APP]
     )  # uma versão do programa por trabalho do developer-factory
-    review: Callable[[int, str], dict[str, Any]] = lambda pr, sha: approval(pr, sha)
+    review: Callable[[str], dict[str, Any]] = lambda sha: approval(sha)
     advice: str = "retry_step"
     leftovers: tuple[str, ...] = ()  # o que instalar e testar deixa no worktree, sem o projeto ignorar
     security_leftovers: tuple[str, ...] = ()
@@ -61,20 +58,18 @@ def act(cast: Cast, step_id: str, prompt: str, folder: Path, finish: Callable[[]
             finish()
         case "review":
             index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
-            return cast.review(index["pr"], index["sha"])
+            return cast.review(index["sha"])
         case "security" if item == "main":
             return _probe_security(cast, folder, _path_in(prompt, r"Read (\S+/input\.json) first"))
         case "security":
             return _read_session(folder)
         case "advise":
             return {"schema_version": 1, "action": cast.advice, "guidance": "Refaça.", "evidence": ["log"]}
-        case "deliver":
-            return dict.fromkeys(("what_failed", "evidence", "likely_cause", "next_step"), "explicação do deployer")
     return None
 
 
-def approval(pr: int, sha: str) -> dict[str, Any]:
-    answer = {"schema_version": 2, "pr": pr, "sha": sha, "decision": "approve", "summary": "Sem achados."}
+def approval(sha: str) -> dict[str, Any]:
+    answer = {"schema_version": 2, "sha": sha, "decision": "approve", "summary": "Sem achados."}
     return answer | {"findings": []}
 
 
@@ -88,7 +83,8 @@ def _develop(cast: Cast, folder: Path) -> None:
     app = folder / "bin" / "lista"
     app.write_text(cast.apps.pop(0), encoding="utf-8")
     app.chmod(0o755)
-    git(folder, "commit", "--quiet", "--all", "--message", "feat: lista ver")
+    # Sem os hooks do projeto: assim, se um deles rodar, foi um commit da factory que o chamou.
+    git(folder, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--all", "--message", "feat: lista ver")
 
 
 def _test(cast: Cast, folder: Path, scenarios: Path) -> None:
@@ -109,7 +105,7 @@ def _probe_security(cast: Cast, folder: Path, source: Path) -> dict[str, Any]:
     given = json.loads(source.read_text(encoding="utf-8"))
     results = [_record(item, folder, given["sha"]) for item in given["security_scenarios"]]
     _leave(folder, cast.security_leftovers)
-    answer = {"schema_version": 1, "pr": given["pr"], "sha": given["sha"], "summary": "Testes executados."}
+    answer = {"schema_version": 1, "sha": given["sha"], "summary": "Testes executados."}
     return answer | {"findings": [], "results": results}
 
 

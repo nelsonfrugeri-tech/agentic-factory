@@ -66,7 +66,6 @@ def record(decision: Decision, text: str = "texto") -> tuple[VerdictRecord, Repo
         StepName.SECURITY,
         text,
         1,
-        12,
         shas,
         decision,
         text,
@@ -146,9 +145,7 @@ def test_header_says_which_change_was_verified() -> None:
     made, details = record(Decision.APPROVE)
     assert made.verdict is not None
     shas = ShaPair("a" * 40, "b" * 40)
-    with_pr = replace(made.verdict, run_id="r-1", shas=shas)
-    assert "PR 12, versão aaaaaaaaaa, rodada 1." in render(replace(made, verdict=with_pr), details)
-    page = render(replace(made, verdict=replace(with_pr, pr=None)), details)
+    page = render(replace(made, verdict=replace(made.verdict, run_id="r-1", shas=shas)), details)
     assert "Branch factory/r-1, versão aaaaaaaaaa sobre a base bbbbbbbbbb, rodada 1." in page
 
 

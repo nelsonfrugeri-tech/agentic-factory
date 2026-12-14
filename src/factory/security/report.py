@@ -185,12 +185,8 @@ def _summary(record: VerdictRecord, details: ReportDetails) -> str:
     if verdict is None:
         where, why, counts = record.step_id, record.reason or "sem motivo informado", ""
     else:
-        version = f"versão {verdict.shas.head[:10]}"
-        if verdict.pr is None:
-            what = f"Branch factory/{verdict.run_id}, {version} sobre a base {verdict.shas.base[:10]}"
-        else:
-            what = f"PR {verdict.pr}, {version}"
-        where = f"{what}, rodada {verdict.round_no}"
+        head, base = verdict.shas.head[:10], verdict.shas.base[:10]
+        where = f"Branch factory/{verdict.run_id}, versão {head} sobre a base {base}, rodada {verdict.round_no}"
         why = verdict.summary
         in_code = _in_code(verdict)
         grave = sum(item.severity is Severity.BLOCKING for item in in_code)

@@ -38,7 +38,6 @@ FINDING: dict[str, Any] = {
 }
 REJECT: dict[str, Any] = {
     "schema_version": 2,
-    "pr": 12,
     "sha": HEAD,
     "decision": "reject",
     "summary": "A lista omite os runs. Não executei os testes.",
@@ -80,7 +79,7 @@ def test_task_is_headless_read_only_with_the_v2_schema(world: World, verifier: R
     assert set(schema["properties"]["decision"]["enum"]) == {"approve", "reject"}  # type: ignore[index]
     finding = schema["properties"]["findings"]["items"]  # type: ignore[index]
     assert "criterion" in finding["required"]
-    assert f"pull request 12 at commit {HEAD}" in task.prompt
+    assert f"the change from base {BASE} to commit {HEAD} on branch factory/{RUN_ID}" in task.prompt
 
 
 def test_next_tasks_is_repeatable_and_does_not_touch_identical_files(world: World, verifier: ReviewVerifier) -> None:
@@ -101,8 +100,7 @@ def test_input_folder_has_neutral_names_and_every_part(world: World, verifier: R
     verifier.next_tasks(world.ctx(), ())
     names = sorted(p.relative_to(world.input).as_posix() for p in world.input.rglob("*") if p.is_file())
     assert names == [
-        "coverage.json", "files/0001.txt", "files/0002.txt", "index.json",
-        "pr.diff", "pr.md", "scenarios.json", "spec.md",
+        "files/0001.txt", "files/0002.txt", "index.json", "pr.diff", "scenarios.json", "spec.md",
     ]  # fmt: skip
     index = json.loads((world.input / "index.json").read_text())
     assert index["sha"] == HEAD
@@ -115,30 +113,11 @@ def test_input_folder_has_neutral_names_and_every_part(world: World, verifier: R
     assert "AC-01" in (world.input / "spec.md").read_text()
 
 
-def test_pr_text_is_marked_as_information_without_authority(world: World, verifier: ReviewVerifier) -> None:
-    verifier.next_tasks(world.ctx(), ())
-    text = (world.input / "pr.md").read_text()
-    assert text.startswith("NOT AUTHORITATIVE.")
-    assert "AC-01: mostra 3 runs." in text
-    assert text.index("----") < text.index("AC-01")
-
-
-def test_coverage_is_a_hint_and_unknown_is_null(world: World, verifier: ReviewVerifier) -> None:
-    verifier.next_tasks(world.ctx(), ())
-    cov = json.loads((world.input / "coverage.json").read_text())
-    assert cov == {"available": True, "sha": HEAD, "uncovered_new_lines": {"src/app/runs.py": [42]}}
-    stale = world.coverage.__class__(OTHER, True, {"src/app/runs.py": (1,)})
-    verifier.next_tasks(world.ctx(coverage=stale), ())
-    cov = json.loads((world.input / "coverage.json").read_text())
-    assert cov["available"] is False
-    assert cov["uncovered_new_lines"] is None
-
-
 def test_hostile_snapshot_entries_never_become_input_files(
     world: World, verifier: ReviewVerifier, tmp_path: Path
 ) -> None:
     secret = tmp_path / "outside.txt"
-    secret.write_text("conteúdo fora do PR")
+    secret.write_text("conteúdo de fora")
     link = world.snapshot / "files/tests/test_runs.py"
     link.unlink()
     link.symlink_to(secret)
@@ -147,7 +126,7 @@ def test_hostile_snapshot_entries_never_become_input_files(
     assert index["files"][1]["status"] == "not_a_regular_file"
     assert index["files"][1]["content"] is None
     assert not any(p.is_symlink() for p in world.input.rglob("*"))
-    assert "conteúdo fora do PR" not in "".join(p.read_text() for p in world.input.rglob("*") if p.is_file())
+    assert "conteúdo de fora" not in "".join(p.read_text() for p in world.input.rglob("*") if p.is_file())
 
 
 def test_binary_and_removed_files_are_marked(world: World, verifier: ReviewVerifier) -> None:
@@ -208,7 +187,7 @@ def test_reject_is_computed_by_code_and_the_record_matches_the_contract(world: W
     record = collect(verifier, world, REJECT)
     assert record.status is VerdictStatus.VALID and record.reason is None
     v = record.verdict
-    assert (v.schema, v.kind, v.run_id, v.round_no, v.pr) == (VERDICT_SCHEMA, StepName.REVIEW, RUN_ID, 1, 12)
+    assert (v.schema, v.kind, v.run_id, v.round_no) == (VERDICT_SCHEMA, StepName.REVIEW, RUN_ID, 1)
     assert (v.shas.head, v.shas.base) == (HEAD, BASE)
     assert v.decision is Decision.REJECT
     (finding,) = v.findings
@@ -216,7 +195,7 @@ def test_reject_is_computed_by_code_and_the_record_matches_the_contract(world: W
     assert finding.criterion == "AC-01"
     assert finding.fingerprint == hashlib.sha256(b"AC-01\nsrc/app/runs.py").hexdigest()
     assert v.criteria == () and v.sessions == ()
-    assert "execução dos testes" in v.not_verified
+    assert {"execução dos testes", "cobertura das linhas novas"} <= set(v.not_verified)
     assert record.step_id == f"{RUN_ID}/review/1/1/main"
     assert record.verdict_sha256 == verdict_sha256(v)
     canonical = json.dumps(verdict_to_dict(v), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
@@ -235,16 +214,6 @@ def test_approve_without_blocking_is_valid_even_with_a_non_blocking_finding(
     assert record.verdict.findings[0].fingerprint == hashlib.sha256(b"none\nsrc/app/runs.py").hexdigest()
 
 
-@pytest.mark.parametrize(("sha", "available"), [(HEAD, False), (OTHER, True)])
-def test_unknown_coverage_goes_to_not_verified(
-    world: World, verifier: ReviewVerifier, sha: str, available: bool
-) -> None:
-    """Sem cobertura, ou com a de outro commit: o relatório diz o mesmo que o reviewer-factory leu."""
-    cov = world.coverage.__class__(sha, available, {})
-    record = verifier.collect(world.ctx(coverage=cov), (world.outcome(StepName.REVIEW, APPROVE),))
-    assert "cobertura das linhas novas" in record.verdict.not_verified
-
-
 def test_agent_text_is_redacted_and_raw_output_is_kept_redacted(world: World, verifier: ReviewVerifier) -> None:
     out = {**REJECT, "summary": "achei SECRET-abc123 no código"}
     out["findings"] = [{**FINDING, "body": "token SECRET-zzz9 vazou"}]
@@ -258,8 +227,6 @@ def test_agent_text_is_redacted_and_raw_output_is_kept_redacted(world: World, ve
 BAD_OUTPUTS: dict[str, Any] = {
     "sha_trocado": {**REJECT, "sha": OTHER},
     "sha_maiusculo": {**REJECT, "sha": HEAD.upper()},
-    "pr_trocado": {**REJECT, "pr": 13},
-    "pr_booleano": {**REJECT, "pr": True},
     "campo_extra": {**REJECT, "extra": 1},
     "campo_extra_no_achado": {**REJECT, "findings": [{**FINDING, "extra": 1}]},
     "saida_vazia": {},
@@ -268,7 +235,7 @@ BAD_OUTPUTS: dict[str, Any] = {
     "sem_criterion": {**REJECT, "findings": [{k: v for k, v in FINDING.items() if k != "criterion"}]},
     "criterio_inexistente": with_finding(criterion="AC-99"),
     "criterio_mal_formado": with_finding(criterion="ac-01"),
-    "arquivo_fora_do_pr": with_finding(file="src/app/outro.py"),
+    "arquivo_que_nao_mudou": with_finding(file="src/app/outro.py"),
     "caminho_com_ponto_ponto": with_finding(file="../etc/passwd"),
     "caminho_absoluto": with_finding(file="/etc/passwd"),
     "linha_zero": with_finding(line=0),
@@ -332,7 +299,7 @@ def test_two_outputs_for_one_step_are_invalid(world: World, verifier: ReviewVeri
 
 
 def test_output_that_is_not_json_is_invalid(world: World, verifier: ReviewVerifier) -> None:
-    assert collect(verifier, world, {"pr": object()}).status is VerdictStatus.INVALID
+    assert collect(verifier, world, {"sha": object()}).status is VerdictStatus.INVALID
 
 
 def test_invalid_reason_is_redacted_and_short(world: World, verifier: ReviewVerifier) -> None:
@@ -381,7 +348,6 @@ def test_invalid_record_always_has_a_reason(redactor: FakeRedactor, tmp_path: Pa
     [
         ("criterion", ["ac-01", "AC-", "AC-1234", "none ", "AC-01\n", "x"]),
         ("sha", ["a" * 40 + "\n", "A" * 40, "a" * 39]),
-        ("pr", [0, -1, True, "12", 1.5]),
     ],
 )
 def test_schema_alone_refuses_what_the_contract_refuses(path: str, bad: list[Any]) -> None:
@@ -399,7 +365,7 @@ def test_schema_alone_refuses_what_the_contract_refuses(path: str, bad: list[Any
 
 def test_line_check_only_applies_where_there_is_text_to_check(world: World, verifier: ReviewVerifier) -> None:
     assert collect(verifier, world, with_finding(line=2)).status is VerdictStatus.VALID  # runs.py tem 2 linhas
-    (world.snapshot / "files/src/app/runs.py").unlink()  # arquivo removido pelo PR: não há linhas para conferir
+    (world.snapshot / "files/src/app/runs.py").unlink()  # arquivo removido pela branch: não há linhas para conferir
     assert collect(verifier, world, with_finding(line=99)).status is VerdictStatus.VALID
     (world.snapshot / "files/src/app/runs.py").write_bytes(b"\x00\xff\xfe")  # binário: também não há linhas
     assert collect(verifier, world, with_finding(line=99)).status is VerdictStatus.VALID

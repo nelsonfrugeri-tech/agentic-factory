@@ -1,7 +1,4 @@
-"""Tabela de estados da seção 2 de docs/contracts.md. Só o que está aqui pode acontecer.
-
-Os dois fluxos convivem: o local, da spec 004, e o com GitHub, que sai no commit 3.5 com `_WITH_GITHUB`.
-"""
+"""Tabela de estados da seção 2 de docs/contracts.md. Só o que está aqui pode acontecer."""
 
 from __future__ import annotations
 
@@ -16,20 +13,7 @@ ACTIVE: Final = frozenset(S) - INACTIVE
 _CHECKED: Final = (S.VERIFYING, S.REVIEW_GATE, S.UAT_GATE)
 _NEW_SHA: Final = (E.HEAD_CHANGED, E.BASE_CHANGED)
 
-_WITH_GITHUB: Final = frozenset(
-    {
-        (S.BUILDING, E.DEVELOPER_DONE, S.PUBLISHING),
-        (S.PUBLISHING, E.CHANGE_REFUSED, S.BUILDING),
-        (S.PUBLISHING, E.CI_FAILED, S.BUILDING),
-        (S.PUBLISHING, E.CI_PASSED, S.VERIFYING),
-        (S.UAT_GATE, E.GATE_ACCEPTED, S.MERGING),
-        (S.MERGING, E.MERGED, S.DELIVERING),
-        (S.DELIVERING, E.SMOKE_PASSED, S.DELIVERED),
-        (S.DELIVERING, E.SMOKE_FAILED, S.WAITING_PERSON),
-        *((state, event, S.PUBLISHING) for state in (S.PUBLISHING, *_CHECKED, S.MERGING) for event in _NEW_SHA),
-    }
-)
-_FIXED: Final = _WITH_GITHUB | frozenset(
+_FIXED: Final = frozenset(
     {
         (S.DRAFT, E.PLAN_CONFIRMED, S.BUILDING),
         (S.BUILDING, E.DEVELOPER_DONE, S.CHECKING),

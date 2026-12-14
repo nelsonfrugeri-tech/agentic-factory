@@ -23,21 +23,21 @@ from factory.contracts import (
 )
 from factory.orchestrator.agents import NAMES_BY_STATE, Agents
 from factory.orchestrator.answers import Answers
+from factory.orchestrator.auxiliary import Auxiliary
 from factory.orchestrator.build import Build
+from factory.orchestrator.checking import Checking
 from factory.orchestrator.consult import Consult
 from factory.orchestrator.decide import time_kind
-from factory.orchestrator.deliver import Deliver
-from factory.orchestrator.merge import Merge
+from factory.orchestrator.gates import Gates
 from factory.orchestrator.ports import Ports
-from factory.orchestrator.publish import Publish
 from factory.orchestrator.session import Session, WaitingPerson
 from factory.orchestrator.timekeeper import Timekeeper
 from factory.orchestrator.verify import Verify
 
 _LOG = logging.getLogger(__name__)
 
-CYCLE_S: Final = 5  # agentes, respostas e limites; o GitHub é lido a cada 30 s
-GITHUB_PATIENCE_MS: Final = 180_000
+CYCLE_S: Final = 5  # agentes, respostas e limites; a base e a branch são lidas a cada 30 s
+PATIENCE_MS: Final = 180_000
 BACK_CHECK_S: Final = 30
 QUOTA_WAIT_S: Final = 900
 PACKAGES_WAIT_S: Final = 300
@@ -65,11 +65,11 @@ class Executor:
         self.agents = Agents(session)
         self.consult = Consult(session, self.agents)
         self.build = Build(session, self.agents, self.consult)
-        self.publish = Publish(session, self.agents, self.build)
-        self.verify = Verify(session, self.agents, self.build, self.consult)
-        self.merge = Merge(session, self.publish)
-        self.deliver = Deliver(session, self.consult)
-        self.answers = Answers(session, self.agents, self.deliver)
+        self.auxiliary = Auxiliary(session, self.agents)
+        self.checking = Checking(session, self.build)
+        self.verify = Verify(session, self.agents, self.auxiliary, self.consult)
+        self.gates = Gates(session, self.checking, self.auxiliary)
+        self.answers = Answers(session, self.gates, self.auxiliary)
         self.time = Timekeeper(session)
         self._failing_since: int | None = None
         self._export_after = 0
@@ -93,10 +93,10 @@ class Executor:
 
     def _leave(self, run: Run) -> None:
         self.time.tick(time_kind(run.state, False))
-        try:
-            self.agents.tidy(run)
-        except TransientError, UnknownOutcomeError:
-            _LOG.warning("o Orca não respondeu ao fechar os terminais do run %s", run.run_id)
+        if run.state in TERMINAL_STATES:
+            self.auxiliary.close(run)
+        else:
+            self._tidy(run)
         self._export_after = 0
         self._export()
 
@@ -136,16 +136,12 @@ class Executor:
         match run.state:
             case RunState.BUILDING:
                 return self.build.advance(run)
-            case RunState.PUBLISHING:
-                return self.publish.advance(run)
+            case RunState.CHECKING:
+                return self.checking.advance(run)
             case RunState.VERIFYING:
-                return self.publish.moved(run) or self.verify.advance(run)
+                return self.checking.moved(run) or self.verify.advance(run)
             case RunState.REVIEW_GATE | RunState.UAT_GATE:
-                return self.merge.gate(run)
-            case RunState.MERGING:
-                return self.merge.advance(run)
-            case RunState.DELIVERING:
-                return self.deliver.advance(run)
+                return self.gates.advance(run)
         return False
 
     def _tidy(self, run: Run) -> None:
@@ -169,8 +165,8 @@ class Executor:
         if run.state in NAMES_BY_STATE and not self.s.ports.orca.available():
             self._pause("dependency:orca O Orca está fechado. Abra o Orca e o run volta sozinho.")
             return True
-        if now - self._failing_since >= GITHUB_PATIENCE_MS:
-            self._pause("dependency:github O GitHub ou o Orca não responde. O run volta sozinho.")
+        if now - self._failing_since >= PATIENCE_MS:
+            self._pause("dependency:orca O Orca ou o Git não responde. O run volta sozinho.")
             return True
         return False
 
@@ -185,12 +181,7 @@ class Executor:
             return False
         paused_s = (self.s.ports.clock.now() - run.updated_at).total_seconds()
         waits = {"dependency:quota": QUOTA_WAIT_S, "dependency:packages": PACKAGES_WAIT_S}
-        if cause in waits:
-            ready = paused_s >= waits[cause]
-        else:
-            ready = self.s.ports.orca.available()
-            if cause == "dependency:github":
-                ready = ready and not self.s.ports.github.auth_problems()
+        ready = paused_s >= waits[cause] if cause in waits else self.s.ports.orca.available()
         if ready:
             self.s.go(RunEvent.DEPENDENCY_BACK, run.resume_state or RunState.BUILDING)
         return ready

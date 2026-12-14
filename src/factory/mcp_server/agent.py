@@ -19,7 +19,7 @@ from factory.contracts import (
 from factory.mcp_server.envelope import Data, FactoryServer, ToolFailure, ok, wrong_state
 
 _INSTRUCTIONS: Final = """Ferramentas do agente que trabalha em uma etapa da factory. A etapa já é conhecida: nunca a \
-informe. Nada aqui aprova plano, gate, merge ou acesso."""
+informe. Nada aqui aprova plano, gate, entrega ou acesso."""
 
 type Text = Annotated[str, Field(min_length=1, max_length=2000)]
 type Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]

@@ -20,7 +20,7 @@ from factory.contracts import (
 
 def test_rascunho_nasce_sem_plano_e_com_zeros(world: World) -> None:
     run = world.draft()
-    assert (run.state, run.plan, run.shas, run.pr) == (RunState.DRAFT, None, None, None)
+    assert (run.state, run.plan, run.shas) == (RunState.DRAFT, None, None)
     assert (run.round_no, run.rounds_used, run.agent_ms) == (0, 0, 0)
     assert run.branch == f"factory/{run.run_id}"
     assert world.person.active_run() is None

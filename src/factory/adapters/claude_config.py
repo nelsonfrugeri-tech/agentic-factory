@@ -46,7 +46,6 @@ TOOLS_BY_ROLE: Final[Mapping[AgentRole, frozenset[str]]] = {
     AgentRole.TESTER: frozenset(TOOLS) - {"web"},
     AgentRole.REVIEWER: _READ_ONLY,
     AgentRole.SECURITY: _READ_ONLY | {"shell"},
-    AgentRole.DEPLOYER: _READ_ONLY,
     AgentRole.ADVISOR: _READ_ONLY,
 }
 

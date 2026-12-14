@@ -10,10 +10,9 @@ Fonte dos tipos: [`src/factory/contracts.py`](../src/factory/contracts.py). Moti
 | `src/factory/contracts.py` | T2; depois T8 | tipos e interfaces | tudo |
 | `src/factory/registry/` | T3 | SQLite e trava | `PersonRegistry`, `AgentRegistry`, `ExecutorRegistry` |
 | `src/factory/git/` | T3 | git local: ler o repositório da pessoa, criar branch `factory/*`, worktree e cópia da mudança | `Workspace` |
-| `src/factory/github/` | T3 | `gh`, espelho git, push, PR, CI e merge; sai no commit 3.5 | `GitHub` |
-| `src/factory/orchestrator/` | T3 | estados, limites, retomada, advisor-factory, entrega local | `ExecutorLauncher`, `run_executor(ports, run_id)` |
+| `src/factory/orchestrator/` | T3 | estados, conferência, limites, retomada, advisor-factory e entrega em branch | `ExecutorLauncher`, `run_executor(ports, run_id)` |
 | `src/factory/adapters/` | T4 | Claude Code, Orca e Langfuse | `Harness`, `Orca`, `History` |
-| `src/factory/guards/` | T4 | acessos, sites, dependências, cobertura, segredos | `DependencyGuard`, `SecretScanner`, `Redactor`, regra de acesso |
+| `src/factory/guards/` | T4 | acessos, sites, dependências, segredos | `DependencyGuard`, `SecretScanner`, `Redactor`, regra de acesso |
 | `src/factory/mcp_server/` | T4 | `person.py`, `agent.py` e forms | os dois servidores MCP |
 | `src/factory/setup/` | T5 | instalar, desfazer, diagnosticar, preparar projeto | `install`, `uninstall`, `diagnose`, `prepare_project` |
 | `src/factory/documents/` | T6 | validar spec, plano, tarefas, time e cenários | `load_team_build`, `load_factory_config`, `load_scenarios`, `check_feature` |
@@ -49,11 +48,6 @@ class GitWorkspace:  # Workspace
     def __init__(self, git: str = "git") -> None: ...
 
 
-# github
-class GhCli:  # GitHub
-    def __init__(self, home: Path, redactor: Redactor, gh: str = "gh", git: str = "git") -> None: ...
-
-
 # orchestrator
 @dataclass(frozen=True)
 class Ports:
@@ -62,7 +56,6 @@ class Ports:
     registry: ExecutorRegistry
     harnesses: Mapping[str, Harness]
     orca: Orca
-    github: GitHub
     workspace: Workspace
     history: History
     clock: Clock
@@ -70,7 +63,6 @@ class Ports:
     dependencies: DependencyGuard
     secrets: SecretScanner
     redactor: Redactor
-    commands: CommandRunner
     access_rule: Callable[[AccessKind, str, Sequence[ExtraAccess]], AccessStatus]
 
 
@@ -79,9 +71,6 @@ def run_executor(ports: Ports, run_id: str) -> None: ...
 
 class ProcessLauncher:  # ExecutorLauncher
     def __init__(self, home: Path, argv: Sequence[str], clock: Clock) -> None: ...  # argv recebe o run_id no fim
-
-
-class SubprocessRunner: ...  # CommandRunner, sem argumentos
 
 
 # adapters
@@ -190,60 +179,47 @@ digita os quatro primeiros; os outros são chamados pelo harness ou pela própri
 | `security`, `verify` | `documents` |
 | `mcp_server`, `setup`, `orchestrator` | `documents` |
 | `setup`, `orchestrator` | também `assets` |
-| `github` | `git`, até sair no commit 3.5 |
 | `cli` | todos |
 
 Todo o resto é proibido e chega por parâmetro. Em especial:
 
 - `orchestrator` não importa adaptador nem cita `claude`, `orca` ou `langfuse`.
 - `mcp_server/agent.py` não importa `mcp_server/person.py` nem usa `PersonRegistry`.
-- Só `github/` usa a credencial do GitHub.
-- Nenhum módulo executa código do PR fora da proteção do harness. Exceção: a entrega, depois do merge.
+- Nenhum módulo usa credencial do GitHub nem fala com o remoto do projeto.
+- Nenhum módulo executa código do projeto fora da proteção do harness.
 
 A T8 põe essas regras em um teste de importação.
 
 ## 2. Estados do run
 
 ```text
-draft ─► building ─► publishing ─► verifying ─► review_gate ─► uat_gate ─► merging ─► delivering ─► delivered
-            ▲            │             │             │             │                      │
-            └── CI falhou / rejeitado / recusado ────┴─────────────┘                      ▼
-                                                                              waiting_person ─► not_delivered
-de qualquer estado ativo: paused · waiting_person · cancelled
+draft ─► building ─► checking ─► verifying ─► review_gate ─► uat_gate ─► delivered
+            ▲            │             │             │             │
+            └── mudança recusada / rejeitado / recusado ───────────┘
+de qualquer estado ativo: paused · waiting_person ─► not_delivered · cancelled
 ```
-
-Este é o fluxo em uso. O da spec 004, só local, já está na tabela e no registro: troca `publishing` por `checking` e vai
-do `uat_gate` direto a `delivered`. O executor passa a usá-lo no commit 3.4, e as linhas marcadas com † saem no 3.5.
 
 O diagrama mostra o caminho principal; a tabela é a regra completa.
 
 | De | Evento | Para | Quem causa |
 |---|---|---|---|
 | `draft` | `plan_confirmed` | `building` | pessoa, no form |
-| `building` | `developer_done` | `checking`; `publishing` † | agente chama `finish_step`; o código confere que há commit novo |
+| `building` | `developer_done` | `checking` | agente chama `finish_step`; o código confere que há commit novo |
 | `checking` | `change_refused` | `building` | código: segredo no commit, conflito com a base ou manifesto quebrado |
 | `checking` | `checked` | `verifying` | código: SHAs gravados |
-| `publishing` † | `change_refused` | `building` | código: segredo no commit ou conflito com a base |
-| `publishing` † | `ci_failed` | `building` | GitHub: falha de check do GitHub Actions |
-| `publishing` † | `ci_passed` | `verifying` | GitHub: check `factory` aprovado e nenhum outro pendente ou com falha |
 | `verifying` | `all_approved` | `review_gate` | código: três `approve` válidos do mesmo par de SHAs |
 | `verifying` | `verified_with_reservations` | `review_gate` | código: três válidos, só `approve` ou `reservations`, com ao menos um `reservations` |
 | `verifying` | `rejected` | `building` | código, após os três terminarem |
 | `review_gate` | `gate_accepted` | `uat_gate` | pessoa, ou `auto` escolhido por ela |
-| `uat_gate` | `gate_accepted` | `delivered`; `merging` † | pessoa, ou `auto` escolhido por ela, que não vale se houver `reservations` |
+| `uat_gate` | `gate_accepted` | `delivered` | pessoa, ou `auto` escolhido por ela, que não vale se houver `reservations` |
 | `review_gate`, `uat_gate` | `gate_refused` | `building` | pessoa; o texto dela vai ao developer-factory |
 | `verifying` e os dois gates | `head_changed`, `base_changed` | `checking` | código; as respostas de gate são consumidas |
-| `publishing` a `merging` † | `head_changed` | `publishing` | commit novo no PR |
-| `publishing` a `merging` † | `base_changed` | `publishing` | código junta a base; com conflito, vai a `building` |
-| `merging` † | `merged` | `delivering` | código |
-| `delivering` † | `smoke_passed` | `delivered` | código |
-| `delivering` † | `smoke_failed` | `waiting_person` | código, depois de voltar a versão anterior |
 | ativo | `person_needed` | `waiting_person` | código |
 | `waiting_person` | `person_answered` | `resume_state`, `building` ou `not_delivered` | pessoa |
 | `waiting_person` | `plan_change_chosen` | `draft` | pessoa; exige nova aprovação |
-| ativo | `dependency_down`, `pause_requested` | `paused` | Orca fechado, GitHub fora, cota esgotada ou pessoa |
+| ativo | `dependency_down`, `pause_requested` | `paused` | Orca fechado, dependência não verificável, cota esgotada ou pessoa |
 | `paused` | `dependency_back`, `resume_requested` | `resume_state` | código ou pessoa |
-| não final | `cancel_confirmed` | `cancelled` | pessoa, no form; o PR fica aberto |
+| não final | `cancel_confirmed` | `cancelled` | pessoa, no form; a branch do run fica |
 
 "Ativo" é todo estado que não é `draft`, `paused`, `waiting_person` nem final. Transição fora da tabela é erro.
 Só o executor muda o estado. Os MCPs gravam pedidos e respostas, que ele consome.
@@ -256,18 +232,23 @@ Só o executor muda o estado. Os MCPs gravam pedidos e respostas, que ele consom
 - **Precedência das decisões:** `stop`, `needs_person`, `reject`, `limit_suspected`, `inconclusive`, `reservations`,
   `approve`.
 - **Rodada.** `round_no` sobe a cada volta a `building` e a cada SHA novo. `rounds_used` conta os SHAs de head
-  que receberam veredito válido de review ou teste. O limite usa `rounds_used`. CI com falha e veredito
-  inválido não gastam rodada.
-- **CI.** O PR só passa com o check `factory` (`REQUIRED_CHECK`), do app `github-actions`, com `success` neste SHA,
-  e nenhum outro check ou commit status pendente ou com falha. Outro app ou um commit status com o mesmo nome não
-  serve. Sem ele por 10 min, o run vai a `waiting_person`.
-- **CI com falha.** Falha do GitHub Actions volta ao developer-factory, só com os checks dele. Falha só de ferramenta de
-  fora, com o `factory` aprovado, abre a decisão `unforeseen`, com nome e link do check. "Tentar de novo" lê os
-  checks outra vez e nunca ignora a falha. Não há opção de passar por cima.
+  que receberam veredito válido de review ou teste. O limite usa `rounds_used`. Mudança recusada
+  em `checking` e veredito inválido não gastam rodada.
+- **`checking`.** Junta a ponta local da base à branch do run e confere os commits: nenhum segredo, dependências aprovadas
+  e nenhum caminho protegido. Segredo ou conflito volta ao developer-factory; no conflito, com o `git merge <sha>` a fazer.
+  Dependência ou caminho protegido leva a `waiting_person`. Dependência não verificável leva a `paused`, com nova
+  tentativa. Os caminhos protegidos são a constante `PROTECTED_PATHS`, e não uma escolha do projeto.
+- **Vigia.** De `verifying` aos dois gates, o executor lê as pontas da base e da branch do run a cada 30 s e de novo na
+  hora do aceite do UAT. Se uma mudou, o run volta a `checking`, e as respostas dos gates são consumidas.
 - **SHA novo.** Os vereditos antigos ficam no registro, mas não valem. Agentes de verificação abertos são
   encerrados. Os três rodam de novo.
-- **Antes do push:** nenhum segredo nos commits, dependências aprovadas e nenhum caminho protegido. Dependência
-  ou caminho protegido leva a `waiting_person`. Dependência não verificável leva a `paused`, com nova tentativa.
+- **Ressalva.** `reservations`, como `approve`, vale entre rodadas enquanto o par de SHAs não muda. Com ela, o aceite do
+  UAT é sempre da pessoa.
+- **Entrega.** Ao abrir o gate do UAT, o executor grava `delivery.json`. No aceite, confere tudo de novo, grava outra vez,
+  descarta os worktrees dos verificadores e só então muda para `delivered`. A branch e o worktree do developer-factory
+  ficam. Encerrar ou desistir também só tira os worktrees dos verificadores.
+- **Branch do run.** `factory/<run_id>` nasce da ponta local da base. Se já existir, sem a nota `base` do run, ou se houver
+  uma branch `factory`, o run pergunta à pessoa e não escreve nada.
 - **Limite atingido.** Conferido antes de abrir agente e a cada 30 s. O executor fecha o agente, guarda o
   trabalho e abre a decisão `limit`: continuar com mais N, mudar o plano ou encerrar. Os contadores não zeram.
 - **Última rodada aprovada** segue para o gate. O limite só barra uma nova rodada.
@@ -303,20 +284,13 @@ Toda ação segue: grava a intenção → procura o efeito → age, se não acho
 |---|---|
 | abrir agente | terminal com título `factory/<step_id>`; se vivo, acompanha; se morto, retoma a sessão |
 | enviar mensagem | hash da mensagem na conversa |
-| push | ponta da branch remota igual ao SHA |
-| abrir PR | PR em qualquer estado na branch `factory/<run_id>` |
-| corpo do PR | hash do corpo atual |
-| comentário | marcador no início e login em uso |
-| merge | PR já mesclado; o pedido leva o SHA esperado do head |
-| instalar ou voltar atrás | o comando pode repetir; depois roda o teste principal |
-| PR de reversão | PR na branch `factory/<run_id>-revert` |
+
+Juntar a base, gravar a spec congelada, copiar a mudança, criar e apagar worktree são repetíveis: refazer não muda o
+resultado, e por isso não são ações do registro. A nota em `state/worktrees/` vem antes do worktree de cada verificador.
 
 Pergunta que ficou aberta em uma queda, antes de o run parar, perde o valor se o run seguir sem ela.
 
 Na retomada, o executor fecha todo terminal `factory/<run_id>/...` que não corresponde a uma etapa em aberto.
-
-Marcadores: veredito, `<!-- factory-verdict kind=<review|test> pr=<n> sha=<sha> -->`. O registro continua sendo a fonte;
-o comentário nunca é lido para decidir.
 
 ### Pessoa escrevendo no terminal
 
@@ -341,7 +315,9 @@ Vivem no SQLite. Esta é a forma em JSON, devolvida por `run_status`.
 | `project_id` | `p-` e 12 caracteres aleatórios; seção 6 | sim |
 | `state`, `resume_state`, `state_reason` | enum, enum ou `null`, texto ou `null` | sim |
 | `plan.files_sha256` | 5 hashes | sim, fora de `draft` |
-| `pr`, `shas` | inteiro, `{head, base}` | sim; `null` antes do primeiro PR |
+| `branch` | `factory/<run_id>` | sim |
+| `shas` | `{head, base}` | sim; `null` antes da primeira conferência |
+| `delivery` | `branch`, `commit`, `worktree`, `not_verified[]`, `message` | sim; `null` até `delivered` |
 | `round_no`, `rounds_used` | inteiro | sim |
 | `steps[]` | lista de etapas | sim |
 
@@ -354,7 +330,8 @@ Vivem no SQLite. Esta é a forma em JSON, devolvida por `run_status`.
   "state": "verifying",
   "resume_state": null,
   "state_reason": null,
-  "pr": 12,
+  "branch": "factory/r-20261212-7k3m9q",
+  "delivery": null,
   "shas": {"head": "3f1c9a7e5b2d4f6081a3c5e7092b4d6f8e1a3c5b", "base": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"},
   "round_no": 1,
   "rounds_used": 0,
@@ -387,7 +364,7 @@ O agente entrega a saída da etapa dele. O código valida, calcula `decision` e 
 | Campo | Tipo | Regra |
 |---|---|---|
 | `kind` | `review`, `test`, `security` | |
-| `run_id`, `round_no`, `pr`, `shas` | | iguais aos da etapa; `base` vem do código |
+| `run_id`, `round_no`, `shas` | | iguais aos da etapa; `base` vem do código |
 | `decision` | `approve`, `reservations`, `limit_suspected`, `reject`, `inconclusive`, `needs_person`, `stop` | calculada por código; `reservations` e `limit_suspected` só a partir do commit 4.3 |
 | `findings[]` | `Finding` | até 20 por verificador |
 | `criteria[]` | `CriterionEvidence` | no tester-factory, todos os cenários de aceite; no security-factory, todos os de segurança |
@@ -410,7 +387,6 @@ O agente entrega a saída da etapa dele. O código valida, calcula `decision` e 
   "kind": "review",
   "run_id": "r-20261212-7k3m9q",
   "round_no": 1,
-  "pr": 12,
   "shas": {"head": "3f1c9a7e5b2d4f6081a3c5e7092b4d6f8e1a3c5b", "base": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"},
   "decision": "reject",
   "summary": "A lista omite o run mais antigo. Não executei os testes.",
@@ -427,7 +403,7 @@ O agente entrega a saída da etapa dele. O código valida, calcula `decision` e 
   ],
   "criteria": [],
   "sessions": [],
-  "not_verified": ["execução dos testes"],
+  "not_verified": ["execução dos testes", "execução do código da branch", "cobertura das linhas novas"],
   "commands": [],
   "risks": []
 }
@@ -440,14 +416,13 @@ o mesmo método do protótipo.
 
 | Etapa | Schema | Mudança sobre o que foi testado |
 |---|---|---|
-| reviewer-factory | `verdict.schema.json` **versão 2** | `findings[].criterion` obrigatório: `AC-NN` ou `none`; `request_changes` vira `reject` |
+| reviewer-factory | `verdict.schema.json` **versão 2** | `findings[].criterion` obrigatório: `AC-NN` ou `none`; `request_changes` vira `reject`; sai `pr` |
 | tester-factory | `report.json` da skill | nenhuma; o código confere também as tentativas omitidas |
 | security-factory, sessão | `security.schema.json` versão 1 | nenhuma |
-| security-factory, código | `security-review.schema.json` versão 1 | novo: `schema_version`, `pr`, `sha`, `summary`, `findings`, `results` |
+| security-factory, código | `security-review.schema.json` versão 1 | novo: `schema_version`, `sha`, `summary`, `findings`, `results` |
 
 No `security-review`, `findings` segue o reviewer-factory e `results` segue o `report.json`. A entrada do
-reviewer-factory ganha, além do diff: `spec.md`, `scenarios.json` e `coverage.json`, todos do registro. O corpo do PR é
-só informação e não define critério.
+reviewer-factory ganha, além do diff: `spec.md` e `scenarios.json`, da cópia congelada.
 
 ### 3.3 Evidência por critério
 
@@ -525,7 +500,7 @@ Há exatamente um cenário `main`. Cada critério da spec tem ao menos um cenár
 São duas contas diferentes:
 
 - **Tempo de relógio do run:** `TimeSegment` não se sobrepõem. A soma fecha com a duração, com até 5% de diferença.
-  Se há agente trabalhando, o instante é `agent`. Senão, vale a espera: `person`, `github`, `paused`, `asleep` ou `factory`.
+  Se há agente trabalhando, o instante é `agent`. Senão, vale a espera: `person`, `paused`, `asleep` ou `factory`.
 - **Tempo de agente por etapa:** `agent_ms`. Com três em paralelo, a soma pode passar do relógio. O limite usa esta conta.
 
 Teste de fuga e advisor-factory contam no limite. Pergunta da pessoa a um agente encerrado é medida, mas não conta.
@@ -543,8 +518,8 @@ Teste de fuga e advisor-factory contam no limite. Pergunta da pessoa a um agente
 {
   "schema_version": 1,
   "action": "retry_step",
-  "guidance": "O CI caiu por falta de rede. Repetir a etapa, sem mudar o código.",
-  "evidence": ["ci.log linha 88: connection reset"]
+  "guidance": "A instalação caiu por falta de rede. Repetir a etapa, sem mudar o código.",
+  "evidence": ["test.log linha 88: connection reset"]
 }
 ```
 
@@ -581,7 +556,7 @@ Bloco YAML no topo. É a fonte; texto e tabela do plano são gerados.
 | `access.inherits` | `factory-defaults@N` | sim |
 | `access.extra` | lista de `{kind, target, reason}` | sim, pode ser vazia |
 | `limits` | `{max_rounds, max_agent_minutes}` | não; padrão 5 e 510 |
-| `stages` | os seis papéis, com harness, modelo e esforço | sim |
+| `stages` | os cinco papéis, com harness, modelo e esforço | sim |
 | `tasks[]` | `id, agents, harness, model, effort, why, minutes[3]` | sim |
 
 ```yaml
@@ -599,7 +574,6 @@ stages:
   reviewer-factory: {harness: claude-code, model: sonnet, effort: high}
   tester-factory: {harness: claude-code, model: sonnet, effort: high}
   security-factory: {harness: claude-code, model: opus, effort: medium}
-  deployer: {harness: claude-code, model: sonnet, effort: medium}
   advisor-factory: {harness: claude-code, model: opus, effort: high}
 tasks:
   - {id: T1, agents: [software-engineer], harness: claude-code, model: opus, effort: high,
@@ -626,17 +600,12 @@ checks: ["uv run mypy src", "uv run ruff check"]
 lockfile: uv.lock
 coverage_artifact: coverage-json
 protected_paths: [".github/**", ".factory/**", ".claude/**", ".mcp.json", "factory.yml", "AGENTS.md", "CLAUDE.md"]
-delivery:
-  install: "uv tool install --force --exclude-newer '7 days' git+https://github.com/OWNER/REPO@{ref}"
-  smoke: "app --version"
-  uninstall: "uv tool uninstall app"
+delivery: {install: "", smoke: "", uninstall: ""}
 ```
 
 - Todos os campos são obrigatórios. `""` significa "não há"; campo ausente é erro.
-- O run usa o `factory.yml` da base, e nunca o do PR.
-- `{ref}` é o SHA do merge. Para voltar atrás, é o da última entrega que funcionou. Se não houver, roda `uninstall`.
-- Depois do `smoke`, o código roda o cenário `main`.
-- Os comandos de entrega recebem `FACTORY_HOME`. Só a entrega da própria factory o usa, para se instalar na raiz em uso.
+- O run usa o `factory.yml` da base, e nunca o da branch dele.
+- `protected_paths`, `coverage_artifact` e `delivery` não mudam nada no run: valem só até o arquivo sair, no commit 5b.
 
 ## 4. Interfaces
 
@@ -646,23 +615,21 @@ As garantias de cada operação estão nas docstrings de `contracts.py`. Resumo:
 |---|---|---|
 | `Harness` | agente não abre, ou resultado sem saída | nunca vira aprovação |
 | `Orca` | run vai a `paused` | abrir e enviar: procura antes de repetir |
-| `GitHub`, leitura | repete com espera; depois, `paused` | igual |
-| `GitHub`, escrita | nada é suposto | `UnknownOutcomeError`: procura antes de repetir |
 | `History` | o run segue, e a fila fica no registro | igual |
 | Registro | sem registro, nada externo acontece | 5 s, depois `TransientError` |
 | `Clock` | não falha | não se aplica |
 
-Tempo máximo de um turno: developer-factory 60 min, tester-factory 45, reviewer-factory, security-factory, deployer e
+Tempo máximo de um turno: developer-factory 60 min, tester-factory 45, reviewer-factory, security-factory e
 advisor-factory 15. Ao passar, o agente é fechado, e a tentativa falha.
 
 | Papel | Modo | Ferramentas | Onde roda |
 |---|---|---|---|
 | developer-factory | interativo | arquivos, terminal, web, `factory-agent` | worktree próprio |
-| tester-factory | interativo | arquivos, terminal, `factory-agent` | outro worktree, no SHA do PR |
-| reviewer-factory | sem interação | só leitura e busca | pasta nova, com o PR como dado |
+| tester-factory | interativo | arquivos, terminal, `factory-agent` | outro worktree, no commit verificado |
+| reviewer-factory | sem interação | só leitura e busca | pasta nova, com a mudança como dado |
 | security-factory, sessões | sem interação | só leitura | pasta nova, com `facts.json` |
-| security-factory, código | sem interação | leitura e terminal protegido | outro worktree, no SHA do PR |
-| deployer, advisor-factory | sem interação | só leitura | pasta nova, com logs escolhidos pelo código |
+| security-factory, código | sem interação | leitura e terminal protegido | outro worktree, no commit verificado |
+| advisor-factory | sem interação | só leitura | pasta nova, com logs escolhidos pelo código |
 
 Todos abrem em um terminal do Orca. A sessão fica gravada, para que a pessoa possa perguntar depois.
 Após o tester-factory, o worktree precisa estar igual ao SHA, fora `.factory-out/`. Senão, o veredito é inválido.
@@ -691,7 +658,7 @@ São dois servidores, em dois processos:
    O servidor da conversa vem de um plugin e se chama `plugin:agentic-factory:builder-factory`. A conferência testa
    esse nome e `builder-factory`.
 
-Limite: um programa com acesso total à conta da pessoa pode alterar o registro ou usar o `gh`. A factory não protege contra isso.
+Limite: um programa com acesso total à conta da pessoa pode alterar o registro. A factory não protege contra isso.
 
 Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "message", "retryable"}}`.
 
@@ -704,7 +671,7 @@ Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "mes
 | `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `skill` (`agentic-factory:discovery`, o roteiro que a conversa segue) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
 | `check_plan` | `run_id` | problemas por arquivo | não | |
 | `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: aprovar, time e dois gates | `not_confirmed`, `stale_subject` |
-| `run_status` | `run_id?` | 3.1, decisões abertas, limites e links | não | |
+| `run_status` | `run_id?` | 3.1, decisões abertas, limites e links; no fim, `delivery`, com a mensagem para a pessoa | não | |
 | `decide` | `run_id` | decisão gravada | sim; mostra o que está pendente | `not_confirmed`, `stale_subject` |
 | `control_run` | `run_id`, `pause`, `resume` ou `cancel` | estado pedido | só `cancel` | `wrong_state` |
 | `talk_to_agent` | `run_id`, `step_id`, `message` | resposta, ou "entregue ao agente ativo" | não | `session_not_found`, `timeout` |
@@ -727,7 +694,7 @@ Aprovar vem desmarcado, e os gates vêm em `manual`. Recusa, fechamento, erro e 
 | `finish_step` | developer-factory, tester-factory | `outcome`, `summary`, `evidence[]` | `accepted` |
 
 `finish_step` só diz que o agente terminou; não aprova. `critical_point` leva a decisão à pessoa.
-reviewer-factory, security-factory, deployer e advisor-factory não têm MCP.
+reviewer-factory, security-factory e advisor-factory não têm MCP.
 
 ## 6. Disco e SQLite
 
@@ -747,20 +714,19 @@ $FACTORY_HOME/
 ├── tools/                             Gitleaks e specify-cli
 ├── setup/                             pasta temporária em que o spec-kit gera os arquivos do projeto
 ├── claude-plugin/                     marketplace local e plugin da conversa, gerados
-├── mirrors/<owner>__<repo>.git        espelho usado no push
-├── deliveries/<owner>__<repo>.json    última versão que funcionou, para voltar atrás
 └── runs/<run_id>/
     ├── executor.lock
+    ├── delivery.json                  a entrega: branch, SHAs, provas e o que não foi verificado
     ├── frozen/<revisão>/              spec, plano, tarefas, time e cenários aprovados
     ├── config/<etapa>/                configuração gerada do agente
     ├── work/<etapa>/                  pasta de trabalho de quem não usa worktree
     ├── evidence/<rodada>/             cópia conferida
     ├── sessions/                      cópia das conversas
-    ├── logs/                          saídas, CI e sites visitados
+    ├── logs/                          saídas e sites visitados
     └── reports/security/<rodada>/     site local
 ```
 
-O agente só lê a própria `work/<etapa>/`. Nada daqui vai para o GitHub sem passar pelo `Redactor`.
+O agente só lê a própria `work/<etapa>/`. O que vem de agente passa pelo `Redactor` antes de ir à pessoa.
 
 **Trava.** O executor segura `flock` exclusivo em `executor.lock`. O sistema a solta quando o processo morre, inclusive com
 `kill -9`. Ao obter a trava, ele soma 1 em `executor_epoch`. Toda escrita confere esse número na mesma transação. O arquivo
@@ -797,7 +763,6 @@ CREATE TABLE runs (
   active_slot INTEGER UNIQUE CHECK (active_slot = 1),  -- 1 fora de draft e dos estados finais; senão NULL
   plan_revision INTEGER,
   branch TEXT NOT NULL,
-  pr INTEGER,  -- sai com o fluxo do GitHub, no commit 3.5
   head_sha TEXT,
   base_sha TEXT,
   round_no INTEGER NOT NULL DEFAULT 0,
@@ -963,7 +928,7 @@ Git, e nada depende de remoto.
 
 `root_commit` é o primeiro commit: entre os commits sem pai que alguma referência alcança, o de data mais antiga; em
 empate, o menor SHA. A resposta é a mesma em qualquer branch ou worktree. Sem commit, ele é vazio, e o projeto só é achado
-pelo caminho. Até o commit 3.5, `OWNER/REPO` fica em `runs/<run_id>/state/github.json`, escrito pela conversa.
+pelo caminho.
 
 **Da versão 1 para a 2.** Acontece ao abrir o registro:
 
@@ -980,10 +945,10 @@ de relógio da etapa; no relatório, continua "não informado".
 
 | Contrato | Teste mínimo |
 |---|---|
-| Ações | cada `ActionKind` × cada `CrashPoint`, em processo real com `kill -9` e GitHub falso: um só efeito |
+| Ações | cada `ActionKind` × cada `CrashPoint`, em processo real com `kill -9`: um só efeito. O mesmo em cada operação de git e transição do caminho até `delivered` |
 | Migração | `kill -9` em cada passo: versão 1 intacta ou versão 2 completa; banco com run fica byte a byte igual |
 | Trava | dois executores: só um escreve; época antiga recebe `LeaseLostError` |
-| Merge | falta, hash errado, SHA errado ou `inconclusive` em qualquer um dos três: não mescla |
+| Entrega | falta, hash errado, SHA errado ou `inconclusive` em qualquer um dos três: não entrega. Base ou branch que anda, inclusive no aceite, refaz a verificação. A pasta da pessoa fica igual byte a byte |
 | MCP | a lista de tools do agente não tem aprovação; form recusado, fechado ou com hook não aprova |
 | Medição | etapa sem tokens mostra "não informado", e nunca 0 |
 | Verificador | saída de outro SHA, texto solto e campo extra viram `invalid` |

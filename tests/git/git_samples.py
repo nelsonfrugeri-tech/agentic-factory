@@ -34,6 +34,14 @@ def commit(folder: Path, files: dict[str, str | None], message: str = "mudança"
     return git(folder, "rev-parse", "HEAD")
 
 
+def loose_commit(root: Path, parent: str, name: str, content: str) -> str:
+    """Um commit sem branch, montado sem mexer na pasta da pessoa."""
+    blob = git(root, "hash-object", "-w", "--stdin", stdin=content)
+    rows = [row for row in git(root, "ls-tree", parent).splitlines() if not row.endswith(f"\t{name}")]
+    tree = git(root, "mktree", stdin="\n".join([*rows, f"100644 blob {blob}\t{name}"]) + "\n")
+    return git(root, "commit-tree", tree, "-p", parent, "-m", name)
+
+
 @dataclass
 class Repo:
     root: Path  # a pasta da pessoa

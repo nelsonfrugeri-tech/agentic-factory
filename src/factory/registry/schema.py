@@ -29,7 +29,6 @@ CREATE TABLE runs (
   active_slot INTEGER UNIQUE CHECK (active_slot = 1),  -- 1 fora de draft e dos estados finais; senão NULL
   plan_revision INTEGER,
   branch TEXT NOT NULL,
-  pr INTEGER,  -- sai com o fluxo do GitHub, no commit 3.5
   head_sha TEXT,
   base_sha TEXT,
   round_no INTEGER NOT NULL DEFAULT 0,

@@ -1,16 +1,17 @@
 """Um Mac inteiro em pasta temporária: módulos reais, e só o que é de fora é falso.
 
-Falsos: o Claude Code (os agentes), o Orca, o programa `gh`, o Langfuse, o programa gitleaks e o relógio.
-Reais: ligação da CLI, orquestrador, registro, servidor MCP da pessoa, verificadores, guardas, git e os comandos de
-entrega. O executor roda na mesma thread do teste e "morre" quando só resta esperar a pessoa: cada volta dele também
-prova que ele retoma de onde parou.
+Falsos: o Claude Code (os agentes), o Orca, o Langfuse, o programa gitleaks e o relógio.
+Reais: ligação da CLI, orquestrador, registro, servidor MCP da pessoa, verificadores, guardas e git. O projeto não tem
+remoto, e a pessoa está no meio do trabalho dela.
+
+O executor roda na mesma thread do teste e "morre" quando só resta esperar a pessoa: cada volta dele também prova que
+ele retoma de onde parou.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
-import os
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -20,7 +21,6 @@ from typing import Any
 
 import anyio
 from factory_agents import Cast, act, write_line
-from github_samples import PROJECT, FakeGitHub, create, git
 from mcp import Client
 from mcp_types import ElicitResult
 
@@ -50,13 +50,13 @@ from factory.contracts import (
     TurnEnd,
 )
 from factory.git import GitWorkspace
-from factory.github import GhCli
 from factory.mcp_server.desk import Desk
 from factory.mcp_server.hooks import HookSettings
 from factory.mcp_server.person import build_person_server
 from factory.orchestrator import Ports, run_executor
 from factory.registry import open_agent_registry, open_executor_registry, open_person_registry
 from factory.setup import gitleaks_path
+from tests.git.git_samples import commit, git, loose_commit, picture
 
 FEATURE = "003-listar-itens"
 PLAN = Path(__file__).parents[1] / "documents" / "fixtures" / "feature"
@@ -247,13 +247,8 @@ class World:
         self.home = home
         self.clock = FakeClock()
         self.cast = Cast()
-        installed = Path(os.environ["HOME"]) / ".local"
-        installed.mkdir()
-        remote = tmp / "mac" / "github" / "remote.git"
-        self.hub: FakeGitHub = create(
-            tmp / "mac",
-            {"factory.yml": _config(remote, installed), "bin/lista": ADD_ONLY, "dados/itens.txt": "pão\nleite\ncafé\n"},
-        )
+        self.repo = tmp / "projeto"
+        _busy_project(self.repo)
         _fake_gitleaks(gitleaks_path(home))
         (tmp / "worktrees").mkdir()
         self.claude = FakeClaude(tmp / "claude", home, self.clock, self.cast)
@@ -261,15 +256,18 @@ class World:
         self.history = FakeHistory()
         self.bell = Doorbell()
         self.person = open_person_registry(home, clock or self.clock)
-        shutil.copytree(PLAN, self.hub.clone / "specs" / FEATURE)
+        shutil.copytree(PLAN, self.repo / "specs" / FEATURE)
         self._desk = Desk(
             home, assets_dir(), self.person, launcher or self.bell, {"claude-code": self.claude}, self.orca,
             self.history, None, GitWorkspace(), clock or self.clock,  # type: ignore[arg-type]  # preparar: tests/setup
         )  # fmt: skip
-        hooks = HookSettings(tmp / "conta", self.hub.clone, tmp / "empresa")
+        hooks = HookSettings(tmp / "conta", self.repo, tmp / "empresa")
         self._server = build_person_server(self._desk, hooks.deciding_hook)
         self.forms: list[str] = []
-        self.next_run()
+        project = self.person.save_project(*self._desk.workspace.locate_project(self.repo))
+        run = self.person.create_draft(project.project_id, self.repo, FEATURE, "listar os itens", "main")
+        self.run_id = run.run_id
+        self.before = picture(self.repo)
 
     @property
     def run(self) -> Run:
@@ -285,7 +283,6 @@ class World:
             registry=open_executor_registry(self.home, self.clock),
             harnesses={"claude-code": self.claude},
             orca=self.orca,
-            github=GhCli(self.home, real.redactor, str(self.hub.root / "gh"), str(self.hub.root / "git")),
             history=self.history,
             clock=self.clock,
         )
@@ -298,7 +295,7 @@ class World:
             run_executor(self.ports(), self.run_id)
         return self.run
 
-    def call(self, tool: str, **answers: object) -> dict[str, Any]:
+    def call(self, tool: str, extra: dict[str, str] | None = None, **answers: object) -> dict[str, Any]:
         """Uma tool pelo cliente MCP real. `answers` é o que a pessoa marca no form."""
 
         async def answer(_: object, params: Any) -> ElicitResult:
@@ -307,7 +304,7 @@ class World:
 
         async def talk() -> Any:
             async with Client(self._server, elicitation_callback=answer) as client:
-                return await client.call_tool(tool, {"run_id": self.run_id})
+                return await client.call_tool(tool, {"run_id": self.run_id, **(extra or {})})
 
         body: dict[str, Any] = anyio.run(talk).structured_content
         return body
@@ -322,12 +319,15 @@ class World:
         body = self.call("decide", decisao_1=option, comentario=comment)
         assert body["ok"], body
 
-    def next_run(self) -> None:
-        """Uma entrega do projeto, como `start_discovery` a começa. O `setup` real tem os próprios testes."""
-        project = self.person.save_project(*self._desk.workspace.locate_project(self.hub.clone))
-        run = self.person.create_draft(project.project_id, self.hub.clone, FEATURE, "listar os itens", "main")
-        self._desk.remember_github(run.run_id, PROJECT)
-        self.run_id = run.run_id
+    def move_base(self) -> str:
+        """A pessoa avança a `main` por outro caminho, sem tocar no que está na pasta."""
+        sha = loose_commit(self.repo, git(self.repo, "rev-parse", "main"), "outro.txt", "novo\n")
+        git(self.repo, "update-ref", "refs/heads/main", sha)
+        self.before = picture(self.repo)
+        return sha
+
+    def branches(self) -> list[str]:
+        return git(self.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
 
     def worktree_of(self, name: StepName, round_no: int = 1) -> Path:
         (found,) = self.orca.folder.glob(f"{self.run_id}-{name}-{round_no}-*")
@@ -344,9 +344,26 @@ class World:
         return found
 
 
-def _config(remote: Path, installed: Path) -> str:
-    """Um projeto que não ignora nada do que instalar e testar deixam para trás."""
-    return f"""\
+def _busy_project(root: Path) -> None:
+    """Um projeto sem remoto, com um trabalho pela metade: stash, índice, pasta, arquivo solto e um hook."""
+    root.mkdir()
+    git(root, "init", "--quiet", "--initial-branch=main")
+    commit(root, {"factory.yml": CONFIG, "bin/lista": ADD_ONLY, "dados/itens.txt": "pão\nleite\ncafé\n", "LEIA": "x\n"})
+    (root / "LEIA").write_text("guardado\n")
+    git(root, "stash", "push", "--quiet")
+    (root / "novo.txt").write_text("no índice\n")
+    git(root, "add", "novo.txt")
+    (root / "novo.txt").write_text("e na pasta\n")
+    (root / "LEIA").write_text("sem commit\n")
+    (root / "solto.txt").write_text("não rastreado\n")
+    hook = root / ".git" / "hooks" / "post-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f"#!/bin/sh\ntouch {root}/hook-rodou\n")
+    hook.chmod(0o755)
+
+
+# Um projeto que não ignora nada do que instalar e testar deixam para trás.
+CONFIG = """\
 schema: 1
 language: python
 base_branch: main
@@ -359,10 +376,7 @@ checks: []
 lockfile: ""
 coverage_artifact: coverage-json
 protected_paths: [".github/**", factory.yml]
-delivery:
-  install: git --git-dir={remote} --work-tree={installed} checkout --quiet {{ref}} -- bin/lista
-  smoke: lista ajuda
-  uninstall: rm {installed}/bin/lista
+delivery: {install: "", smoke: "", uninstall: ""}
 """
 
 

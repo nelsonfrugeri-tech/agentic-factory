@@ -1,115 +1,23 @@
-"""Textos que saem da factory: corpo do PR, comentário de veredito, pedidos ao developer-factory. Funções puras.
-
-O que veio de um agente passa por `clean` antes de ir ao GitHub: sem HTML, menção, link ou marcador falso.
-"""
+"""Textos da factory para o developer-factory e para a pessoa. Funções puras."""
 
 from __future__ import annotations
 
-import re
-from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, Final
+import shlex
+from collections.abc import Iterable, Sequence
+from typing import Final
 
 from factory.contracts import (
-    Decision,
-    ExternalCheck,
+    PROTECTED_PATHS,
+    Delivery,
     FactoryConfig,
     Run,
+    Scenario,
     ScenarioStatus,
-    Severity,
-    ShaPair,
-    StepName,
     TeamBuild,
     Verdict,
     VerdictRecord,
 )
-
-MAX_TEXT: Final = 60_000
-MAX_CHECK_NAME: Final = 80
-_ZERO_WIDTH: Final = "\u200b"
-_CONTROL: Final = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-_TITLES: Final = {StepName.REVIEW: "Revisão da factory", StepName.TEST: "Teste de aceite da factory"}
-_LABELS: Final = {Decision.APPROVE: "APROVADO", Decision.REJECT: "REPROVADO", Decision.INCONCLUSIVE: "INCONCLUSIVO"}
-
-
-def clean(text: object, limit: int = 1500) -> str:
-    out = " ".join(_CONTROL.sub("", str(text)).split())[:limit]
-    out = out.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-    out = out.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("`", "'")
-    out = out.replace("@", "@" + _ZERO_WIDTH).replace("|", "\\|").replace("://", ":" + _ZERO_WIDTH + "//")
-    out = re.sub(r"(?i)\bwww\.", "www" + _ZERO_WIDTH + ".", out)
-    return re.sub(r"#(?=[0-9])", "#" + _ZERO_WIDTH, out)
-
-
-def marker(verdict: Verdict) -> str:
-    return f"<!-- factory-verdict kind={verdict.kind.value} pr={verdict.pr} sha={verdict.shas.head} -->"
-
-
-def verdict_comment(verdict: Verdict) -> str:
-    label = _LABELS.get(verdict.decision, verdict.decision.value)
-    lines = [
-        marker(verdict),
-        f"## {_TITLES[verdict.kind]}: {label}",
-        "",
-        f"Commit: `{verdict.shas.head}`",
-        "",
-        f"**Resumo:** {clean(verdict.summary)}",
-    ]
-    if verdict.criteria:
-        lines += ["", "| Critério | Cenário | Resultado |", "|---|---|---|"]
-        lines += [f"| {clean(c.criterion)} | {clean(c.scenario_id or '-')} | {c.status} |" for c in verdict.criteria]
-    if verdict.findings:
-        lines += ["", "**Achados:**"]
-        for f in verdict.findings:
-            weight = "bloqueante" if f.severity is Severity.BLOCKING else "não bloqueante"
-            place = clean(f.location if f.line is None else f"{f.location}:{f.line}")
-            lines.append(
-                f"- **{weight}** {place} ({clean(f.criterion or 'sem critério')}): {clean(f.title)}. {clean(f.body)}"
-            )
-    if verdict.not_verified:
-        lines += ["", "**Não verificado:**", *(f"- {clean(item, 300)}" for item in verdict.not_verified)]
-    lines += ["", "_Cópia do registro local da factory. O comentário não decide nada._"]
-    return _cut("\n".join(lines))
-
-
-def pr_title(run: Run) -> str:
-    number, _, name = run.feature.partition("-")
-    return f"{name.replace('-', ' ').capitalize()} ({number})"
-
-
-def pr_draft(run: Run) -> str:
-    return f"A factory está preparando a descrição da feature `{run.feature}`."
-
-
-def pr_body(run: Run, shas: ShaPair, finish: Mapping[str, Any]) -> str:
-    """A prova que o developer-factory deu para cada critério. Quem avalia são os outros agentes, não este texto."""
-    lines = [
-        f"Feature `{run.feature}`, feita pela agentic-factory. Spec e plano: `specs/{run.feature}/`.",
-        "",
-        f"Commit: `{shas.head}`. Base: `{shas.base}`.",
-        "",
-        "## O que mudou",
-        "",
-        clean(finish.get("summary") or "não informado", 4000),
-        "",
-        "## Evidência do developer-factory por critério",
-        "",
-    ]
-    evidence = finish.get("evidence") or []
-    if evidence:
-        lines += ["| Critério | Resultado | Esperado | Observado | Comando |", "|---|---|---|---|---|"]
-    for item in evidence:
-        commands = [" ".join(record["command"]) for record in item["records"]]
-        seen = clean(item["observed"], 300) + (f" ({clean(item['reason'], 300)})" if item["reason"] else "")
-        cells = [clean(item["criterion"]), item["status"], clean(item["expected"], 300), seen]
-        lines.append("| " + " | ".join([*cells, clean("; ".join(commands) or "não informado", 300)]) + " |")
-    if not evidence:
-        lines.append("O developer-factory não informou evidência por critério.")
-    return _cut("\n".join(lines))
-
-
-def _cut(text: str) -> str:
-    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n\n_(texto cortado)_"
-
+from factory.orchestrator.decide import PASSES, ROLES
 
 # --------------------------------------------------------------------------- pedidos ao developer-factory
 
@@ -133,7 +41,7 @@ def developer_task(run: Run, team: TeamBuild, config: FactoryConfig, plan_dir: o
             "Project commands, from the root:",
             *commands,
             "",
-            f"Protected paths, which stop the run for the person: {', '.join(config.protected_paths)}.",
+            f"Protected paths, which stop the run for the person: {', '.join(PROTECTED_PATHS)}.",
             "",
             "Commit your work, never push, and end with the finish_step tool.",
         ]
@@ -141,10 +49,10 @@ def developer_task(run: Run, team: TeamBuild, config: FactoryConfig, plan_dir: o
 
 
 def rejection(records: Iterable[VerdictRecord]) -> str:
-    lines = ["A verificação do PR pediu correção. Trate cada achado bloqueante e prove a correção com teste.", ""]
+    lines = ["A verificação pediu correção. Trate cada achado bloqueante e prove a correção com teste.", ""]
     for record in records:
         verdict = record.verdict
-        if verdict is None or verdict.decision is Decision.APPROVE:
+        if verdict is None or verdict.decision in PASSES:
             continue
         lines.append(f"## {verdict.kind}: {verdict.summary}")
         for f in verdict.findings:
@@ -159,13 +67,6 @@ def rejection(records: Iterable[VerdictRecord]) -> str:
     return "\n".join(lines)
 
 
-def external_checks(checks: Sequence[ExternalCheck], limit: int = 3) -> str:
-    lines = [
-        f"- {clean(check.name, MAX_CHECK_NAME)}\n  link: {check.url or 'não informado'}" for check in checks[:limit]
-    ]
-    return "\n".join([*lines, f"- e mais {len(checks) - limit}"] if len(checks) > limit else lines)
-
-
 def with_comment(text: str, comment: str) -> str:
     return f"{text}\n\nA pessoa escreveu: {comment}" if comment else text
 
@@ -173,3 +74,37 @@ def with_comment(text: str, comment: str) -> str:
 def excerpt(paths: Sequence[str], limit: int = 20) -> str:
     more = f" e mais {len(paths) - limit}" if len(paths) > limit else ""
     return ", ".join(paths[:limit]) + more
+
+
+# --------------------------------------------------------------------------- a entrega, para a pessoa
+
+MAX_GAPS: Final = 15
+
+
+def not_verified(verdicts: Iterable[Verdict], config: FactoryConfig) -> tuple[str, ...]:
+    """O que cada verificador disse que ficou de fora, com o nome de quem disse."""
+    found = list(verdicts)
+    gaps = [f"{ROLES[verdict.kind]}: {text}" for verdict in found for text in verdict.not_verified]
+    commands = [f"`{text}`" for text in (config.test, *config.checks) if text]
+    if commands and not any(verdict.commands for verdict in found):
+        names = ", ".join(commands)
+        gaps.insert(0, f"{names}: o developer-factory é orientado a rodar, mas a factory não tem prova do resultado")
+    return tuple(gaps)
+
+
+def uat_question(delivery: Delivery, main: Scenario, was_auto: bool) -> str:
+    """O que a pessoa lê antes de aceitar: onde está, como testar e o que ninguém verificou."""
+    lines = [
+        f"A branch `{delivery.branch}` está no seu repositório, no commit {delivery.shas.head[:12]}.",
+        f"Para testar, abra a pasta {delivery.worktree} e rode `{shlex.join(main.command)}`. "
+        f"O esperado: {main.expected}",
+        "Aceitar encerra o run e deixa a branch para você juntar. Recusar devolve ao developer-factory, com o seu "
+        "comentário.",
+    ]
+    if was_auto:
+        lines.append("Você escolheu o aceite automático, mas há ressalvas. Por isso, a decisão é sua.")
+    if delivery.not_verified:
+        lines += ["Não foi verificado:", *(f"- {text[:300]}" for text in delivery.not_verified[:MAX_GAPS])]
+        more = len(delivery.not_verified) - MAX_GAPS
+        lines += [f"- e mais {more}"] if more > 0 else []
+    return "\n".join(lines)

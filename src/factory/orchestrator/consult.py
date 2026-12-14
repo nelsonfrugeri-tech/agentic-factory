@@ -1,4 +1,4 @@
-"""Agentes que só leem e opinam: o advisor-factory, diante do imprevisto, e o deployer, quando a entrega falha."""
+"""O advisor-factory: só lê e opina, diante do imprevisto."""
 
 from __future__ import annotations
 
@@ -24,15 +24,6 @@ from factory.orchestrator.decide import ADVICE_SCHEMA, Judged, judge_advice
 from factory.orchestrator.folder import write_private
 from factory.orchestrator.session import Session
 
-EXPLANATION_SCHEMA: Final[Mapping[str, object]] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["what_failed", "evidence", "likely_cause", "next_step"],
-    "properties": {
-        name: {"type": "string", "minLength": 1, "maxLength": 1000}
-        for name in ("what_failed", "evidence", "likely_cause", "next_step")
-    },
-}
 _MAX_FILE: Final = 200_000
 
 
@@ -90,22 +81,6 @@ class Consult:
         self.s.folder.save(note, True)
         self.s.go(RunEvent.PAUSE_REQUESTED, RunState.PAUSED, "advisor O advisor-factory recomendou uma pausa.")
         return True
-
-    def explain_delivery(self, run: Run, attempt: int, sha: str, files: Mapping[str, str]) -> str | None:
-        """Texto do deployer. Sem resposta boa, a pessoa decide com os logs: a explicação nunca trava o run."""
-        step_id = f"{run.run_id}/{StepName.DELIVER}/{run.round_no}/{attempt}/explain"
-        outcome = self._ask(run, step_id, AgentRole.DEPLOYER, sha, EXPLANATION_SCHEMA, files)
-        if outcome is None:
-            return None
-        output = outcome.output or {}
-        labels = {
-            "what_failed": "O que falhou",
-            "evidence": "Evidência",
-            "likely_cause": "Causa provável (hipótese)",
-            "next_step": "Próximo passo",
-        }
-        lines = [f"{label}: {output[name]}" for name, label in labels.items() if isinstance(output.get(name), str)]
-        return "\n".join(lines) or "O deployer não conseguiu explicar a falha."
 
     def _ask(
         self,

@@ -24,7 +24,9 @@ class ConfirmPlan(BaseModel):
         "manual", title="Depois da revisão", description="manual: pergunta a você. auto: segue se os três aprovarem"
     )
     uat_gate: Literal["manual", "auto"] = Field(
-        "manual", title="Antes do merge", description="manual: você testa e decide. auto: faz o merge sem perguntar"
+        "manual",
+        title="Antes da entrega",
+        description="manual: você testa e decide. auto: entrega a branch sem perguntar",
     )
 
 
@@ -33,7 +35,7 @@ class ConfirmPreparation(BaseModel):
 
 
 class ConfirmCancel(BaseModel):
-    encerrar: StrictBool = Field(False, title="Encerrar este run. O PR fica aberto")
+    encerrar: StrictBool = Field(False, title="Encerrar este run. O que já foi feito fica na branch dele")
 
 
 def ask(ctx: Context[Any, Any], check: HookCheck, message: str, form: type[BaseModel]) -> Elicit[Any]:
@@ -133,7 +135,8 @@ def decisions_message(decisions: Sequence[PendingDecision]) -> str:
 
 def cancel_message(decision: PendingDecision) -> str:
     return (
-        f"Encerrar o run {decision.run_id}? Os agentes param, o PR fica aberto e não dá para retomar.\n"
+        f"Encerrar o run {decision.run_id}? Os agentes param, e não dá para retomar. O que já foi feito fica na branch "
+        "do run, no seu repositório.\n"
         f"Código: {code(decision.subject_sha256)}"
     )
 
