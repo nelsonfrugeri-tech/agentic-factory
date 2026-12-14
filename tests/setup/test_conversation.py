@@ -43,16 +43,22 @@ def listed_skills() -> list[str]:
 
 def test_the_plugin_has_one_agent_the_listed_skills_and_the_mcp() -> None:
     files = generated()
-    skills = {parts[2] for key in files if (parts := key.split("/"))[:2] == ["factory", "skills"]}
+    skills = {parts[2] for key in files if (parts := key.split("/"))[:2] == ["agentic-factory", "skills"]}
     assert skills == set(listed_skills()) == {"discovery", "evidence", "research", "architecture"}
-    assert [key for key in files if key.startswith("factory/agents/")] == ["factory/agents/discoverer.md"]
-    others = {key for key in files if not key.startswith(("factory/agents/", "factory/skills/"))}
-    assert others == {".claude-plugin/marketplace.json", "factory/.claude-plugin/plugin.json", "factory/.mcp.json"}
+    assert [key for key in files if key.startswith("agentic-factory/agents/")] == [
+        "agentic-factory/agents/discoverer.md"
+    ]
+    others = {key for key in files if not key.startswith(("agentic-factory/agents/", "agentic-factory/skills/"))}
+    assert others == {
+        ".claude-plugin/marketplace.json",
+        "agentic-factory/.claude-plugin/plugin.json",
+        "agentic-factory/.mcp.json",
+    }
 
 
 def test_no_agent_or_skill_of_the_run_reaches_the_conversation() -> None:
     files = generated()
-    shipped_skills = {key.split("/")[2] for key in files if key.startswith("factory/skills/")}
+    shipped_skills = {key.split("/")[2] for key in files if key.startswith("agentic-factory/skills/")}
     assert not shipped_skills & {"review", "implement", "test", "security-review", "environment", "python"}
     assert not any(f"agents/{name}.md" in key for key in files for name in ("developer", "reviewer", "security"))
 
@@ -67,7 +73,7 @@ def test_every_skill_file_of_the_listed_skills_is_shipped_unchanged_except_the_d
                 continue
             if relative.name == "SKILL.md":
                 continue
-            assert files[f"factory/skills/{skill}/{relative.as_posix()}"] == path.read_bytes()
+            assert files[f"agentic-factory/skills/{skill}/{relative.as_posix()}"] == path.read_bytes()
 
 
 # --------------------------------------------------------------------------- manifestos e MCP
@@ -79,21 +85,21 @@ def test_marketplace_plugin_and_mcp_are_exact() -> None:
         "name": "agentic-factory",
         "description": "Factory instalada neste Mac",
         "owner": {"name": "agentic-factory"},
-        "plugins": [{"name": "factory", "source": "./factory"}],
+        "plugins": [{"name": "agentic-factory", "source": "./agentic-factory"}],
     }
-    assert json.loads(files["factory/.claude-plugin/plugin.json"]) == {
-        "name": "factory",
+    assert json.loads(files["agentic-factory/.claude-plugin/plugin.json"]) == {
+        "name": "agentic-factory",
         "version": "0.1.0",
         "description": "Conversa com a agentic-factory",
     }
-    assert json.loads(files["factory/.mcp.json"]) == {
-        "mcpServers": {"factory": {"command": COMMAND, "args": ["mcp"], "env": {"FACTORY_HOME": str(HOME)}}}
+    assert json.loads(files["agentic-factory/.mcp.json"]) == {
+        "mcpServers": {"agentic-factory": {"command": COMMAND, "args": ["mcp"], "env": {"FACTORY_HOME": str(HOME)}}}
     }
 
 
 def test_the_version_comes_from_the_caller() -> None:
     files = plugin_files(KIT, COMMAND, HOME, "7.8.9")
-    assert json.loads(files["factory/.claude-plugin/plugin.json"])["version"] == "7.8.9"
+    assert json.loads(files["agentic-factory/.claude-plugin/plugin.json"])["version"] == "7.8.9"
 
 
 # --------------------------------------------------------------------------- o discoverer
@@ -101,7 +107,7 @@ def test_the_version_comes_from_the_caller() -> None:
 
 def test_discoverer_has_no_tools_and_keeps_the_rest() -> None:
     kit_fields, kit_body = kit_agent()
-    fields, body = front(generated()["factory/agents/discoverer.md"].decode())
+    fields, body = front(generated()["agentic-factory/agents/discoverer.md"].decode())
     assert "tools" in kit_fields and "tools" not in fields
     assert fields == {name: value for name, value in kit_fields.items() if name != "tools"}
     assert body == kit_body
@@ -122,7 +128,7 @@ def test_discoverer_text_works_where_there_are_no_specialists() -> None:
 def test_support_skills_only_act_during_a_discovery(skill: str) -> None:
     source = (KIT / "agent-kit" / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
     kit_fields, kit_body = front(source)
-    text = generated()[f"factory/skills/{skill}/SKILL.md"].decode()
+    text = generated()[f"agentic-factory/skills/{skill}/SKILL.md"].decode()
     fields, body = front(text)
     assert str(fields["description"]).startswith("Only during a factory discovery. ")
     assert fields["description"] == SCOPE_PREFIX + str(kit_fields["description"])
@@ -136,7 +142,7 @@ def test_support_skills_only_act_during_a_discovery(skill: str) -> None:
 
 def test_the_own_skill_is_shipped_byte_for_byte() -> None:
     source = KIT / "agent-kit" / "skills" / "discovery" / "SKILL.md"
-    assert generated()["factory/skills/discovery/SKILL.md"] == source.read_bytes()
+    assert generated()["agentic-factory/skills/discovery/SKILL.md"] == source.read_bytes()
 
 
 # --------------------------------------------------------------------------- saída determinística
@@ -179,8 +185,8 @@ def test_only_shipped_files_of_a_skill_are_copied(tmp_path: Path) -> None:
     for hidden in (".DS_Store", ".gitkeep", "__pycache__/x.pyc", "evals/e.json", "references/.hidden", "tool.pyc"):
         (folder / hidden).parent.mkdir(exist_ok=True)
         (folder / hidden).write_text("x", encoding="utf-8")
-    keys = [key for key in generated(assets) if key.startswith("factory/skills/evidence/")]
-    assert keys == ["factory/skills/evidence/SKILL.md", "factory/skills/evidence/references/a.md"]
+    keys = [key for key in generated(assets) if key.startswith("agentic-factory/skills/evidence/")]
+    assert keys == ["agentic-factory/skills/evidence/SKILL.md", "agentic-factory/skills/evidence/references/a.md"]
 
 
 def test_generating_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -196,13 +202,13 @@ def test_generating_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 def test_description_with_a_colon_stays_valid_yaml(tmp_path: Path) -> None:
     assets = kit(tmp_path, {"evidence": "'Keeps claims: all of them. Use when x.'", "discovery": "Leads."})
-    fields, _ = front(generated(assets)["factory/skills/evidence/SKILL.md"].decode())
+    fields, _ = front(generated(assets)["agentic-factory/skills/evidence/SKILL.md"].decode())
     assert fields["description"] == "Only during a factory discovery. Keeps claims: all of them. Use when x."
 
 
 def test_description_is_not_prefixed_twice(tmp_path: Path) -> None:
     assets = kit(tmp_path, {"evidence": "Only during a factory discovery. Keeps claims.", "discovery": "Leads."})
-    fields, _ = front(generated(assets)["factory/skills/evidence/SKILL.md"].decode())
+    fields, _ = front(generated(assets)["agentic-factory/skills/evidence/SKILL.md"].decode())
     assert fields["description"] == "Only during a factory discovery. Keeps claims."
 
 
@@ -212,7 +218,7 @@ def test_description_is_not_prefixed_twice(tmp_path: Path) -> None:
 def test_description_at_the_limit_passes_and_one_over_fails(tmp_path: Path) -> None:
     room = MAX_DESCRIPTION - len(SCOPE_PREFIX)
     ok = kit(tmp_path / "ok", {"evidence": "a" * room, "discovery": "d"})
-    fields, _ = front(generated(ok)["factory/skills/evidence/SKILL.md"].decode())
+    fields, _ = front(generated(ok)["agentic-factory/skills/evidence/SKILL.md"].decode())
     assert len(str(fields["description"])) == MAX_DESCRIPTION
     over = kit(tmp_path / "over", {"evidence": "a" * (room + 1), "discovery": "d"})
     with pytest.raises(PermanentError, match=r"evidence.*1025.*1024"):

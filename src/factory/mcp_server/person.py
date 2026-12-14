@@ -63,7 +63,7 @@ Aprovação e decisão só valem pelo formulário que a tool abre para a pessoa.
 "ok": true. Se vier "ok": false, mostre a mensagem e espere a pessoa.
 null quer dizer "não informado". Nunca troque por zero."""
 
-DISCOVERY_SKILL: Final = "factory:discovery"
+DISCOVERY_SKILL: Final = "agentic-factory:discovery"
 
 _NOT_READY: Final = (
     "O projeto ainda não está preparado para a factory. Ofereça prepare_project à pessoa antes de seguir com o roteiro."
@@ -352,7 +352,7 @@ def _add_run_tools(server: PersonServer, desk: Desk, hook_check: forms.HookCheck
         return ok(requested=action, executor_running=desk.start(run_id))
 
     @server.tool()
-    def open_security_report(
+    def security_report(
         run_id: RunId, round_no: Annotated[int | None, Field(description="rodada; vazio: a mais nova", ge=0)] = None
     ) -> Data:
         """Abre no Orca o relatório de segurança de um run, que é uma página local.

@@ -22,7 +22,7 @@ Para atualizar, termine ou cancele o trabalho em andamento e rode o mesmo comand
 ## Conversar
 
 Abra o Claude Code na pasta do projeto e peça com as suas palavras. Se quiser uma conversa só de planejamento, abra com
-`claude --agent factory:discoverer`.
+`claude --agent agentic-factory:discoverer`.
 
 | Você quer | Diga, por exemplo |
 |---|---|

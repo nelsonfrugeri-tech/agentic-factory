@@ -1,7 +1,7 @@
 """Harnesses em que a pessoa conversa, e a edição do arquivo do Codex.
 
-No Codex a edição é textual e mínima: só entra a tabela [mcp_servers.factory] de ~/.codex/config.toml, e o resto do
-arquivo não é reescrito.
+No Codex a edição é textual e mínima: só entra a tabela [mcp_servers.agentic-factory] de ~/.codex/config.toml, e o
+resto do arquivo não é reescrito.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Final, Protocol
 from factory.contracts import PermanentError
 from factory.setup.commands import run
 
-SERVER = "factory"
+SERVER = "agentic-factory"
 CODEX_NOTE = "# Servidor da agentic-factory. Para remover: factory uninstall"
 
 
@@ -54,7 +54,7 @@ class HarnessConfig(HarnessProgram, Protocol):
     def path(self) -> Path: ...
 
     def entry(self, text: str) -> Mapping[str, object] | None:
-        """A entrada `factory` atual. Arquivo ilegível: PermanentError."""
+        """A entrada `agentic-factory` atual. Arquivo ilegível: PermanentError."""
         ...
 
     def insert(self, text: str, server: Server) -> tuple[str, str]:
@@ -62,7 +62,7 @@ class HarnessConfig(HarnessProgram, Protocol):
         ...
 
     def remove(self, text: str) -> str:
-        """Tira só a entrada `factory`."""
+        """Tira só a entrada `agentic-factory`."""
         ...
 
 
@@ -112,7 +112,7 @@ class Codex:
         return text + added, added
 
     def remove(self, text: str) -> str:
-        """Tira as tabelas `factory`. Comentário e linha em branco depois da última chave ficam."""
+        """Tira as tabelas `agentic-factory`. Comentário e linha em branco depois da última chave ficam."""
         data = self._load(text)
         kept: list[str] = []
         pending: list[str] = []  # linhas sem chave dentro da nossa tabela

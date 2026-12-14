@@ -15,7 +15,7 @@ import yaml
 from factory.contracts import PermanentError
 
 MARKETPLACE: Final = "agentic-factory"
-PLUGIN: Final = "factory"
+PLUGIN: Final = "agentic-factory"  # o plugin e o servidor MCP: mcp__plugin_<PLUGIN>_<PLUGIN>__<tool>
 SCOPE_PREFIX: Final = "Only during a factory discovery. "
 MAX_DESCRIPTION: Final = 1024  # limite do padrão Agent Skills, o mesmo que tests/skills confere no kit
 OWN_SKILL: Final = "discovery"  # a skill da conversa não leva o prefixo

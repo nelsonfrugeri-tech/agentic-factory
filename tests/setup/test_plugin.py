@@ -16,7 +16,8 @@ ORIGINAL = """{
   "enabledPlugins": {"meu@loja": true}
 }
 """
-PLUGIN_ID = "factory@agentic-factory"
+PLUGIN_ID = "agentic-factory@agentic-factory"
+OLD_ID = "factory@agentic-factory"
 LISTS = ["claude plugin list --json", "claude plugin marketplace list --json"]
 
 
@@ -49,13 +50,13 @@ def test_install_registers_the_plugin_in_order_and_shows_it_before(person, capsy
 
     settings = json.loads(person.settings.read_text())
     assert settings["enabledPlugins"] == {"meu@loja": True, PLUGIN_ID: True}
-    server = json.loads((person.plugin / "factory" / ".mcp.json").read_text())["mcpServers"]["factory"]
+    server = json.loads((person.plugin / "agentic-factory" / ".mcp.json").read_text())["mcpServers"]["agentic-factory"]
     assert server == {
         "command": str(person.factory / "program" / "agentic-factory" / "bin" / "factory"),
         "args": ["mcp"],
         "env": {"FACTORY_HOME": str(person.factory)},
     }
-    assert [path.name for path in (person.plugin / "factory" / "agents").iterdir()] == ["discoverer.md"]
+    assert [path.name for path in (person.plugin / "agentic-factory" / "agents").iterdir()] == ["discoverer.md"]
     assert not (person.home / ".claude.json").exists()
 
 
@@ -80,21 +81,21 @@ def test_turned_off_plugin_is_turned_on_again(person):
 
 def test_update_only_rewrites_the_files(person):
     person.install()
-    calls, skill = changes(person), person.plugin / "factory" / "skills" / "discovery" / "SKILL.md"
+    calls, skill = changes(person), person.plugin / "agentic-factory" / "skills" / "discovery" / "SKILL.md"
     official = skill.read_bytes()
     skill.write_text("versão anterior")
-    (person.plugin / "factory" / "agents" / "antigo.md").write_text("x")
+    (person.plugin / "agentic-factory" / "agents" / "antigo.md").write_text("x")
     assert person.install() == 0
     assert skill.read_bytes() == official
-    assert not (person.plugin / "factory" / "agents" / "antigo.md").exists()
+    assert not (person.plugin / "agentic-factory" / "agents" / "antigo.md").exists()
     assert changes(person) == calls
 
 
 def test_refuses_what_would_hide_the_plugin(person, capsys):
-    (person.home / ".claude.json").write_text('{"mcpServers": {"factory": {"command": "antigo"}}}')
+    (person.home / ".claude.json").write_text('{"mcpServers": {"agentic-factory": {"command": "antigo"}}}')
     start = person.snapshot()
     assert person.install() == 1
-    assert "claude mcp remove --scope user factory" in capsys.readouterr().err
+    assert "claude mcp remove --scope user agentic-factory" in capsys.readouterr().err
     assert person.snapshot() == start
 
 
@@ -125,6 +126,68 @@ def test_a_command_that_fails_stops_and_can_be_redone(person, monkeypatch, comma
     assert person.install() == 0
     assert person.uninstall() == 0
     assert person.snapshot() == start
+
+
+# --------------------------------------------------------------------------- nome antigo
+
+
+@pytest.fixture
+def renamed(person):
+    """Um Mac com a v0.1.0-rc.1, em que o plugin se chamava `factory`."""
+    person.install()
+    records = person.home / ".claude" / "plugins" / "fake.json"
+    for file in (records, person.settings):
+        file.write_text(file.read_text().replace(PLUGIN_ID, OLD_ID))
+    (person.plugin / "agentic-factory").rename(person.plugin / "factory")
+    market = person.plugin / ".claude-plugin" / "marketplace.json"
+    market.write_text(market.read_text().replace('"./agentic-factory"', '"./factory"'))
+    return person
+
+
+def test_installing_over_the_old_name_leaves_only_the_new_one(renamed, capsys):
+    before = len(changes(renamed))
+    capsys.readouterr()
+    assert renamed.install() == 0
+    commands = [
+        f"claude plugin uninstall {OLD_ID} --scope user",
+        "claude plugin marketplace update agentic-factory",
+        f"claude plugin install {PLUGIN_ID} --scope user",
+    ]
+    assert changes(renamed)[before:] == commands
+    shown = capsys.readouterr().out
+    assert [shown.index(f"Rodar: {command}") for command in commands] == sorted(
+        shown.index(f"Rodar: {command}") for command in commands
+    )
+    assert json.loads(renamed.settings.read_text())["enabledPlugins"] == {"meu@loja": True, PLUGIN_ID: True}
+    assert sorted(path.name for path in renamed.plugin.iterdir()) == [".claude-plugin", "agentic-factory"]
+    assert renamed.install() == 0
+    assert len(changes(renamed)) == before + 3
+
+
+@pytest.mark.parametrize("update_first", [True, False])
+def test_uninstall_after_the_old_name_returns_the_settings(renamed, update_first):
+    if update_first:
+        assert renamed.install() == 0
+    assert renamed.uninstall() == 0
+    assert renamed.settings.read_text() == ORIGINAL
+    assert not renamed.plugin.exists()
+
+
+@pytest.mark.parametrize("nth", range(1, 5))
+def test_killed_while_changing_the_name(renamed, nth):
+    child = os.fork()
+    if child == 0:
+        os.environ["CLAUDE_FAKE"] = f"kill:{nth}"
+        try:
+            renamed.install()
+        finally:
+            os._exit(0)
+    _, status = os.waitpid(child, 0)
+    assert os.WIFSIGNALED(status)
+    assert renamed.install() == 0
+    assert json.loads(renamed.settings.read_text())["enabledPlugins"] == {"meu@loja": True, PLUGIN_ID: True}
+    assert renamed.uninstall() == 0
+    assert renamed.settings.read_text() == ORIGINAL
 
 
 # --------------------------------------------------------------------------- desfazer

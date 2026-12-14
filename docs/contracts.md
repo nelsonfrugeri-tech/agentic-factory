@@ -648,9 +648,9 @@ Após o tester, o worktree precisa estar igual ao SHA, fora `.factory-out/`. Sen
 
 São dois servidores, em dois processos:
 
-| | `factory` (pessoa) | `factory-agent` |
+| | `agentic-factory` (pessoa) | `factory-agent` |
 |---|---|---|
-| Registrado por | plugin `factory@agentic-factory`, posto pelo instalador | orquestrador, na configuração de cada agente |
+| Registrado por | plugin `agentic-factory@agentic-factory`, posto pelo instalador | orquestrador, na configuração de cada agente |
 | Recebe | `PersonRegistry` | `AgentRegistry`, preso a uma etapa |
 | Pode aprovar | só pelo form | não existe operação para isso |
 
@@ -665,20 +665,20 @@ São dois servidores, em dois processos:
    para a factory e executa cada um com um pedido de mentira, por até 5 s. Saída vazia ou `{}` quer dizer que o hook só
    observa, como o do Orca, e o form segue. Qualquer outra saída, erro ou demora devolve `form_hook_found`, porque um hook
    pode aceitar no lugar da pessoa. O pedido de mentira nunca é gravado como resposta.
-   O servidor da conversa vem de um plugin e se chama `plugin:factory:factory`. A conferência testa esse nome e
-   `factory`.
+   O servidor da conversa vem de um plugin e se chama `plugin:agentic-factory:agentic-factory`. A conferência testa esse nome e
+   `agentic-factory`.
 
 Limite: um programa com acesso total à conta da pessoa pode alterar o registro ou usar o `gh`. A factory não protege contra isso.
 
 Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "message", "retryable"}}`.
 
-### Servidor `factory`
+### Servidor `agentic-factory`
 
 | Tool | Entrada | Saída | Form | Erros próprios |
 |---|---|---|---|---|
 | `diagnose` | `project_path?` | itens, situação e como resolver | não | |
 | `prepare_project` | `project_path` | URL do PR e pendências | sim, com o que vai mudar | `not_confirmed` |
-| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `skill` (`factory:discovery`, o roteiro que a conversa segue) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
+| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `skill` (`agentic-factory:discovery`, o roteiro que a conversa segue) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
 | `check_plan` | `run_id` | problemas por arquivo | não | |
 | `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: aprovar, time e dois gates | `not_confirmed`, `stale_subject` |
 | `run_status` | `run_id?` | 3.1, decisões abertas, limites e links | não | |
@@ -686,7 +686,7 @@ Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "mes
 | `control_run` | `run_id`, `pause`, `resume` ou `cancel` | estado pedido | só `cancel` | `wrong_state` |
 | `talk_to_agent` | `run_id`, `step_id`, `message` | resposta, ou "entregue ao agente ativo" | não | `session_not_found`, `timeout` |
 | `search_history` | `query`, `run_id?`, `limit` até 50 | linhas ou `unavailable` | não | `unavailable` |
-| `open_security_report` | `run_id`, `round_no?` | abriu no Orca | não | `not_found` |
+| `security_report` | `run_id`, `round_no?` | abriu no Orca | não | `not_found` |
 
 O que o servidor grava para o orquestrador: recado a agente ativo em `{"step_id", "message"}`; em `PersonAnswer.fields`,
 `comment` sempre que houver, e `rounds` e `agent_minutes` só em `limit`. `confirm_plan` copia os arquivos para
@@ -743,7 +743,7 @@ O agente só lê a própria `work/<etapa>/`. Nada daqui vai para o GitHub sem pa
 `kill -9`. Ao obter a trava, ele soma 1 em `executor_epoch`. Toda escrita confere esse número na mesma transação. O arquivo
 aberto não é herdado por processos filhos.
 
-**Retomada.** O servidor `factory` chama `ensure_running` ao abrir, em toda tool e a cada 30 s.
+**Retomada.** O servidor `agentic-factory` chama `ensure_running` ao abrir, em toda tool e a cada 30 s.
 
 Cada conexão usa `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000` e `synchronous=FULL`. Escrita começa com `BEGIN IMMEDIATE`.
 

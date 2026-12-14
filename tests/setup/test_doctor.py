@@ -38,26 +38,26 @@ def test_doctor_finds_altered_tool_and_open_secret(mac, capsys):
 
 
 def edit_plugin(mac):
-    (mac.plugin / "factory" / "agents" / "discoverer.md").write_text("trocado")
+    (mac.plugin / "agentic-factory" / "agents" / "discoverer.md").write_text("trocado")
 
 
 def extra_file(mac):
-    (mac.plugin / "factory" / "agents" / "outro.md").write_text("x")
+    (mac.plugin / "agentic-factory" / "agents" / "outro.md").write_text("x")
 
 
 def turn_off(mac):
     data = json.loads(mac.settings.read_text())
-    data["enabledPlugins"] = {"factory@agentic-factory": False}
+    data["enabledPlugins"] = {"agentic-factory@agentic-factory": False}
     mac.settings.write_text(json.dumps(data))
 
 
 def same_name(mac):
     records = mac.home / ".claude" / "plugins" / "fake.json"
     data = json.loads(records.read_text())
-    data["plugins"]["factory@loja"] = True
+    data["plugins"]["agentic-factory@loja"] = True
     records.write_text(json.dumps(data))
     settings = json.loads(mac.settings.read_text())
-    settings["enabledPlugins"]["factory@loja"] = True
+    settings["enabledPlugins"]["agentic-factory@loja"] = True
     mac.settings.write_text(json.dumps(settings))
 
 
@@ -70,10 +70,10 @@ def same_name(mac):
         (extra_file, "diferente do que o instalador grava"),
         (turn_off, "desligado no Claude Code"),
         (lambda mac: mac.settings.unlink(), "desligado no Claude Code"),
-        (same_name, "claude plugin disable factory@loja"),
+        (same_name, "claude plugin disable agentic-factory@loja"),
         (
-            lambda mac: (mac.home / ".claude.json").write_text('{"mcpServers": {"factory": {}}}'),
-            "claude mcp remove --scope user factory",
+            lambda mac: (mac.home / ".claude.json").write_text('{"mcpServers": {"agentic-factory": {}}}'),
+            "claude mcp remove --scope user agentic-factory",
         ),
     ],
 )

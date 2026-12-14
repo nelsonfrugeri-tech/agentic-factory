@@ -5,7 +5,7 @@ Os agentes e as skills da factory, em texto neutro de harness e de modelo. O `di
 conversa com a pessoa. Os outros agentes trabalham dentro de um run.
 
 ## Onde fica
-No Mac da pessoa, dentro do pacote instalado, fora do projeto dela. A parte da conversa vai ao plugin `factory`,
+No Mac da pessoa, dentro do pacote instalado, fora do projeto dela. A parte da conversa vai ao plugin `agentic-factory`,
 gerado em `claude-plugin/`. Os outros agentes só a factory abre, a cada etapa. Nenhum deles aparece na conversa.
 
 ## Quem muda

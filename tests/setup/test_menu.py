@@ -72,7 +72,7 @@ def test_any_other_end_also_returns_the_terminal(monkeypatch, failure: signal.Si
 
 
 def test_long_lines_never_break_the_drawing(monkeypatch):
-    monkeypatch.setattr(menu.shutil, "get_terminal_size", lambda: os.terminal_size((20, 24)))
+    monkeypatch.setattr(menu.shutil, "get_terminal_size", lambda *_, **__: os.terminal_size((20, 24)))
     _, seen = talk(in_python(lambda: choose_one([Option("x" * 50), Option("y")])), [("> x", ENTER)])
     assert "x" * 16 in seen and "x" * 17 not in seen
 

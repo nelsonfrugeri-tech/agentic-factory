@@ -28,7 +28,7 @@ separar o que é do produto dela do que é da factory. O resultado é observado 
   o Codex aparece na lista como futuro, sem poder ser marcado.
 - [ ] M-03: falta de Claude Code, Orca ou `gh` é explicada com o passo para resolver. O instalador não instala esses
   programas. O `uv`, se faltar, ele instala depois de avisar.
-- [ ] M-04: o Claude Code recebe um plugin `factory`, no escopo da pessoa, com o MCP, o discoverer e as skills da
+- [ ] M-04: o Claude Code recebe um plugin `agentic-factory`, no escopo da pessoa, com o MCP, o discoverer e as skills da
   conversa. Os outros agentes não aparecem na conversa.
 - [ ] M-05: o PR de preparação não leva agente nem skill de agente para o projeto.
 - [ ] M-06: arquivo do `agent-kit` diferente da versão oficial impede a abertura de qualquer agente, e a pessoa recebe

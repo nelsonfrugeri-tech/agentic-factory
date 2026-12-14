@@ -28,6 +28,9 @@ PLUGIN_ID: Final = f"{PLUGIN}@{MARKETPLACE}"
 INSTALL: Final = ("plugin", "install", PLUGIN_ID, "--scope", "user")
 ENABLE: Final = ("plugin", "enable", PLUGIN_ID, "--scope", "user")
 UNINSTALL: Final = ("plugin", "uninstall", PLUGIN_ID, "--scope", "user")
+OLD_PLUGIN_ID: Final = f"factory@{MARKETPLACE}"  # o nome até a v0.1.0-rc.1
+UNINSTALL_OLD: Final = ("plugin", "uninstall", OLD_PLUGIN_ID, "--scope", "user")
+REFRESH: Final = ("plugin", "marketplace", "update", MARKETPLACE)
 FORGET: Final = ("plugin", "marketplace", "remove", MARKETPLACE)
 _NAME: Final = "Plugin da conversa"
 
@@ -38,7 +41,8 @@ class Status:
 
     enabled: bool | None
     errors: bool
-    others: tuple[str, ...]  # outros plugins com o nome `factory`
+    others: tuple[str, ...]  # outros plugins com o nome `agentic-factory`
+    old: bool  # o nosso, ainda com o nome antigo
     marketplace: str | None
 
 
@@ -71,7 +75,9 @@ def plan_plugin(home: Path, claude: str, files: Mapping[str, bytes], state: Stat
             f"O Claude Code já tem um marketplace `{MARKETPLACE}`, em {status.marketplace}. "
             f"Tire-o e rode de novo: {shown(FORGET)}"
         )
-    steps = [] if _present(home) == files else [f"Gravar os arquivos do plugin em {folder(home)}"]
+    steps = [f"Rodar: {shown(UNINSTALL_OLD)}"] if status.old else []
+    if _present(home) != files:
+        steps.append(f"Gravar os arquivos do plugin em {folder(home)}")
     if status.enabled and status.errors and not steps:
         raise PermanentError("O Claude Code não conseguiu carregar o plugin. Veja o motivo com: claude plugin list")
     if state.plugin is None:
@@ -83,6 +89,8 @@ def plan_plugin(home: Path, claude: str, files: Mapping[str, bytes], state: Stat
 
 def connect(home: Path, claude: str, files: Mapping[str, bytes], state: State) -> None:
     """Cada passo pode repetir: uma parada no meio continua daqui na próxima vez."""
+    if read_status(home, claude).old:  # antes de gravar: o Claude Code ainda acha os arquivos do plugin antigo
+        _call(home, claude, UNINSTALL_OLD)
     _write(home, files)
     if state.plugin is None:
         before, backup = read(settings_path()), None
@@ -95,7 +103,7 @@ def connect(home: Path, claude: str, files: Mapping[str, bytes], state: State) -
     for command in _commands(home, read_status(home, claude)):
         _call(home, claude, command)
     status = read_status(home, claude)
-    if not status.enabled or status.errors:
+    if not status.enabled or status.errors or status.old:
         raise PermanentError("O Claude Code não ligou o plugin. Veja o motivo com: claude plugin list")
 
 
@@ -103,6 +111,8 @@ def _commands(home: Path, status: Status) -> list[tuple[str, ...]]:
     commands: list[tuple[str, ...]] = []
     if status.marketplace is None:
         commands.append(("plugin", "marketplace", "add", str(folder(home)), "--scope", "user"))
+    elif status.enabled is None:
+        commands.append(REFRESH)  # o Claude Code pode ter guardado a lista com o nome antigo
     if status.enabled is None:
         commands.append(INSTALL)
     elif not status.enabled:
@@ -139,12 +149,14 @@ def disconnect(home: Path, state: State) -> tuple[str, bool]:
             f"Ele vai rodar:\n  {shown(UNINSTALL)}\n  {shown(FORGET)}"
         )
     status = read_status(home, claude)
+    if status.old:
+        _call(home, claude, UNINSTALL_OLD)
     if status.enabled is not None:
         _call(home, claude, UNINSTALL)
     if status.marketplace is not None:
         _call(home, claude, FORGET)
     status = read_status(home, claude)
-    if status.enabled is not None or status.marketplace is not None:
+    if status.old or status.enabled is not None or status.marketplace is not None:
         raise PermanentError("O Claude Code ainda mostra o plugin. Rode de novo: factory uninstall")
     restored = _restore(home, state.plugin)
     shutil.rmtree(folder(home), ignore_errors=True)
@@ -166,7 +178,8 @@ def _restore(home: Path, plugin: Plugin) -> bool:
     if plugin.backup is not None and original is None:
         return False
     kept = _without_factory(current)
-    if kept is None or kept != _without_factory(original) or PLUGIN_ID.encode() in (original or b""):
+    # OLD_PLUGIN_ID é o fim de PLUGIN_ID: uma busca acha os dois
+    if kept is None or kept != _without_factory(original) or OLD_PLUGIN_ID.encode() in (original or b""):
         return False
     replace_personal(path, current, original)
     return True
@@ -177,10 +190,12 @@ def _without_factory(raw: bytes | None) -> dict[str, object] | None:
     data = _json(raw or b"{}")
     if not isinstance(data, dict):
         return None
-    for table, key in (("enabledPlugins", PLUGIN_ID), ("extraKnownMarketplaces", MARKETPLACE)):
+    ours = {"enabledPlugins": (PLUGIN_ID, OLD_PLUGIN_ID), "extraKnownMarketplaces": (MARKETPLACE,)}
+    for table, keys in ours.items():
         entries = data.get(table)
         if isinstance(entries, dict):
-            entries.pop(key, None)
+            for key in keys:
+                entries.pop(key, None)
             if not entries:
                 del data[table]
     return data
@@ -206,6 +221,8 @@ def plugin_check(home: Path, assets: Path, claude: str) -> CheckItem:
         status = read_status(home, claude)
     except FactoryError as error:
         return CheckItem(_NAME, False, str(error), REINSTALL)
+    if status.old:
+        return CheckItem(_NAME, False, "o plugin com o nome antigo, `factory`, ainda está lá", REINSTALL)
     if not status.enabled:
         return CheckItem(_NAME, False, "desligado no Claude Code", REINSTALL)
     if status.errors:
@@ -232,6 +249,7 @@ def read_status(home: Path, claude: str) -> Status:
         errors=bool(mine and mine.get("errors")),
         others=tuple(name for name in ids if name.startswith(f"{PLUGIN}@") and name != PLUGIN_ID),
         marketplace=None if market is None else str(market.get("path") or market.get("source")),
+        old=any(item.get("id") == OLD_PLUGIN_ID and item.get("scope") == "user" for item in plugins),
     )
 
 
@@ -268,6 +286,10 @@ def _write(home: Path, files: Mapping[str, bytes]) -> None:
     present, root = _present(home), folder(home)
     for name in present.keys() - files.keys():
         (root / name).unlink()
+        for parent in (root / name).parents:
+            if parent == root or any(parent.iterdir()):
+                break
+            parent.rmdir()
     for name, data in files.items():
         if present.get(name) != data:
             for parent in reversed((root / name).relative_to(home).parents[:-1]):

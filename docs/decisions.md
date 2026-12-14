@@ -47,7 +47,7 @@ aparecem no relatório final para confirmação.
 | D27 | A pessoa confia na pasta do projeto abrindo o Claude Code nela uma vez | responder ao aviso por ela, ou login próprio da factory | a confiança é da pessoa; quem conversa no projeto já passou por isso |
 | D28 | A entrega instala com `--exclude-newer '7 days'` | seguir o `uv.lock` | `uv tool install` ignora o lock; assim a espera mínima vale também na entrega |
 | D29 | O Claude Code recebe a factory por um plugin gerado em `FACTORY_HOME` | editar `~/.claude.json`; plugin versionado | traz MCP, skills e discoverer juntos; caminho e ferramentas dependem do Mac |
-| D30 | `start_discovery` aponta para a skill `factory:discovery` | devolver o texto em `guide` | a skill já vem no plugin; o texto entraria duas vezes na conversa |
+| D30 | `start_discovery` aponta para a skill `agentic-factory:discovery` | devolver o texto em `guide` | a skill já vem no plugin; o texto entraria duas vezes na conversa |
 | D31 | A integridade usa o `RECORD` do wheel | manifesto próprio | o build já o gera, e ele fica fora da pasta do kit |
 | D32 | O plugin dos agentes se chama `factory-agent` | o mesmo nome do plugin da conversa | com nomes iguais, um vazamento ficaria escondido |
 | D33 | A versão instalada é uma tag protegida (substituída por D38) | SHA dentro do script | o script não pode conter o SHA do próprio commit |
@@ -59,6 +59,7 @@ aparecem no relatório final para confirmação.
 | D39 | O instalador roda em pasta temporária e só instala depois do "sim" | instalar e depois perguntar | cancelar não deixa sobra, e ele conserta um programa quebrado |
 | D40 | Uma só lista, com setas, espaço e Enter, feita com `termios`; sem ele, a resposta é por número | biblioteca de terminal; só número | foi o que a pessoa pediu; a biblioteca padrão basta, e o terminal sempre volta ao normal |
 | D41 | A entrega da própria factory chama o uv direto | subcomando `factory update` | voltar atrás não pode depender do programa que quebrou |
+| D42 | O plugin e o servidor da conversa se chamam `agentic-factory`; o comando continua `factory`. O instalador tira o plugin com o nome antigo, e `open_security_report` virou `security_report` | manter `factory` | é o nome do produto e foi pedido pela pessoa; com o prefixo novo, o nome antigo da ferramenta passaria dos 64 caracteres aceitos pela API |
 
 ## Contradições e critérios que não dão para testar como escritos
 

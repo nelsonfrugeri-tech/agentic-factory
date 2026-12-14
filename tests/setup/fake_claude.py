@@ -70,6 +70,8 @@ match [word for word in args if not word.startswith("-")][1:3]:
         state["markets"][market] = name
         save(records, state)
         change("extraKnownMarketplaces", market, {"source": {"source": "directory", "path": name}})
+    case ["marketplace", "update"]:
+        assert name in state["markets"]
     case ["marketplace", "remove"]:
         del state["markets"][name]
         save(records, state)

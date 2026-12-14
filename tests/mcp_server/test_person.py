@@ -47,6 +47,7 @@ from factory.mcp_server.desk import Desk
 from factory.mcp_server.hooks import HookSettings
 from factory.mcp_server.person import build_person_server
 from factory.registry import open_executor_registry, open_person_registry
+from factory.setup.conversation import PLUGIN
 
 NOW = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 SHA = "a" * 40
@@ -257,8 +258,9 @@ def test_no_tool_takes_the_answer_of_the_person(room: Room) -> None:
         "control_run": {"run_id", "action"},
         "talk_to_agent": {"run_id", "step_id", "message"},
         "search_history": {"query", "run_id", "limit"},
-        "open_security_report": {"run_id", "round_no"},
+        "security_report": {"run_id", "round_no"},
     }
+    assert all(len(f"mcp__plugin_{PLUGIN}_{PLUGIN}__{name}") <= 64 for name in tools)  # limite da API do Claude
 
 
 # --------------------------------------------------------------------------- confirmar o plano
@@ -557,7 +559,7 @@ def test_discovery_creates_the_next_feature(room: Room) -> None:
 def test_discovery_names_the_skill_and_hands_over_no_text(room: Room) -> None:
     arguments = {"project_path": str(room.project), "idea": "listar os runs"}
     data = room.call("start_discovery", arguments)["data"]
-    assert data["skill"] == "factory:discovery" and "guide" not in data
+    assert data["skill"] == "agentic-factory:discovery" and "guide" not in data
     assert data["project_ready"] is False and "prepare_project" in data["message"]
     room.setup.files = ()
     data = room.call("start_discovery", arguments)["data"]
@@ -651,14 +653,14 @@ def test_history(room: Room) -> None:
 
 def test_security_report(room: Room) -> None:
     run_id = room.building()
-    assert room.call("open_security_report", {"run_id": run_id})["error"]["code"] == "not_found"
+    assert room.call("security_report", {"run_id": run_id})["error"]["code"] == "not_found"
     page = room.home / "runs" / run_id / "reports" / "security" / "0" / "index.html"
     page.parent.mkdir(parents=True)
     page.write_text("ok", encoding="utf-8")
-    assert room.call("open_security_report", {"run_id": run_id, "round_no": 0})["ok"]
+    assert room.call("security_report", {"run_id": run_id, "round_no": 0})["ok"]
     assert room.orca.pages == [page]
     room.orca.closed = True
-    body = room.call("open_security_report", {"run_id": run_id, "round_no": 0})
+    body = room.call("security_report", {"run_id": run_id, "round_no": 0})
     assert body["error"]["code"] == "unavailable" and str(page) in body["error"]["message"]
 
 

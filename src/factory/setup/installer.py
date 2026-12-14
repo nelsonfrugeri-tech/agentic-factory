@@ -384,7 +384,7 @@ def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int:
         data = [home / name for name in DATA if (home / name).exists()]
         print("\nVou fazer isto:\n")
         if state.plugin is not None:
-            print("- Tirar o plugin `factory` do Claude Code")
+            print("- Tirar o plugin `agentic-factory` do Claude Code")
         for registration in state.harnesses.values():
             print(f"- Tirar a entrada `factory` de {registration.path}")
         print(f"- Apagar o programa, os agentes e as ferramentas em {home}")
