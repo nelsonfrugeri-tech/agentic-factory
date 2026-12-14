@@ -6,11 +6,11 @@ import hashlib
 import os
 from pathlib import Path
 
-from factory.contracts import PermanentError, TransientError
+from factory.contracts import INSTALL_COMMAND, PermanentError, TransientError
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
-REINSTALL = "Rode de novo: factory install"
+REINSTALL = f"Rode no terminal e escolha Consertar: {INSTALL_COMMAND}"
 
 
 def sha256(data: bytes) -> str:

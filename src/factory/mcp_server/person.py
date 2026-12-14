@@ -18,7 +18,9 @@ from mcp_types import CallToolResult, InputRequiredResult
 from pydantic import BaseModel, Field
 
 from factory.contracts import (
+    INSTALL_COMMAND,
     POLL_SECONDS,
+    TEST_VERSION,
     AgentRole,
     Clock,
     DecisionKind,
@@ -44,21 +46,22 @@ from factory.contracts import (
 )
 from factory.mcp_server import forms
 from factory.mcp_server.desk import Desk, PlanSubject
-from factory.mcp_server.envelope import Data, FactoryServer, ToolFailure, ok, plain, wrong_state
+from factory.mcp_server.envelope import Data, FactoryServer, ToolFailure, failed, ok, plain, wrong_state
 from factory.mcp_server.hooks import SERVER_NAME, HookSettings
 
 ASK_TIMEOUT_S: Final = 120
 CHAT_ROLES: Final = (AgentRole.DEVELOPER, AgentRole.TESTER)  # os outros não recebem texto durante o trabalho
+STARTERS: Final = ("prepare_project", "start_discovery")  # o que a versão de teste ainda não faz
 OWN_TOOL: Final = (DecisionKind.PLAN, DecisionKind.CANCEL)  # decisões que têm tool própria
 
-_INSTRUCTIONS: Final = """A factory constrói features com agentes de IA: planejamento, construção, revisão, testes, \
+_INSTRUCTIONS: Final = f"""A factory constrói features com agentes de IA: planejamento, construção, revisão, testes, \
 segurança e entrega no Mac. A pessoa fala em linguagem natural e não conhece estas tools. Escolha pela intenção dela e \
 nunca peça que digite um comando.
 Ordem normal: prepare_project, uma vez por projeto; start_discovery; você carrega a skill indicada em skill e a \
 segue, escrevendo os documentos com a pessoa na pasta indicada em folder; \
 check_plan, até não haver problema; confirm_plan; depois run_status e, quando algo esperar por ela, decide.
 Se não conseguir carregar a skill de skill, o plugin da factory está desligado. Diga isso à pessoa, em português, e \
-peça que rode `factory install` no terminal. Não improvise o roteiro.
+peça que rode no terminal `{INSTALL_COMMAND}` e escolha Consertar. Não improvise o roteiro.
 Aprovação e decisão só valem pelo formulário que a tool abre para a pessoa. Só diga que algo foi aprovado se vier \
 "ok": true. Se vier "ok": false, mostre a mensagem e espere a pessoa.
 null quer dizer "não informado". Nunca troque por zero."""
@@ -101,6 +104,8 @@ class PersonServer(FactoryServer):
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
+        if TEST_VERSION and name in STARTERS:  # antes do form: a pessoa não confirma o que será recusado
+            return failed(ToolFailure(ErrorCode.UNAVAILABLE, TEST_VERSION))
         run_id = arguments.get("run_id")
         await to_thread.run_sync(self._desk.wake, run_id if isinstance(run_id, str) else None)
         return await super().call_tool(name, arguments, context)
@@ -138,8 +143,9 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
         Use quando a pessoa disser que algo não funciona, perguntar o que falta instalar ou "está tudo certo?".
         Só lê. Não use para saber do andamento de uma feature: isso é run_status.
         """
-        items = desk.setup.diagnose(_folder(project_path) if project_path else None)
-        return ok(ready=all(item.ok for item in items), items=items)
+        folder = _folder(project_path) if project_path else None
+        items = desk.setup.diagnose(None if TEST_VERSION else folder)
+        return ok(ready=all(item.ok for item in items), items=items, message=TEST_VERSION)
 
     def wanted_changes(project_path: ProjectPath) -> PreparationPlan:
         return desk.setup.plan(_folder(project_path))
@@ -188,9 +194,9 @@ def _add_plan_tools(server: PersonServer, desk: Desk, hook_check: forms.HookChec
         Use quando a pessoa pedir algo novo para o projeto, como "quero que o app liste os runs anteriores". Depois,
         carregue a skill de skill, siga-a do começo ao fim e escreva spec, plano, tarefas, time e cenários exatamente
         na pasta de folder, sem escolher outro nome. Se não conseguir carregar a skill, o plugin da factory está
-        desligado: diga isso à pessoa e peça que rode `factory install` no terminal, sem improvisar o roteiro. Se
-        project_ready for false, ofereça prepare_project antes de seguir. Não use para continuar uma feature que já
-        tem run.
+        desligado: diga isso à pessoa e peça que rode no terminal o comando das instruções deste servidor e escolha
+        Consertar, sem improvisar o roteiro. Se project_ready for false, ofereça prepare_project antes de seguir. Não
+        use para continuar uma feature que já tem run.
         """
         active = desk.registry.active_run()
         if active is not None:

@@ -5,12 +5,14 @@ from __future__ import annotations
 import base64
 import re
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from factory.setup import installer, langfuse
+from factory.setup import langfuse
+from factory.setup.checks import machine_checks
+from factory.setup.program import installed_assets
 
 DELETE = "docker compose -p historico-de-teste down --volumes"
 QUESTION = "docker volume ls --quiet --filter label=com.docker.compose.project=historico-de-teste"
@@ -24,58 +26,34 @@ def docker_calls(mac) -> list[str]:
     return [call for call in mac.calls if call.startswith("docker")]
 
 
-# --------------------------------------------------------------------------- instalar
+# --------------------------------------------------------------------------- preparar
 
 
-def test_old_volumes_stop_new_secrets_but_not_the_install(mac, capsys):
+def test_the_install_never_asks_docker_nor_prepares_the_history(mac, capsys):
     mac.fake("docker", "echo historico-de-teste_postgres_data")
     assert mac.install() == 0
-    out = capsys.readouterr().out
-    assert not env_of(mac).exists()
-    assert mac.settings.exists() and mac.plugin.exists()
-    assert "outra senha" in out and DELETE in out and str(env_of(mac)) in out
-    assert "Gerar senhas" not in out and "Para ligar o histórico" not in out
-    assert docker_calls(mac) == [QUESTION]
+    assert docker_calls(mac) == [] and not env_of(mac).exists()
+    shown = capsys.readouterr().out
+    assert "istórico" not in shown and "Docker" not in shown
 
-    mac.fake("docker", "exit 0")  # a pessoa apagou o histórico
-    assert mac.install() == 0
-    assert env_of(mac).exists()
+
+@pytest.mark.parametrize(
+    ("body", "old"),
+    [("echo historico-de-teste_postgres_data", True), ("exit 0", False), ("echo erro; exit 1", False), (None, False)],
+)
+def test_old_volumes_are_seen_only_when_docker_answers(mac, body, old):
+    mac.fake("docker", body) if body else (mac.bin / "docker").unlink()
+    assert langfuse.has_old_history(mac.assets) is old
+    assert docker_calls(mac) == ([QUESTION] if body else [])
 
 
 def test_old_secret_file_is_accepted_and_never_replaced(mac, capsys):
-    mac.fake("docker", "echo historico-de-teste_postgres_data")
     env_of(mac).parent.mkdir(parents=True)
     env_of(mac).write_text("LANGFUSE_PUBLIC_KEY=antiga\n")
     assert mac.install() == 0
     assert env_of(mac).read_text() == "LANGFUSE_PUBLIC_KEY=antiga\n"
-    assert "outra senha" not in capsys.readouterr().out
-    assert docker_calls(mac) == []
     assert mac.uninstall() == 0
     assert env_of(mac).read_text() == "LANGFUSE_PUBLIC_KEY=antiga\n"
-    assert DELETE not in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("body", [None, "echo erro; exit 1", "exit 0", "exec sleep 5"])
-def test_without_docker_answer_secrets_are_created_as_before(mac, monkeypatch, body):
-    if body is None:
-        (mac.bin / "docker").unlink()
-    else:
-        mac.fake("docker", body)
-    real = langfuse.run
-    monkeypatch.setattr(langfuse, "run", lambda argv, timeout: real(argv, min(timeout, 0.5)))
-    assert mac.install() == 0
-    assert env_of(mac).exists()
-
-
-def test_dry_run_explains_and_refusing_history_does_not_ask_docker(mac, answers: Callable[..., list[str]], capsys):
-    mac.fake("docker", "echo historico-de-teste_postgres_data")
-    start = mac.snapshot()
-    assert mac.install("--dry-run", "--history") == 0
-    assert DELETE in capsys.readouterr().out and mac.snapshot() == start
-    asked = len(docker_calls(mac))
-    answers("", "", "")
-    assert installer.install(mac.factory, mac.assets, []) == 0
-    assert len(docker_calls(mac)) == asked
     assert DELETE not in capsys.readouterr().out
 
 
@@ -84,9 +62,8 @@ def test_dry_run_explains_and_refusing_history_does_not_ask_docker(mac, answers:
 
 def test_uninstall_shows_how_to_delete_the_history_and_never_runs_it(mac, capsys):
     mac.install()
+    mac.prepare_history()
     before = docker_calls(mac)
-    assert mac.uninstall("--dry-run") == 0
-    assert str(env_of(mac)) in capsys.readouterr().out
     assert mac.uninstall() == 0
     out = capsys.readouterr().out
     assert DELETE in out and "continuam no Docker" in out
@@ -95,6 +72,7 @@ def test_uninstall_shows_how_to_delete_the_history_and_never_runs_it(mac, capsys
 
 def test_uninstall_is_silent_when_the_secrets_stay(mac, capsys):
     mac.install()
+    mac.prepare_history()
     (mac.factory / "runs" / "r-1").mkdir(parents=True)
     capsys.readouterr()
     assert mac.uninstall() == 0
@@ -138,22 +116,23 @@ def server(monkeypatch) -> Iterator[Server]:
     http.server_close()
 
 
-def doctor(mac, capsys) -> tuple[int, str]:
-    capsys.readouterr()
-    code = installer.doctor(mac.factory, mac.assets, None)
-    return code, capsys.readouterr().out
-
-
-def test_doctor_stopped(mac, capsys):
+def doctor(mac) -> tuple[bool, str]:
     mac.install()
-    code, out = doctor(mac, capsys)
-    assert code == 0 and "preparado, mas parado" in out
+    mac.prepare_history()
+    items = machine_checks(mac.factory, installed_assets(mac.factory))
+    (item,) = [item for item in items if item.name.startswith("Langfuse")]
+    assert all(other.ok for other in items if other is not item)
+    return item.ok, f"{item.detail} {item.fix or ''}"
 
 
-def test_doctor_accepted_keys(mac, server, capsys):
-    mac.install()
-    code, out = doctor(mac, capsys)
-    assert code == 0 and "aceita as senhas" in out
+def test_doctor_stopped(mac):
+    good, out = doctor(mac)
+    assert good and "preparado, mas parado" in out
+
+
+def test_doctor_accepted_keys(mac, server):
+    good, out = doctor(mac)
+    assert good and "aceita as senhas" in out
     values = dict(row.split("=", 1) for row in env_of(mac).read_text().splitlines())
     assert server.logins == [f"{values['LANGFUSE_PUBLIC_KEY']}:{values['LANGFUSE_SECRET_KEY']}"]
     assert server.paths == ["/api/public/health", "/api/public/projects"]
@@ -162,11 +141,10 @@ def test_doctor_accepted_keys(mac, server, capsys):
 @pytest.mark.parametrize(
     ("status", "shown"), [(401, "não aceita"), (403, "não aceita"), (500, "não consegui"), (302, "não consegui")]
 )
-def test_doctor_tells_password_difference_without_showing_it(mac, server, capsys, status, shown):
-    mac.install()
+def test_doctor_tells_password_difference_without_showing_it(mac, server, status, shown):
     server.status = status
-    code, out = doctor(mac, capsys)
-    assert code == 1 and shown in out and DELETE in out and str(env_of(mac)) in out
+    good, out = doctor(mac)
+    assert not good and shown in out and DELETE in out and str(env_of(mac)) in out
     assert "/outro" not in server.paths
     for row in env_of(mac).read_text().splitlines():
         key, value = row.split("=", 1)
@@ -176,6 +154,7 @@ def test_doctor_tells_password_difference_without_showing_it(mac, server, capsys
 
 def test_broken_compose_stops_before_any_change(mac):
     mac.install()
+    mac.prepare_history()
     (mac.assets / "infra" / "langfuse" / "compose.yaml").write_text("services: {}\n")
     start = mac.snapshot()
     assert mac.uninstall() == 1

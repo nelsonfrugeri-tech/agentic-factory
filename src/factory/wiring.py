@@ -64,7 +64,7 @@ def _harnesses(home: Path, assets: Path, redactor: Redactor) -> Mapping[str, Har
 
 
 def orca_cli() -> OrcaCli:
-    """O `orca` do PATH vale, como no `factory doctor`. Sem ele, fica o que vem dentro do aplicativo."""
+    """O `orca` do PATH vale, como no diagnóstico. Sem ele, fica o que vem dentro do aplicativo."""
     found = shutil.which("orca")
     return OrcaCli(Path(found) if found else None)
 

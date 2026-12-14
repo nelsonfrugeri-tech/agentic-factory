@@ -17,6 +17,8 @@ import yaml
 
 from factory.contracts import PermanentError
 from factory.setup.commands import run
+from factory.setup.files import private_dir, sha256, write
+from factory.setup.state import State, record
 
 ENV_NAME = "secrets/langfuse.env"
 LANGFUSE_URL: Final = "http://127.0.0.1:3000"  # a porta que o compose.yaml abre, só neste Mac
@@ -107,6 +109,17 @@ def new_secrets(assets: Path) -> bytes:
         key, separator, value = row.partition("=")
         rows.append(f"{key}={_secret(key)}" if separator and not value and not key.startswith("#") else row)
     return ("\n".join(rows) + "\n").encode()
+
+
+def write_secrets(home: Path, assets: Path, state: State) -> None:
+    """Prepara o histórico. Quem o oferece é a conversa, e não a instalação: nada daqui chama esta função ainda.
+
+    O hash vem antes do arquivo: uma parada no meio não faz a factory tomar as senhas por editadas.
+    """
+    data = new_secrets(assets)
+    record(home, state, langfuse_env(home), sha256(data))
+    private_dir(langfuse_env(home).parent)
+    write(langfuse_env(home), data)
 
 
 def _secret(key: str) -> str:

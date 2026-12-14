@@ -26,7 +26,7 @@ from factory.contracts import (
 )
 from factory.setup.checks import machine_checks, project_checks
 from factory.setup.commands import run
-from factory.setup.files import private_dir, sha256
+from factory.setup.files import REINSTALL, private_dir, sha256
 from factory.setup.project import (
     CI_PATH,
     CONFIG_PATH,
@@ -111,7 +111,7 @@ class FactorySetup:
         specify = specify_path(self._home)
         preset = self._assets / "spec-factory" / "factory-cycle"
         if not specify.exists():
-            raise PermanentError("Falta o spec-kit da factory. Rode no terminal: factory install")
+            raise PermanentError(f"Falta o spec-kit da factory. {REINSTALL}")
         if not (preset / "preset.yml").is_file():
             raise PermanentError("A instalação da factory está sem o preset do spec-kit. Reinstale a factory.")
         with self._work_dir() as name:
@@ -134,7 +134,7 @@ class FactorySetup:
             for command in commands:
                 result = run([str(specify), *command], timeout=90, env=env, cwd=work)
                 if not result.ok:
-                    raise PermanentError(f"O spec-kit falhou em `{command[0]}`: {result.error}. Rode: factory install")
+                    raise PermanentError(f"O spec-kit falhou em `{command[0]}`: {result.error}. {REINSTALL}")
             paths = sorted(path for path in work.rglob("*") if path.is_file() and not path.is_symlink())
             # A hora da geração viraria uma mudança nova a cada pedido.
             return {

@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 from packaging_support import uv
 
+from factory.contracts import INSTALL_COMMAND
+
 ROOT = Path(__file__).parents[2]
 ASSETS = (
     "team-factory/agents/developer-factory.md",
@@ -60,14 +62,14 @@ def test_installed_factory_finds_its_assets_inside_the_package(installed: Path, 
     assert all((found / name).is_file() for name in ASSETS)
 
 
-def test_installed_help_and_doctor(installed: Path, tmp_path: Path) -> None:
+def test_installed_program_has_only_the_internal_parts(installed: Path, tmp_path: Path) -> None:
     home = tmp_path / "home"
     shown = run(installed, home, ["factory", "--help"])
     assert shown.returncode == 0, shown.stderr
-    assert all(name in shown.stdout for name in ("install", "uninstall", "doctor"))
+    assert "Uso interno" in shown.stdout and "doctor" not in shown.stdout
 
-    doctor = run(installed, home, ["env", f"FACTORY_HOME={home}/agentic-factory", "factory", "doctor"])
-    assert doctor.returncode == 1  # Mac vazio: falta quase tudo, e o comando diz o quê
-    assert "Orca" in doctor.stdout
-    assert "Traceback" not in doctor.stdout + doctor.stderr
-    assert list(home.rglob("*")) == []  # diagnosticar não grava nada
+    screen = run(installed, home, ["factory", "setup"])
+    assert screen.returncode == 1  # só o install.sh sabe de onde instalar
+    assert INSTALL_COMMAND in screen.stderr
+    assert "Traceback" not in screen.stdout + screen.stderr
+    assert list(home.rglob("*")) == []

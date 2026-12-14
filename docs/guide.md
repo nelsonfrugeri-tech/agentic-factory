@@ -1,23 +1,33 @@
 # Guia da agentic-factory
 
-Você conversa, e a factory entrega a feature revisada, testada e instalada no seu Mac.
+Você traz a ideia. A gente monta o time.
 
-## Instalar, uma vez
+> **Versão de teste.** Por enquanto, só a instalação está pronta. Criar projeto e construir feature chegam nas próximas
+> versões, e o resto deste guia mostra como vai ser.
 
-Você precisa de um Mac com [Claude Code](https://code.claude.com/docs/en/setup), [Orca](https://orca.dev) e
-[gh](https://cli.github.com/). Abra o terminal e rode:
+## Instalar
+
+Você precisa de um Mac com [Claude Code](https://code.claude.com/docs/en/setup) e [Orca](https://orca.dev). Abra o terminal
+e rode:
 
 ```sh
 curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh
 ```
 
-Ele pergunta a pasta da factory, em quais harnesses instalar, se quer o histórico local e, se faltar, se quer entrar no
-GitHub. Depois mostra um resumo. Nada é instalado antes da sua confirmação, a não ser o `uv`, um programa de apoio, que
-tem aviso próprio. Nenhum arquivo entra nos seus projetos.
+Ele reconhece o seu Mac, baixa o que falta para uma pasta temporária e abre uma tela. Ela pergunta onde a factory vai
+morar e com quem você quer conversar, e mostra um resumo. Nada é instalado antes do seu "sim". Se faltar algo, ela diz o
+que é e como resolver.
 
-Se faltar algo no seu Mac, ele diz o que é e como resolver. No fim, abra uma conversa nova.
+No fim, abra o Claude Code em qualquer pasta e diga: "A factory está pronta?"
 
-Para atualizar, termine ou cancele o trabalho em andamento e rode o mesmo comando.
+## Atualizar, consertar ou tirar
+
+Rode o mesmo comando. Como a factory já está aí, a tela oferece as três opções:
+
+- **Atualizar** traz a versão mais nova. Antes, termine ou cancele o trabalho em andamento.
+- **Consertar** confere tudo, diz o que encontrou e resolve o que der.
+- **Tirar** devolve o seu Mac ao que era. Seus trabalhos só são apagados se você confirmar. Para trocar a pasta da
+  factory, tire e instale de novo.
 
 ## Conversar
 
@@ -57,10 +67,3 @@ Se algo sair do previsto, a factory para, explica e pergunta. Se a conversa esti
 - Agentes abrindo portas locais. Projeto que precisa subir um servidor para ser testado ainda não funciona.
 - Projetos que não sejam Python com `uv.lock` e `pytest` e remoto no GitHub.
 - Linux e Windows.
-
-## Tirar
-
-Rode `factory uninstall`. Sai o que a factory pôs, inclusive o programa. Seus trabalhos só são apagados se você confirmar.
-Para trocar a pasta da factory, tire e instale de novo.
-
-Se algo parecer errado, `factory doctor` diz o que falta e como resolver.

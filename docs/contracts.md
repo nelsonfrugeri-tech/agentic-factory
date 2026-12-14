@@ -15,7 +15,7 @@ Fonte dos tipos: [`src/factory/contracts.py`](../src/factory/contracts.py). Moti
 | `src/factory/adapters/` | T4 | Claude Code, Orca e Langfuse | `Harness`, `Orca`, `History` |
 | `src/factory/guards/` | T4 | acessos, sites, dependências, cobertura, segredos | `DependencyGuard`, `SecretScanner`, `Redactor`, regra de acesso |
 | `src/factory/mcp_server/` | T4 | `person.py`, `agent.py` e forms | os dois servidores MCP |
-| `src/factory/setup/` | T5 | instalar, desfazer, diagnosticar, preparar projeto | `install`, `uninstall`, `diagnose`, `prepare_project` |
+| `src/factory/setup/` | T5 | a tela que instala, atualiza, conserta e tira; diagnosticar, preparar projeto | `open_screen`, `diagnose`, `prepare_project` |
 | `src/factory/documents/` | T6 | validar spec, plano, tarefas, time e cenários | `load_team_build`, `load_factory_config`, `load_scenarios`, `check_feature` |
 | `src/factory/verify/` | T7 | reviewer-factory e tester-factory: entrada, schema e veredito | dois `Verifier` |
 | `src/factory/security/` | T10 | scanners, sessões e relatório web | um `Verifier` |
@@ -138,11 +138,9 @@ class FactorySetup:  # ProjectSetup
     def __init__(self, home: Path, assets: Path, workspace: Workspace, clock: Clock) -> None: ...
 
 
-def install(
-    home: Path | None, assets: Path, argv: Sequence[str]
-) -> int: ...  # None: a pessoa escolhe a raiz; --yes, --harness, --history, --dry-run
-def uninstall(home: Path, assets: Path, argv: Sequence[str]) -> int: ...
-def doctor(home: Path, assets: Path, project: Path | None) -> int: ...
+def open_screen(
+    assets: Path, check_data: Callable[[Path], None]
+) -> int: ...  # check_data recusa a raiz cujo registro esta versão não lê
 
 
 # documents: erro de formato levanta InvalidContractError, com arquivo e campo
@@ -173,14 +171,18 @@ Cada pacote exporta esses nomes no próprio `__init__.py`.
 
 `factory.assets.assets_dir()` devolve a pasta com `team-factory/`, `spec-factory/`, `project-kit/`, `defaults/` e
 `infra/`, tanto no repositório quanto instalado. `factory.assets.kit_problems(assets)` compara os arquivos instalados
-com o `RECORD` do wheel; vazio quer dizer íntegro. `factory.assets.kit_fix(assets)` devolve o comando que restaura.
+com o `RECORD` do wheel; vazio quer dizer íntegro. Quem restaura é a tela, em Consertar.
 `factory.assets.own_root()` devolve a raiz em que o programa está instalado, ou None no uvx e no repositório aberto.
-`factory.assets.restore(assets)` devolve o comando que repõe a mesma versão.
 `setup.conversation.plugin_files(assets, command, home, version)` devolve os arquivos do plugin da conversa, sem gravar
 nada.
 
-Comandos da CLI: `factory install | uninstall | doctor | home | mcp | mcp-agent <step_id> | executor <run_id>`. A pessoa só
-digita os quatro primeiros; os outros são chamados pelo harness ou pela própria factory. `factory home` só mostra a raiz.
+O executável `factory` é interno e não fica no PATH: `setup`, que o `install.sh` abre, `mcp`, `mcp-agent <step_id>` e
+`executor <run_id>`. A pessoa usa só o `curl` e a conversa. O `install.sh` informa à tela `FACTORY_SOURCE`, de onde
+instalar, `FACTORY_UV`, o uv baixado, e `FACTORY_SYSTEM`, o nome do sistema. Os outros três põem o uv da raiz no começo do
+PATH.
+
+`contracts.TEST_VERSION` é a trava da versão de teste: com ela, `prepare_project` e `start_discovery` recusam, `diagnose`
+não confere o projeto, e os três dizem que só a instalação está pronta. `None` a desliga.
 
 ### Quem pode importar quem
 
@@ -636,7 +638,7 @@ delivery:
 - O run usa o `factory.yml` da base, e nunca o do PR.
 - `{ref}` é o SHA do merge. Para voltar atrás, é o da última entrega que funcionou. Se não houver, roda `uninstall`.
 - Depois do `smoke`, o código roda o cenário `main`.
-- Os comandos de entrega recebem `FACTORY_HOME`. Só a entrega da própria factory o usa, para se instalar na raiz em uso.
+- Os comandos de entrega recebem `FACTORY_HOME`. A própria factory não se instala sozinha: quem faz isso é a pessoa.
 
 ## 4. Interfaces
 
@@ -744,7 +746,7 @@ $FACTORY_HOME/
 ├── secrets/langfuse.env               chaves do histórico
 ├── backups/                           cópias do instalador e do registro antigo, `factory.db.v1-<data>-<sufixo>`
 ├── install.json                       o que o instalador pôs, com hash
-├── tools/                             Gitleaks e specify-cli
+├── tools/                             uv, Gitleaks e specify-cli
 ├── setup/                             pasta temporária em que o spec-kit gera os arquivos do projeto
 ├── claude-plugin/                     marketplace local e plugin da conversa, gerados
 ├── mirrors/<owner>__<repo>.git        espelho usado no push

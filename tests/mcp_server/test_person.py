@@ -17,6 +17,8 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import ElicitResult, ErrorData, Implementation
 
 from factory.contracts import (
+    INSTALL_COMMAND,
+    TEST_VERSION,
     AgentChoice,
     AgentRole,
     CheckItem,
@@ -44,6 +46,7 @@ from factory.contracts import (
 )
 from factory.documents import render_team_build
 from factory.mcp_server import desk as desk_module
+from factory.mcp_server import person as person_module
 from factory.mcp_server.desk import Desk
 from factory.mcp_server.hooks import PLUGIN_SERVER_NAME, SERVER_NAME, HookSettings
 from factory.mcp_server.person import build_person_server
@@ -255,6 +258,7 @@ def respond(action: Any, content: Mapping[str, Any] | None = None) -> Person:
 def room(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Room:
     """Os dois jeitos de o SDK levar o form: pedido no meio da chamada e chamada repetida com a resposta."""
     monkeypatch.setattr(desk_module, "check_feature", lambda folder, harnesses: ())
+    monkeypatch.setattr(person_module, "TEST_VERSION", None)  # a trava tem o próprio teste
     return Room(tmp_path, request.param)
 
 
@@ -572,6 +576,17 @@ def test_diagnose(room: Room) -> None:
     assert missing["error"]["code"] == "invalid_input" and "/nao/existe" in missing["error"]["message"]
 
 
+def test_the_test_version_only_says_that_the_install_is_ready(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(person_module, "TEST_VERSION", TEST_VERSION)
+    path = {"project_path": str(room.project)}
+    for tool, arguments in (("prepare_project", path), ("start_discovery", path | {"idea": "listar os runs"})):
+        error = room.call(tool, arguments, accept(aplicar=True))["error"]
+        assert error == {"code": "unavailable", "message": TEST_VERSION, "retryable": False}
+    assert room.forms == [] and room.setup.applied == [] and room.registry.active_run() is None
+    data = room.call("diagnose", path)["data"]  # o projeto ainda não conta: nada nele está pronto
+    assert data["ready"] is True and data["message"] == TEST_VERSION
+
+
 def test_discovery_creates_the_next_feature(room: Room) -> None:
     (room.project / "specs" / "007-antiga").mkdir(parents=True)
     arguments = {"project_path": str(room.project), "idea": "Listar os runs, até os já concluídos!"}
@@ -653,7 +668,8 @@ def test_instructions_send_the_person_to_install_when_the_skill_is_off(room: Roo
 
     instructions, docstring = anyio.run(read)
     for text in (instructions, docstring):
-        assert "factory install" in text and "guide" not in text
+        assert "Consertar" in text and "guide" not in text
+    assert INSTALL_COMMAND in instructions
     assert "skill indicada em skill" in instructions and "Não improvise o roteiro" in instructions
     assert "skill de skill" in docstring and "sem improvisar o roteiro" in docstring
 

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections.abc import Callable
 
 import pytest
 
-from factory.assets import INSTALL_COMMAND
-from factory.setup import installer
+from factory.contracts import INSTALL_COMMAND
+from factory.setup import screen
 
 ORIGINAL = """{
   "theme": "dark",   "permissions": {"allow": ["Read(ação)"]},
@@ -40,13 +41,11 @@ def person(mac):
 def test_install_registers_the_plugin_in_order_and_shows_it_before(person, capsys):
     assert person.install() == 0
     shown = capsys.readouterr().out
-    commands = [
+    assert changes(person) == [
         f"claude plugin marketplace add {person.plugin} --scope user",
         f"claude plugin install {PLUGIN_ID} --scope user",
     ]
-    assert changes(person) == commands
-    assert all(f"Rodar: {command}" in shown for command in commands)
-    assert shown.index("Resumo do que vou fazer") < shown.index("[1/")
+    assert shown.index("- a conexão com o Claude Code") < shown.index("✓ Claude Code\n")
 
     settings = json.loads(person.settings.read_text())
     assert settings["enabledPlugins"] == {"meu@loja": True, PLUGIN_ID: True}
@@ -65,7 +64,7 @@ def test_repeating_changes_nothing(person, capsys):
     once, calls = person.snapshot(), changes(person)
     capsys.readouterr()
     assert person.install() == 0
-    assert "Nada a mudar" in capsys.readouterr().out
+    assert "já está na versão mais nova" in capsys.readouterr().out
     assert (person.snapshot(), changes(person)) == (once, calls)
 
 
@@ -99,12 +98,13 @@ def test_refuses_what_would_hide_the_plugin(person, capsys):
     assert person.snapshot() == start
 
 
-def test_refuses_the_marketplace_of_another_factory_home(person, capsys):
-    person.install()
-    person.link.unlink()  # sem o link, só o Claude Code ainda conhece a outra raiz
-    other = person.home / "outra"
+def test_refuses_the_marketplace_of_a_factory_that_is_gone(person, capsys):
+    """Sem a pasta antiga, ninguém sabe o que havia nela: a pessoa decide."""
+    person.open("~/outra")
+    shutil.rmtree(person.home / "outra")
     start = person.snapshot()
-    assert installer.install(other, person.assets, ["--yes"]) == 1
+    capsys.readouterr()
+    assert person.install() == 1
     assert "claude plugin marketplace remove agentic-factory" in capsys.readouterr().err
     assert person.snapshot() == start
 
@@ -116,12 +116,21 @@ def test_a_plugin_that_does_not_load_is_not_success(person, monkeypatch, capsys)
     assert person.install() == 1
 
 
-@pytest.mark.parametrize("command", ["marketplace add", "plugin install", "plugin list", "marketplace list"])
-def test_a_command_that_fails_stops_and_can_be_redone(person, monkeypatch, command, capsys):
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        ("marketplace add", "Não consegui terminar"),
+        ("plugin install", "Não consegui terminar"),
+        ("plugin list", "Nada mudou no seu Mac"),
+        ("marketplace list", "Nada mudou no seu Mac"),
+    ],
+)
+def test_a_command_that_fails_stops_and_can_be_redone(person, monkeypatch, command, said, capsys):
     start = person.snapshot()
     monkeypatch.setenv("CLAUDE_FAKE", command)
     assert person.install() == 1
-    assert "Parei" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert said in err and INSTALL_COMMAND in err
     monkeypatch.delenv("CLAUDE_FAKE")
     assert person.install() == 0
     assert person.uninstall() == 0
@@ -144,9 +153,8 @@ def renamed(person):
     return person
 
 
-def test_installing_over_the_old_name_leaves_only_the_new_one(renamed, capsys):
+def test_installing_over_the_old_name_leaves_only_the_new_one(renamed):
     before = len(changes(renamed))
-    capsys.readouterr()
     assert renamed.install() == 0
     commands = [
         f"claude plugin uninstall {OLD_ID} --scope user",
@@ -154,10 +162,6 @@ def test_installing_over_the_old_name_leaves_only_the_new_one(renamed, capsys):
         f"claude plugin install {PLUGIN_ID} --scope user",
     ]
     assert changes(renamed)[before:] == commands
-    shown = capsys.readouterr().out
-    assert [shown.index(f"Rodar: {command}") for command in commands] == sorted(
-        shown.index(f"Rodar: {command}") for command in commands
-    )
     assert json.loads(renamed.settings.read_text())["enabledPlugins"] == {"meu@loja": True, PLUGIN_ID: True}
     assert sorted(path.name for path in renamed.plugin.iterdir()) == [".claude-plugin", "agentic-factory"]
     assert renamed.install() == 0
@@ -205,7 +209,7 @@ def test_uninstall_returns_the_settings_byte_by_byte(mac, text, capsys):
         f"claude plugin uninstall {PLUGIN_ID} --scope user",
         "claude plugin marketplace remove agentic-factory",
     ]
-    assert "idêntico" in capsys.readouterr().out
+    assert "voltaram a ser como eram" in capsys.readouterr().out
 
 
 def test_uninstall_keeps_later_edits(person, capsys):
@@ -268,20 +272,14 @@ def test_killed_at_any_write_of_the_claude_code(person, command, nth):
 # --------------------------------------------------------------------------- escolha do harness e pré-requisitos
 
 
-def test_codex_is_shown_as_future_and_cannot_be_marked(mac, answers: Callable[..., list[str]], capsys):
-    answers("2", "1", "", "1", "", "", "")  # o Codex, tira o Claude Code, Enter sem nada marcado, e volta
-    assert installer.install(mac.factory, mac.assets, []) == 0
+def test_codex_is_shown_as_future_and_cannot_be_marked(mac, answers: Callable[..., list[str]], capsys, monkeypatch):
+    monkeypatch.setenv("TERM", "dumb")
+    answers("", "2", "1", "", "1", "", "")  # a pasta, o Codex, tira o Claude Code, Enter sem nada marcado, e volta
+    assert screen.open_screen(mac.assets, lambda home: None) == 0
     shown = capsys.readouterr().out
-    assert "[ ] 2. Codex (em uma entrega futura)" in shown and "[x] 2." not in shown
+    assert "[ ] 2. Codex (em breve)" in shown and "[x] 2." not in shown
     assert "Marque pelo menos um" in shown
     assert mac.settings.exists() and not mac.codex.exists()
-
-
-def test_choosing_codex_fails_without_changing_anything(mac, capsys):
-    start = mac.snapshot()
-    assert mac.install("--yes", "--harness", "codex") == 1
-    assert "Codex: em uma entrega futura." in capsys.readouterr().err
-    assert mac.snapshot() == start and mac.calls == []
 
 
 STEPS = {"claude": "https://code.claude.com/docs/en/setup", "orca": "https://orca.dev"}
@@ -293,9 +291,10 @@ def test_missing_programs_are_listed_together_and_nothing_changes(mac, absent, c
         (mac.bin / name).unlink()
     start = mac.snapshot()
     assert mac.install() == 1
-    shown = capsys.readouterr()
-    assert {name for name, step in STEPS.items() if step in shown.out} == set(absent)
-    assert "Nada foi mudado" in shown.err
+    shown = capsys.readouterr().out
+    assert {name for name, step in STEPS.items() if step in shown} == set(absent)
+    assert "Nada mudou no seu Mac" in shown and INSTALL_COMMAND in shown
+    assert shown.count("✗") == len(absent) + 1  # e o da frase
     assert mac.snapshot() == start
     assert changes(mac) == [] and not any(call.startswith("uv") for call in mac.calls)
 
@@ -307,18 +306,18 @@ def test_claude_code_needs_the_minimum_version(mac, monkeypatch, version, code, 
     assert ("claude update" in capsys.readouterr().out) == bool(code)
 
 
-def test_install_and_doctor_never_call_the_gh(mac, capsys):
+def test_install_and_repair_never_call_the_gh(mac, capsys):
     """B-22. Um `gh` sem login não é citado nem consultado."""
     mac.fake("gh", "exit 1")
     assert mac.install() == 0
-    assert installer.doctor(mac.factory, mac.assets, None) == 0
+    assert mac.repair() == 0
     shown = capsys.readouterr()
     assert "GitHub" not in shown.out + shown.err
     assert not any(call.startswith("gh ") for call in mac.calls)
 
 
 def test_an_altered_factory_is_not_installed(mac, monkeypatch, capsys):
-    monkeypatch.setattr(installer, "kit_problems", lambda assets: ("team-factory/agents/tester-factory.md",))
+    monkeypatch.setattr(screen, "kit_problems", lambda assets: ("team-factory/agents/tester-factory.md",))
     start = mac.snapshot()
     assert mac.install() == 1
     assert INSTALL_COMMAND in capsys.readouterr().err

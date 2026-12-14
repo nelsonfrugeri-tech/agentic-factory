@@ -1,32 +1,27 @@
-"""Comando `factory`. A pessoa só digita os quatro primeiros; os outros são chamados pelo harness e pela factory.
+"""O executável interno da factory. A pessoa nunca o digita: quem chama é o `curl`, o harness e a própria factory.
 
-Os módulos pesados são importados dentro de cada comando: a ajuda responde na hora, e o servidor do agente não carrega
-o da pessoa. `mcp` e `mcp-agent` usam o stdout só para o protocolo; todo aviso vai para o stderr.
+Os módulos pesados são importados dentro de cada subcomando: a ajuda responde na hora, e o servidor do agente não
+carrega o da pessoa. `mcp` e `mcp-agent` usam o stdout só para o protocolo; todo aviso vai para o stderr.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Final
 
-from factory.assets import INSTALL_COMMAND, assets_dir, own_root
-from factory.contracts import FactoryError, PermanentError
-
-PASS_THROUGH: Final = ("install", "uninstall")  # têm as próprias opções
+from factory.assets import assets_dir, own_root
+from factory.contracts import INSTALL_COMMAND, FactoryError, PermanentError
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = _parser()
-    options, rest = parser.parse_known_args(argv)
-    if rest and options.command not in PASS_THROUGH:
-        parser.error(f"opção desconhecida: {' '.join(rest)}")
+    options = _parser().parse_args(argv)
     try:
-        return _run(options, rest)
+        return _run(options)
     except (FactoryError, OSError) as error:
         print(f"factory: {error}", file=sys.stderr)
         return 1
@@ -35,43 +30,29 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="factory", description="Fábrica de software com agentes de IA.")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="comando")
-    commands.add_parser("install", add_help=False, help="instala a factory neste Mac")
-    commands.add_parser("uninstall", add_help=False, help="tira a factory deste Mac")
-    doctor = commands.add_parser("doctor", help="diz o que falta e como resolver")
-    doctor.add_argument(
-        "--project", nargs="?", type=Path, const=Path(), metavar="PASTA", help="confere também o projeto; padrão: aqui"
-    )
-    commands.add_parser("home", help="mostra a pasta da factory")
-    commands.add_parser("mcp", help="uso interno: servidor da sua conversa")
-    agent = commands.add_parser("mcp-agent", help="uso interno: servidor de um agente")
+    parser = argparse.ArgumentParser(prog="factory", description="Uso interno da agentic-factory.")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="parte")
+    commands.add_parser("setup", help="a tela que o curl abre")
+    commands.add_parser("mcp", help="servidor da conversa")
+    agent = commands.add_parser("mcp-agent", help="servidor de um agente")
     agent.add_argument("step_id")
-    executor = commands.add_parser("executor", help="uso interno: conduz um run")
+    executor = commands.add_parser("executor", help="conduz um run")
     executor.add_argument("run_id")
     return parser
 
 
-def _run(options: argparse.Namespace, rest: Sequence[str]) -> int:
-    home, assets = _home(), assets_dir()
-    if options.command == "install":  # o único que roda sem raiz: é ele que pergunta qual será
+def _run(options: argparse.Namespace) -> int:
+    assets = assets_dir()
+    if options.command == "setup":  # o único que roda sem raiz: é a tela que pergunta qual será
         from factory import setup
 
-        return setup.install(home, assets, rest)
+        return setup.open_screen(assets, _check_data)
+    home = _home()
     if home is None:
         raise PermanentError(f"A factory não está instalada. Para instalar: {INSTALL_COMMAND}")
     os.environ["FACTORY_HOME"] = str(home)  # o executor e os comandos de entrega herdam
+    os.environ["PATH"] = f"{home / 'tools' / 'uv'}{os.pathsep}{os.environ.get('PATH', os.defpath)}"  # o uv da raiz
     match options.command:
-        case "home":
-            print(home)
-        case "uninstall":
-            from factory import setup
-
-            return setup.uninstall(home, assets, rest)
-        case "doctor":
-            from factory import setup
-
-            return setup.doctor(home, assets, options.project and options.project.absolute())
         case "mcp":
             from factory.wiring import serve_conversation
 
@@ -85,6 +66,18 @@ def _run(options: argparse.Namespace, rest: Sequence[str]) -> int:
 
             conduct_run(home, assets, options.run_id)
     return 0
+
+
+def _check_data(home: Path) -> None:
+    """Recusa, antes de instalar por cima, o registro que esta versão não sabe ler (B-28)."""
+    import sqlite3
+
+    from factory.registry.migration import look
+
+    path = home / "factory.db"
+    if path.exists():
+        with contextlib.suppress(sqlite3.Error):  # ocupado ou ilegível: quem diz é a conversa, ao abri-lo
+            look(path, timeout_s=5)
 
 
 def _home() -> Path | None:

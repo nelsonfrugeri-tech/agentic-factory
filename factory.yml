@@ -23,11 +23,7 @@ protected_paths:
   - AGENTS.md
   - CLAUDE.md
 delivery:
-  # Chama o uv direto, na raiz em uso: voltar atrás não pode depender do programa que quebrou.
-  install: >-
-    sh -euc 'UV_TOOL_DIR="$FACTORY_HOME/program" UV_PYTHON_INSTALL_DIR="$FACTORY_HOME/python"
-    uv tool install --force --link-mode copy --managed-python --python 3.14 --exclude-newer "7 days"
-    "git+https://github.com/nelsonfrugeri-tech/agentic-factory@{ref}";
-    "$FACTORY_HOME/program/agentic-factory/bin/factory" install --yes'
-  smoke: factory --help
+  # A factory não se instala sozinha no Mac da pessoa: quem instala é ela, pela tela do `curl` (spec 004).
+  install: ""
+  smoke: ""
   uninstall: ""

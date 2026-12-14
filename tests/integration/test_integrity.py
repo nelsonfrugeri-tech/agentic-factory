@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 from packaging_support import ROOT
 
-from factory.assets import kit_fix, kit_problems, kit_warning
-from factory.contracts import DecisionKind, RunState
+from factory.assets import kit_problems, kit_warning
+from factory.contracts import INSTALL_COMMAND, DecisionKind, RunState
 from tests.orchestrator import fakes
 from tests.orchestrator.fakes import Stuck, World
 
@@ -66,7 +66,7 @@ def test_every_difference_is_named(assets: Path, name: str, change: Callable[[Pa
     change(assets)
     assert kit_problems(assets) == (name,)
     warning = kit_warning(assets)
-    assert warning is not None and name in warning and kit_fix(assets) in warning
+    assert warning is not None and name in warning and INSTALL_COMMAND in warning
 
 
 def test_leftovers_of_python_and_finder_do_not_count(assets: Path) -> None:
@@ -97,7 +97,7 @@ def create(root: Path, assets: Path, **options: object) -> World:
 def refused(world: World, name: str) -> bool:
     (decision,) = world.person.open_decisions(world.run_id)
     assert decision.kind is DecisionKind.UNFORESEEN
-    return kit_fix(world.ports().assets) in decision.context and name in decision.context
+    return INSTALL_COMMAND in decision.context and name in decision.context
 
 
 @pytest.mark.parametrize(("name", "change"), CHANGES)

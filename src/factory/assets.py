@@ -5,12 +5,12 @@ from __future__ import annotations
 import base64
 import csv
 import hashlib
-import shlex
 import sys
 from pathlib import Path
 from typing import Final
 
-INSTALL_COMMAND: Final = "curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh"
+from factory.contracts import INSTALL_COMMAND
+
 KIT: Final = "factory/_assets/team-factory"
 
 
@@ -28,32 +28,15 @@ def own_root() -> Path | None:
     return prefix.parents[1] if ours else None
 
 
-def restore(assets: Path) -> str:
-    """O comando que repõe a mesma versão. Fora de uma raiz, é o de instalar.
-
-    --link-mode copy: com arquivo ligado ao cache do uv, editar o instalado muda o cache, e restaurar traria a mudança.
-    """
-    folders = assets.parents
-    if len(folders) < 7 or (folders[4].name, folders[5].name) != ("agentic-factory", "program"):
-        return INSTALL_COMMAND
-    program, python = (shlex.quote(str(folders[6] / name)) for name in ("program", "python"))
-    return (
-        f"UV_TOOL_DIR={program} UV_PYTHON_INSTALL_DIR={python} "
-        "uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory"
-    )
-
-
 def kit_problems(assets: Path) -> tuple[str, ...]:
     """Arquivos diferentes do wheel. Vazio: íntegro, ou repositório aberto, em que o git é a referência."""
     changed, extra = _compare(assets)
     return tuple(sorted(path.removeprefix("factory/_assets/") for path in changed | extra))
 
 
-def kit_fix(assets: Path) -> str:
-    """O comando que restaura. O uv repõe o que mudou ou faltou, mas não apaga arquivo que não é dele."""
-    changed, extra = _compare(assets)
-    commands = [shlex.join(["rm", *(str(assets.parents[1] / path) for path in sorted(extra))])] if extra else []
-    return " && ".join([*commands, restore(assets)] if changed or not commands else commands)
+def extra_files(assets: Path) -> tuple[Path, ...]:
+    """O que está no team-factory instalado e não veio no pacote."""
+    return tuple(assets.parents[1] / path for path in sorted(_compare(assets)[1]))
 
 
 def kit_warning(assets: Path) -> str | None:
@@ -64,7 +47,7 @@ def kit_warning(assets: Path) -> str | None:
     others = f" (e mais {len(problems) - 1})" if len(problems) > 1 else ""
     return (
         f"A factory não abriu o agente: {problems[0]}{others} está diferente da versão oficial.\n"
-        f"Para restaurar, rode no terminal: {kit_fix(assets)}\n"
+        f"Para restaurar, rode no terminal e escolha Consertar: {INSTALL_COMMAND}\n"
         "Depois, escolha tentar de novo."
     )
 

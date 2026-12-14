@@ -1,7 +1,7 @@
 # engine
 
 ## O que é
-O programa `factory`: o MCP, o executor, o registro, os adaptadores e as verificações. Usa `defaults/` e `infra/`, da
+O programa, só de uso interno: a tela do instalador, o MCP, o executor, o registro, os adaptadores e as verificações. Usa `defaults/` e `infra/`, da
 raiz do repositório. A divisão interna está em `docs/contracts.md`.
 
 ## Onde fica

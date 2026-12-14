@@ -13,7 +13,7 @@ from typing import Final
 from factory.contracts import PermanentError, TransientError
 from factory.setup.commands import run
 from factory.setup.files import PRIVATE_DIR, private_dir, sha256, write
-from factory.setup.program import find_uv, uv_env
+from factory.setup.program import uv_env, uv_path
 
 GITLEAKS_VERSION: Final = "8.30.1"
 GITLEAKS_URL: Final = f"https://github.com/gitleaks/gitleaks/releases/download/v{GITLEAKS_VERSION}/"
@@ -62,7 +62,7 @@ def install_gitleaks(home: Path) -> str:
     url, digest = gitleaks_source()
     archive = fetch(url)
     if sha256(archive) != digest:
-        raise PermanentError("O Gitleaks baixado não confere com o SHA-256 fixado. Nada foi instalado.")
+        raise PermanentError("O Gitleaks baixado não confere com o SHA-256 fixado. Parei antes de usá-lo.")
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         member = tar.extractfile("gitleaks")
         if member is None:
@@ -88,7 +88,7 @@ def fetch(url: str) -> bytes:
         if len(data) > MAX_DOWNLOAD:
             raise PermanentError("O arquivo baixado é maior do que o esperado.")
         return data
-    raise TransientError("Não consegui baixar o Gitleaks do GitHub. Confira a internet e rode de novo.")
+    raise TransientError("Não consegui baixar o Gitleaks do GitHub. Veja a sua internet.")
 
 
 def specify_ready(home: Path) -> bool:
@@ -105,9 +105,11 @@ def install_specify(home: Path) -> None:
     env = {**uv_env(home), "UV_TOOL_DIR": str(folder / "env"), "UV_TOOL_BIN_DIR": str(folder / "bin")}
     package = f"specify-cli=={SPECIFY_VERSION}"
     result = run(
-        [find_uv(), "tool", "install", "--force", "--no-config", "--exclude-newer", SPECIFY_AS_OF, package],
+        [str(uv_path(home)), "tool", "install", "--force", "--no-config", "--exclude-newer", SPECIFY_AS_OF, package],
         timeout=300,
         env=env,
     )
     if not result.ok or not specify_ready(home):
-        raise TransientError(f"Não consegui instalar o {package}: {result.error or 'ele não respondeu'}. Rode de novo.")
+        raise TransientError(
+            f"Não consegui instalar o {package}: {result.error or 'ele não respondeu'}. Veja a sua internet."
+        )
