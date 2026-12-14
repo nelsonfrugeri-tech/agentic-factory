@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 from factory.contracts import FactoryError, PermanentError, Redactor, TransientError, UnknownOutcomeError
-from factory.github.process import Done, run
+from factory.git.process import Done, run
 
 TIMEOUT_S: Final = 60
 READ_WAITS_S: Final = (0.5, 2.0)  # depois da última espera, a falha sobe e o run pausa

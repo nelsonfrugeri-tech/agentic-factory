@@ -46,6 +46,7 @@ def test_nosec_does_not_hide_and_leaves_a_sign(project: Project) -> None:
     assert blocking(result) == [("app/run.py", 5)]
     assert "ignorar esta linha" in result.findings[0].body
     assert any("app/run.py" in note and "não obedece" in note for note in result.notes)
+    assert not any("PR" in note for note in result.notes)
 
 
 def test_project_configuration_does_not_hide(project: Project) -> None:
@@ -60,6 +61,7 @@ def test_project_configuration_does_not_hide(project: Project) -> None:
     result = run(project)
     assert blocking(result) == [("app/run.py", 5)]
     assert any(".bandit" in note for note in result.notes)
+    assert not any("PR" in note for note in result.notes)
 
 
 @pytest.mark.parametrize("path", [".tox/run.py", "build.egg/run.py", "a b/é,x.py", "-r.py", "tool"])
@@ -73,7 +75,7 @@ def test_only_changed_lines_are_grave(project: Project) -> None:
     project.base = project.commit({"app/run.py": GRAVE})
     project.change({"app/run.py": GRAVE + "\n\nX = 1\n"})
     result = run(project)
-    assert result.findings == () and any("não mudou" in note for note in result.notes)
+    assert result.findings == () and any("esta branch não mudou" in note for note in result.notes)
 
 
 @pytest.mark.parametrize("bandit", [("/nao/existe",), ("false",), ("echo", "{}"), ("echo", "x")])

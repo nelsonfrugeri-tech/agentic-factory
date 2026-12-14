@@ -53,6 +53,7 @@ from factory.setup.harnesses import SERVER as SERVER_IN_SETUP
 
 NOW = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 SHA = "a" * 40
+BRANCH = "factory/setup-0123456789ab"
 CHOICE = AgentChoice("claude-code", "opus", "high")
 TEAM = TeamBuild(
     schema=1,
@@ -115,23 +116,23 @@ class FakeHistory:
 class FakeSetup:
     project: Path
     files: tuple[PlannedFile, ...] = (PlannedFile("factory.yml", "schema: 1\n", False),)
-    github: tuple[str, ...] = ("Exigir o CI antes do merge",)
+    github: str | None = "OWNER/REPO"
     applied: list[PreparationPlan] = field(default_factory=list)
 
     def diagnose(self, project_path: Path | None) -> Sequence[CheckItem]:
-        return [CheckItem("GitHub", project_path is None, "sem login", "Entre com o gh")]
+        return [CheckItem("Projeto", project_path is None, "sem CI", "Prepare")]
 
     def plan(self, project_path: Path) -> PreparationPlan:
-        return PreparationPlan("OWNER/REPO", self.project, "main", SHA, self.files, ("README.md",), self.github)
+        return PreparationPlan(self.github, self.project, "main", SHA, BRANCH, self.files, ("README.md",))
 
     def apply(self, plan: PreparationPlan) -> PreparationResult:
         self.applied.append(plan)
-        return PreparationResult("https://github.com/OWNER/REPO/pull/1", ())
+        return PreparationResult(plan.branch, ("junte a branch",))
 
 
 @dataclass
 class FakeWorkspace:
-    """Qual é a cópia principal. Com git de verdade: tests/github/test_project.py."""
+    """Qual é a cópia principal. Com git de verdade: tests/git/test_project.py."""
 
     main: Path
 
@@ -551,21 +552,22 @@ def test_prepare_shows_the_changes_and_waits_for_the_yes(room: Room) -> None:
         assert room.call("prepare_project", arguments, person)["ok"] is False
     assert room.setup.applied == []
     body = room.call("prepare_project", arguments, accept(aplicar=True))
-    assert body["data"]["pr_url"].endswith("/pull/1")
+    assert body["data"] == {"branch": BRANCH, "pending": ["junte a branch"]}
     message = room.forms[-1].message
-    assert "factory.yml" in message and "Exigir o CI" in message and "README.md" in message
+    assert "factory.yml" in message and BRANCH in message and "README.md" in message
+    assert "GitHub" not in message and "PR" not in message
 
 
 def test_prepared_project_needs_no_form(room: Room) -> None:
-    room.setup.files, room.setup.github = (), ()
+    room.setup.files = ()
     body = room.call("prepare_project", {"project_path": str(room.project)})
-    assert body["data"]["pr_url"] is None and room.setup.applied == []
+    assert body["data"]["branch"] is None and room.setup.applied == []
 
 
 def test_diagnose(room: Room) -> None:
     assert room.call("diagnose", {})["data"]["ready"] is True
     item = room.call("diagnose", {"project_path": str(room.project)})["data"]["items"][0]
-    assert item == {"name": "GitHub", "ok": False, "detail": "sem login", "fix": "Entre com o gh"}
+    assert item == {"name": "Projeto", "ok": False, "detail": "sem CI", "fix": "Prepare"}
     missing = room.call("diagnose", {"project_path": "/nao/existe"})
     assert missing["error"]["code"] == "invalid_input" and "/nao/existe" in missing["error"]["message"]
 
@@ -618,6 +620,13 @@ def test_status_links_the_pr_by_the_name_kept_in_the_draft(room: Room) -> None:
     room.executor.set_shas(room.executor.acquire(run_id), ShaPair(SHA, SHA), 7)
     links = room.call("run_status", {"run_id": run_id})["data"]["links"]
     assert links["pr"] == "https://github.com/OWNER/REPO/pull/7"
+
+
+def test_discovery_works_in_a_project_without_a_remote(room: Room) -> None:
+    room.setup.github = None
+    arguments = {"project_path": str(room.project), "idea": "listar os runs"}
+    run_id = room.call("start_discovery", arguments)["data"]["run_id"]
+    assert room.call("run_status", {"run_id": run_id})["data"]["links"]["pr"] is None
 
 
 def test_discovery_names_the_skill_and_hands_over_no_text(room: Room) -> None:

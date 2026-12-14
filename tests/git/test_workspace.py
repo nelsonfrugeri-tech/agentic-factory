@@ -3,20 +3,20 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from github_samples import FakeGitHub, commit, git
 
 from factory.contracts import PermanentError, ShaPair
-from factory.github import GitWorkspace
+from factory.git import GitWorkspace
+from tests.git.git_samples import Repo, commit, git
 
 
 @pytest.fixture
-def tree(hub: FakeGitHub) -> Path:
-    return hub.worktree("run-1", hub.base)
+def tree(repo: Repo) -> Path:
+    return repo.worktree("run-1", repo.base)
 
 
-def test_worktree_limpo_ignora_so_o_pedido(hub: FakeGitHub, tree: Path) -> None:
+def test_worktree_limpo_ignora_so_o_pedido(repo: Repo, tree: Path) -> None:
     space = GitWorkspace()
-    assert space.head(tree) == hub.base
+    assert space.head(tree) == repo.base
     assert space.is_clean(tree, ())
     (tree / ".factory-out").mkdir()
     (tree / ".factory-out" / "r.json").write_text("{}")
@@ -26,21 +26,21 @@ def test_worktree_limpo_ignora_so_o_pedido(hub: FakeGitHub, tree: Path) -> None:
     assert not space.is_clean(tree, (".factory-out",))
 
 
-def test_caminhos_alterados_com_renomeacao_e_acento(hub: FakeGitHub, tree: Path) -> None:
+def test_caminhos_alterados_com_renomeacao_e_acento(repo: Repo, tree: Path) -> None:
     git(tree, "mv", "app.py", "ação nova.py")
     sha = commit(tree, {"b.py": "b"})
-    assert sorted(GitWorkspace().changed_paths(tree, ShaPair(sha, hub.base))) == ["app.py", "ação nova.py", "b.py"]
+    assert sorted(GitWorkspace().changed_paths(tree, ShaPair(sha, repo.base))) == ["app.py", "ação nova.py", "b.py"]
 
 
-def test_spec_congelada_entra_uma_vez_e_nao_leva_o_resto(hub: FakeGitHub, tree: Path, tmp_path: Path) -> None:
+def test_spec_congelada_entra_uma_vez_e_nao_leva_o_resto(repo: Repo, tree: Path, tmp_path: Path) -> None:
     source = tmp_path / "spec.md"
     source.write_text("spec")
     (tree / "solto.py").write_text("não entra")
     space = GitWorkspace()
     first = space.commit_frozen_spec(tree, {"specs/003-x/spec.md": source})
-    assert first != hub.base
+    assert first != repo.base
     assert space.commit_frozen_spec(tree, {"specs/003-x/spec.md": source}) == first
-    assert space.changed_paths(tree, ShaPair(first, hub.base)) == ["specs/003-x/spec.md"]
+    assert space.changed_paths(tree, ShaPair(first, repo.base)) == ["specs/003-x/spec.md"]
 
 
 @pytest.mark.parametrize("name", ["../fora.md", "/abs.md", ".git/config", "link/spec.md", "arquivo-link"])
@@ -58,27 +58,27 @@ def test_spec_congelada_nao_sai_do_worktree(tree: Path, tmp_path: Path, name: st
     assert (outside / "alvo").read_text() == "original"
 
 
-def test_juntar_a_base(hub: FakeGitHub, tree: Path) -> None:
+def test_juntar_a_base(repo: Repo, tree: Path) -> None:
     space = GitWorkspace()
     mine = commit(tree, {"novo.py": "n"})
-    base = commit(hub.clone, {"base.py": "b"})
+    base = commit(repo.root, {"base.py": "b"})
     merged = space.merge_base_into(tree, base)
     assert merged not in (None, mine, base)
     assert (tree / "base.py").exists() and (tree / "novo.py").exists()
     assert space.merge_base_into(tree, base) == merged
 
 
-def test_conflito_desfaz_a_tentativa(hub: FakeGitHub, tree: Path) -> None:
+def test_conflito_desfaz_a_tentativa(repo: Repo, tree: Path) -> None:
     space = GitWorkspace()
     mine = commit(tree, {"app.py": "meu"})
-    base = commit(hub.clone, {"app.py": "dela"})
+    base = commit(repo.root, {"app.py": "dela"})
     assert space.merge_base_into(tree, base) is None
     assert space.head(tree) == mine and space.is_clean(tree, ())
 
 
-def test_juncao_interrompida_e_refeita(hub: FakeGitHub, tree: Path) -> None:
+def test_juncao_interrompida_e_refeita(repo: Repo, tree: Path) -> None:
     commit(tree, {"novo.py": "n"})
-    base = commit(hub.clone, {"base.py": "b"})
+    base = commit(repo.root, {"base.py": "b"})
     git(tree, "merge", "--no-commit", "--no-ff", base)
     assert GitWorkspace().merge_base_into(tree, base) is not None
     assert GitWorkspace().is_clean(tree, ())
@@ -89,22 +89,22 @@ def test_commit_ausente_nao_vira_conflito(tree: Path) -> None:
         GitWorkspace().merge_base_into(tree, "f" * 40)
 
 
-def test_nada_configurado_no_repositorio_executa(hub: FakeGitHub, tree: Path, tmp_path: Path) -> None:
+def test_nada_configurado_no_repositorio_executa(repo: Repo, tree: Path, tmp_path: Path) -> None:
     trap = tmp_path / "executou"
     command = f"touch {trap}; cat"
     for key in ("filter.x.clean", "filter.x.smudge", "filter.x.process", "merge.x.driver", "diff.x.textconv"):
-        git(hub.clone, "config", key, command)
+        git(repo.root, "config", key, command)
     for key in ("diff.external", "core.fsmonitor", "gpg.program", "core.pager", "core.editor"):
-        git(hub.clone, "config", key, command)
-    git(hub.clone, "config", "filter.x.required", "true")
-    git(hub.clone, "config", "commit.gpgSign", "true")
-    hooks = hub.clone / ".git" / "hooks"
+        git(repo.root, "config", key, command)
+    git(repo.root, "config", "filter.x.required", "true")
+    git(repo.root, "config", "commit.gpgSign", "true")
+    hooks = repo.root / ".git" / "hooks"
     hooks.mkdir(exist_ok=True)
     for name in ("pre-commit", "post-commit", "commit-msg", "pre-merge-commit", "post-merge", "reference-transaction"):
         (hooks / name).write_text(f"#!/bin/sh\ntouch {trap}\n")
         (hooks / name).chmod(0o755)
-    (hub.clone / ".git" / "info").mkdir(exist_ok=True)
-    (hub.clone / ".git" / "info" / "attributes").write_text("* filter=x diff=x merge=x\n")
+    (repo.root / ".git" / "info").mkdir(exist_ok=True)
+    (repo.root / ".git" / "info" / "attributes").write_text("* filter=x diff=x merge=x\n")
     trap.unlink(missing_ok=True)
 
     space = GitWorkspace()
@@ -113,15 +113,15 @@ def test_nada_configurado_no_repositorio_executa(hub: FakeGitHub, tree: Path, tm
     source.write_text("spec")
     sha = space.commit_frozen_spec(tree, {"app.py": source})
     space.is_clean(tree, ())
-    space.changed_paths(tree, ShaPair(sha, hub.base))
-    other = git(hub.clone, "commit-tree", f"{hub.base}^{{tree}}", "-p", hub.base, "-m", "outra")
+    space.changed_paths(tree, ShaPair(sha, repo.base))
+    other = git(repo.root, "commit-tree", f"{repo.base}^{{tree}}", "-p", repo.base, "-m", "outra")
     trap.unlink(missing_ok=True)
     space.merge_base_into(tree, other)
     space.head(tree)
     assert not trap.exists()
 
 
-def test_mudanca_rastreada_sem_commit_e_diferente_de_arquivo_solto(hub: FakeGitHub, tree: Path) -> None:
+def test_mudanca_rastreada_sem_commit_e_diferente_de_arquivo_solto(repo: Repo, tree: Path) -> None:
     space = GitWorkspace()
     (tree / "app.egg-info").mkdir()
     (tree / "app.egg-info" / "PKG-INFO").write_text("gerado")
@@ -131,7 +131,7 @@ def test_mudanca_rastreada_sem_commit_e_diferente_de_arquivo_solto(hub: FakeGitH
     assert space.uncommitted(tree) == ["app.py"]
 
 
-def test_arquivo_lido_do_commit_e_nao_da_pasta(hub: FakeGitHub, tree: Path) -> None:
+def test_arquivo_lido_do_commit_e_nao_da_pasta(repo: Repo, tree: Path) -> None:
     sha = commit(tree, {"uv.lock": "do commit\n", "ação nova.lock": "x"})
     (tree / "uv.lock").write_text("da pasta")
     space = GitWorkspace()
@@ -141,7 +141,7 @@ def test_arquivo_lido_do_commit_e_nao_da_pasta(hub: FakeGitHub, tree: Path) -> N
     assert space.file_at(tree, sha, "*.lock") is None
 
 
-def test_link_no_lugar_do_arquivo_nao_e_lido(hub: FakeGitHub, tree: Path) -> None:
+def test_link_no_lugar_do_arquivo_nao_e_lido(repo: Repo, tree: Path) -> None:
     (tree / "uv.lock").symlink_to("/etc/hosts")
     git(tree, "add", "--all")
     git(tree, "commit", "--quiet", "--message", "link")

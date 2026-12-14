@@ -1,12 +1,12 @@
-"""Monta a pasta que o reviewer-factory lê. O PR entra como dado: nenhum arquivo dele vira configuração do agente.
+"""Monta a pasta que o reviewer-factory lê. A mudança entra como dado: nenhum arquivo dela vira configuração do agente.
 
-Entrada, escrita por quem prepara o contexto (o orquestrador, depois de `GitHub.snapshot_pr`), em `ctx.work_dir`:
+Entrada, escrita por quem prepara o contexto (o orquestrador, com a cópia da mudança), em `ctx.work_dir`:
 
-    pr.diff             a diferença do PR
-    pr.md               título e corpo do PR (opcional)
+    pr.diff             a diferença entre a base e o head
+    pr.md               título e corpo do PR; só entra quando o run tem PR
     files/<caminho>     o conteúdo de cada arquivo alterado, no SHA do head
 
-Saída, em `ctx.input_dir`, com nomes neutros: nenhum caminho do PR vira nome de arquivo ali.
+Saída, em `ctx.input_dir`, com nomes neutros: nenhum caminho da mudança vira nome de arquivo ali.
 """
 
 from __future__ import annotations
@@ -56,13 +56,13 @@ def _required(path: Path, what: str) -> bytes:
 def _file_entries(ctx: VerificationContext) -> tuple[list[dict[str, object]], dict[str, bytes]]:
     paths = list(dict.fromkeys(ctx.changed_paths))
     if len(paths) > MAX_FILES:
-        raise PermanentError(f"PR com {len(paths)} arquivos alterados; o reviewer-factory aceita até {MAX_FILES}")
+        raise PermanentError(f"mudança com {len(paths)} arquivos; o reviewer-factory aceita até {MAX_FILES}")
     root = ctx.work_dir / "files"
     index: list[dict[str, object]] = []
     contents: dict[str, bytes] = {}
     for n, path in enumerate(paths, 1):
         if not safe_path(path):
-            raise PermanentError("caminho inseguro no PR")
+            raise PermanentError("caminho inseguro na mudança")
         file_id = f"{n:04d}"
         entry: dict[str, object] = {"id": file_id, "path": path, "status": "changed", "content": None}
         raw = None if is_lockfile(path, ctx.lockfile) else _read_regular(root / path, root)
@@ -98,10 +98,14 @@ def _is_text(raw: bytes) -> bool:
     return b"\x00" not in raw
 
 
+def has_coverage(ctx: VerificationContext) -> bool:
+    """Cobertura de outro commit vale o mesmo que nenhuma."""
+    return ctx.coverage.available and ctx.coverage.sha == ctx.shas.head
+
+
 def _coverage(ctx: VerificationContext) -> dict[str, object]:
-    cov = ctx.coverage
-    usable = cov.available and cov.sha == ctx.shas.head
-    lines = {path: list(nums) for path, nums in cov.uncovered_new_lines.items()} if usable else None
+    usable = has_coverage(ctx)
+    lines = {path: list(nums) for path, nums in ctx.coverage.uncovered_new_lines.items()} if usable else None
     return {"sha": ctx.shas.head, "available": usable, "uncovered_new_lines": lines}
 
 
@@ -112,20 +116,25 @@ def _scenarios(ctx: VerificationContext) -> bytes:
     return raw
 
 
-def build_tree(ctx: VerificationContext, pr: int) -> dict[str, bytes]:
-    diff = _required(ctx.work_dir / "pr.diff", "pr.diff")
+def _pr_text(ctx: VerificationContext) -> bytes:
     body = _read_regular(ctx.work_dir / "pr.md", ctx.work_dir)
-    index, contents = _file_entries(ctx)
     text = (body or b"(no title or body informed)").decode("utf-8", errors="replace")[:MAX_BODY_CHARS]
+    return (NO_AUTHORITY + text + "\n").encode()
+
+
+def build_tree(ctx: VerificationContext) -> dict[str, bytes]:
+    diff = _required(ctx.work_dir / "pr.diff", "pr.diff")
+    index, contents = _file_entries(ctx)
     tree = {
         "pr.diff": strip_lockfiles(diff, ctx.lockfile),
-        "pr.md": (NO_AUTHORITY + text + "\n").encode(),
         "spec.md": _required(ctx.frozen_dir / "spec.md", "spec.md congelado"),
         "scenarios.json": _scenarios(ctx),
         "coverage.json": canonical_json(_coverage(ctx)).encode(),
-        "index.json": canonical_json({"pr": pr, "sha": ctx.shas.head, "files": index}).encode(),
+        "index.json": canonical_json({"pr": ctx.run.pr, "sha": ctx.shas.head, "files": index}).encode(),
         **contents,
     }
+    if ctx.run.pr is not None:
+        tree["pr.md"] = _pr_text(ctx)
     if sum(len(v) for v in tree.values()) > MAX_TOTAL_BYTES:
         raise PermanentError(f"entrada do reviewer-factory maior que {MAX_TOTAL_BYTES} bytes")
     return tree
@@ -150,5 +159,5 @@ def sync_tree(root: Path, tree: Mapping[str, bytes]) -> None:
             target.write_bytes(data)
 
 
-def build_input(ctx: VerificationContext, pr: int) -> None:
-    sync_tree(ctx.input_dir, build_tree(ctx, pr))
+def build_input(ctx: VerificationContext) -> None:
+    sync_tree(ctx.input_dir, build_tree(ctx))

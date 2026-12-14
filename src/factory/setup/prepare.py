@@ -1,4 +1,4 @@
-"""Preparação do projeto da pessoa: planeja com leitura e entrega por PR."""
+"""Preparação do projeto da pessoa: planeja com leitura e entrega em uma branch local."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Final
@@ -15,18 +15,16 @@ import yaml
 
 from factory.assets import assets_dir
 from factory.contracts import (
-    REQUIRED_CHECK,
     CheckItem,
     Clock,
     FactoryConfig,
-    GitHub,
     PermanentError,
     PlannedFile,
     PreparationPlan,
     PreparationResult,
-    UnknownOutcomeError,
+    Workspace,
 )
-from factory.setup.checks import LOGIN, MISSING_SCOPE, github_check, machine_checks, project_checks
+from factory.setup.checks import machine_checks, project_checks
 from factory.setup.commands import run
 from factory.setup.files import private_dir, sha256
 from factory.setup.project import (
@@ -37,8 +35,7 @@ from factory.setup.project import (
     config_notes,
     coverage_command,
     detect,
-    git,
-    github_project,
+    github_name,
     repository_root,
 )
 from factory.setup.tools import SPECIFY_VERSION, specify_path, specify_python
@@ -47,7 +44,6 @@ AGENTS_PATH: Final = "AGENTS.md"
 MANIFEST_PATH: Final = ".factory/managed.json"
 MANAGED_VERSION: Final = 1
 TITLE: Final = "Preparar o projeto para a agentic-factory"
-AUTHOR: Final = ("agentic-factory", "agentic-factory@localhost.invalid")
 TEMPLATES: Final = assets_dir() / "project-kit"
 _TIMESTAMP: Final = re.compile(r'"20\d\d-\d\d-\d\dT[\d:.]+(?:\+00:00|Z)"')
 _BLOCK: Final = re.compile(
@@ -58,33 +54,25 @@ _BLOCK: Final = re.compile(
 class FactorySetup:
     """Implementa ProjectSetup."""
 
-    def __init__(self, home: Path, assets: Path, github: GitHub, clock: Clock) -> None:
+    def __init__(self, home: Path, assets: Path, workspace: Workspace, clock: Clock) -> None:
         self._home = home
         self._assets = assets
-        self._github = github
+        self._workspace = workspace
         self._clock = clock
 
     # ----------------------------------------------------------------------- diagnóstico
 
     def diagnose(self, project_path: Path | None) -> Sequence[CheckItem]:
-        github = github_check()
-        problems = self._github.auth_problems()
-        if github.ok and problems:
-            github = CheckItem(github.name, False, "; ".join(problems), LOGIN)
-        return [
-            *machine_checks(self._home, self._assets),
-            github,
-            *(project_checks(project_path) if project_path else []),
-        ]
+        return [*machine_checks(self._home, self._assets), *(project_checks(project_path) if project_path else [])]
 
     # ----------------------------------------------------------------------- plano
 
     def plan(self, project_path: Path) -> PreparationPlan:
         root = repository_root(project_path)
-        project_id = github_project(root)
-        base_branch, base_sha = self._base(root, project_id)
+        name = github_name(root)
+        base_branch, base_sha = self._base(root)
         tree = Tree.load(root, base_sha)
-        config = detect(tree, project_id, base_branch)
+        config = detect(tree, name, base_branch)
 
         wanted = {CONFIG_PATH: _config_text(config), CI_PATH: _ci_text(config, coverage_command(tree))}
         wanted.update(self._spec_kit())
@@ -96,29 +84,26 @@ class FactorySetup:
             files.append(agents)
         workflows = [path for path in tree.entries if path.startswith(".github/workflows/")]
         changed = {item.path for item in files}
+        # O nome vem da base e do conteúdo: o mesmo plano acha a mesma branch.
+        content = json.dumps([base_sha, [[item.path, item.content] for item in files]], ensure_ascii=False)
         return PreparationPlan(
-            project_id=project_id,
+            github_name=name,
             project_path=root,
             base_branch=base_branch,
             base_sha=base_sha,
+            branch=f"factory/setup-{sha256(content.encode())[:12]}",
             files=tuple(files),
             kept=tuple(sorted({*kept, *workflows} - changed - _unchanged(tree, wanted))),
-            github_changes=(
-                f"Abrir um PR para `{base_branch}`. Nada é escrito direto nela.",
-                f"Se `{base_branch}` não tem proteção: exigir PR atualizado com a base e o check `{REQUIRED_CHECK}` "
-                "aprovado, inclusive de administradores. PRs já abertos também passam a precisar do check.",
-                f"Se `{base_branch}` já tem proteção: só acrescentar essas duas exigências.",
-                "Permitir squash merge no repositório.",
-            ),
         )
 
-    def _base(self, root: Path, project_id: str) -> tuple[str, str]:
-        for branch in base_candidates(root):
-            sha = self._github.branch_head(project_id, branch)
-            if sha is not None:
+    def _base(self, root: Path) -> tuple[str, str]:
+        """Uma branch local. Sem nome conhecido, vale aquela em que a pessoa está, e o form a mostra."""
+        for branch in (*base_candidates(root), self._workspace.current_branch(root)):
+            sha = self._workspace.branch_head(root, branch) if branch else None
+            if branch and sha:
                 return branch, sha
         raise PermanentError(
-            f"Não achei a branch principal de {project_id} no GitHub. Publique a `main` e peça de novo."
+            "Não achei a branch principal deste projeto. Faça o primeiro commit na `main` e peça de novo."
         )
 
     def _spec_kit(self) -> dict[str, str]:
@@ -166,38 +151,17 @@ class FactorySetup:
     # ----------------------------------------------------------------------- entrega
 
     def apply(self, plan: PreparationPlan) -> PreparationResult:
-        problems = self._github.auth_problems()
-        if problems:
-            raise PermanentError(f"O GitHub ainda não está pronto: {'; '.join(problems)}. {LOGIN}")
-        check = github_check()
-        if check.detail.startswith(MISSING_SCOPE):  # sem o escopo `workflow`, o GitHub recusa o push do CI
-            raise PermanentError(f"O GitHub ainda não está pronto: {check.detail}. {check.fix}")
-        url = self._open_pr(plan) if plan.files else None
-        pending = list(self._github.configure_repository(plan.project_id, plan.base_branch, REQUIRED_CHECK))
-        if url is not None:
-            pending = ["Revise o PR e faça o merge. A primeira feature começa depois dele.", *pending]
-            pending += _notes(plan)
-        return PreparationResult(url, tuple(pending))
-
-    def _open_pr(self, plan: PreparationPlan) -> str:
-        """O nome da branch vem do conteúdo: o mesmo plano acha o mesmo PR."""
-        content = json.dumps([[item.path, item.content] for item in plan.files], ensure_ascii=False)
-        branch = f"factory/setup-{sha256(content.encode())[:12]}"
-        existing = self._github.find_pr(plan.project_id, branch)
-        if existing is not None and existing.open:
-            return existing.url
-        if self._github.branch_head(plan.project_id, branch) is None:
-            with self._work_dir() as name:
-                source = Path(name) / "project.git"
-                sha = _commit(plan, source, branch)
-                self._github.push(plan.project_id, source, sha, branch)
-        try:
-            return self._github.open_pr(plan.project_id, branch, plan.base_branch, TITLE, _pr_body(plan)).url
-        except UnknownOutcomeError:
-            opened = self._github.find_pr(plan.project_id, branch)
-            if opened is None or not opened.open:
-                raise
-            return opened.url
+        if not plan.files:
+            return PreparationResult(None, ())
+        branch, base = plan.branch, plan.base_branch
+        if self._workspace.branch_head(plan.project_path, branch) is None:
+            files = {item.path: item.content.encode() for item in plan.files}
+            self._workspace.commit_files(plan.project_path, plan.base_sha, files, branch, TITLE)
+        adopt = (
+            f"Veja o que entra com `git diff {base}...{branch}`. Para aceitar, na `{base}`, rode `git merge {branch}`. "
+            "A primeira feature começa depois disso."
+        )
+        return PreparationResult(branch, (adopt, *_notes(plan)))
 
 
 # --------------------------------------------------------------------------- o que muda e o que fica
@@ -306,74 +270,8 @@ def _agents_block(config: FactoryConfig) -> str:
     return f"<!-- factory:begin v{MANAGED_VERSION} sha256={sha256(body.encode())} -->\n{body}<!-- factory:end -->\n"
 
 
-def _pr_body(plan: PreparationPlan) -> str:
-    changed = [item.path for item in plan.files if item.replaces]
-    return _template(
-        "pr-body.md",
-        SPECKIT=SPECIFY_VERSION,
-        CHANGED=_bullets(f"`{path}`" for path in changed),
-        KEPT=_bullets(f"`{path}`" for path in plan.kept),
-        NOTES=_bullets(_notes(plan)),
-    )
-
-
-def _bullets(items: Iterable[str]) -> str:
-    return "\n".join(f"- {item}" for item in items) or "Nenhum."
-
-
 def _notes(plan: PreparationPlan) -> list[str]:
     text = next((item.content for item in plan.files if item.path == CONFIG_PATH), None)
     if text is None:
         return []
     return config_notes(yaml.safe_load(text))
-
-
-# --------------------------------------------------------------------------- commit
-
-
-def _commit(plan: PreparationPlan, repository: Path, branch: str) -> str:
-    """Commit em repositório próprio, que só lê os objetos do repositório da pessoa.
-
-    Sem checkout: nenhum hook, filtro ou arquivo dela é executado ou alterado. Mesma entrada, mesmo SHA.
-    """
-    objects = git(plan.project_path, "rev-parse", "--path-format=absolute", "--git-path", "objects").text.rstrip("\n")
-    repository.mkdir()
-    isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-
-    def own(*args: str, stdin: bytes = b"", env: Mapping[str, str] | None = None) -> str:
-        result = git(repository, *args, env={**isolated, **(env or {})}, stdin=stdin)
-        if not result.ok:
-            raise PermanentError(f"Não consegui montar o commit da preparação: {result.error}.")
-        return result.text.strip()
-
-    own("init", "--bare", "--quiet", ".")
-    (repository / "objects" / "info" / "alternates").write_text(f"{objects}\n", encoding="utf-8")
-    own("read-tree", plan.base_sha)
-    modes = {}
-    for row in own("ls-files", "-s", "-z").split("\0"):  # "<modo> <blob> <estágio>\t<caminho>"
-        meta, _, path = row.partition("\t")
-        modes[path] = meta.split(" ")[0]
-    rows = []
-    for item in plan.files:
-        _check_path(item.path)
-        blob = own("hash-object", "-w", "--stdin", stdin=item.content.encode())
-        mode = modes.get(item.path, "100755" if item.content.startswith("#!") else "100644")
-        rows.append(f"{mode} {blob}\t{item.path}")
-    own("update-index", "-z", "--index-info", stdin="".join(f"{row}\0" for row in rows).encode())
-    date = own("show", "-s", "--format=%cI", plan.base_sha)
-    name, email = AUTHOR
-    identity = {
-        f"GIT_{who}_{key}": value
-        for who in ("AUTHOR", "COMMITTER")
-        for key, value in (("NAME", name), ("EMAIL", email), ("DATE", date))
-    }
-    tree = own("write-tree")
-    sha = own("commit-tree", tree, "-p", plan.base_sha, "-m", TITLE, env=identity)
-    own("update-ref", f"refs/heads/{branch}", sha)
-    return sha
-
-
-def _check_path(path: str) -> None:
-    parts = path.split("/")
-    if path.startswith("/") or {"", ".", "..", ".git"} & {part.lower() for part in parts}:
-        raise PermanentError(f"Caminho inválido na preparação: {path}")

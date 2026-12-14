@@ -9,7 +9,8 @@ Fonte dos tipos: [`src/factory/contracts.py`](../src/factory/contracts.py). Moti
 |---|---|---|---|
 | `src/factory/contracts.py` | T2; depois T8 | tipos e interfaces | tudo |
 | `src/factory/registry/` | T3 | SQLite e trava | `PersonRegistry`, `AgentRegistry`, `ExecutorRegistry` |
-| `src/factory/github/` | T3 | `gh`, espelho git, push, PR, CI e merge | `GitHub`, `Workspace` |
+| `src/factory/git/` | T3 | git local: ler o repositório da pessoa, criar branch `factory/*`, worktree e cópia da mudança | `Workspace` |
+| `src/factory/github/` | T3 | `gh`, espelho git, push, PR, CI e merge; sai no commit 3.5 | `GitHub` |
 | `src/factory/orchestrator/` | T3 | estados, limites, retomada, advisor-factory, entrega local | `ExecutorLauncher`, `run_executor(ports, run_id)` |
 | `src/factory/adapters/` | T4 | Claude Code, Orca e Langfuse | `Harness`, `Orca`, `History` |
 | `src/factory/guards/` | T4 | acessos, sites, dependências, cobertura, segredos | `DependencyGuard`, `SecretScanner`, `Redactor`, regra de acesso |
@@ -43,13 +44,14 @@ def open_agent_registry(home: Path, step_id: str, clock: Clock) -> AgentRegistry
 def open_executor_registry(home: Path, clock: Clock) -> ExecutorRegistry: ...
 
 
+# git
+class GitWorkspace:  # Workspace
+    def __init__(self, git: str = "git") -> None: ...
+
+
 # github
 class GhCli:  # GitHub
     def __init__(self, home: Path, redactor: Redactor, gh: str = "gh", git: str = "git") -> None: ...
-
-
-class GitWorkspace:  # Workspace
-    def __init__(self, git: str = "git") -> None: ...
 
 
 # orchestrator
@@ -133,7 +135,7 @@ def serve_agent(registry: AgentRegistry, history: History, project_id: str) -> N
 
 # setup
 class FactorySetup:  # ProjectSetup
-    def __init__(self, home: Path, assets: Path, github: GitHub, clock: Clock) -> None: ...
+    def __init__(self, home: Path, assets: Path, workspace: Workspace, clock: Clock) -> None: ...
 
 
 def install(
@@ -188,6 +190,7 @@ digita os quatro primeiros; os outros são chamados pelo harness ou pela própri
 | `security`, `verify` | `documents` |
 | `mcp_server`, `setup`, `orchestrator` | `documents` |
 | `setup`, `orchestrator` | também `assets` |
+| `github` | `git`, até sair no commit 3.5 |
 | `cli` | todos |
 
 Todo o resto é proibido e chega por parâmetro. Em especial:
@@ -697,7 +700,7 @@ Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "mes
 | Tool | Entrada | Saída | Form | Erros próprios |
 |---|---|---|---|---|
 | `diagnose` | `project_path?` | itens, situação e como resolver | não | |
-| `prepare_project` | `project_path` | URL do PR e pendências | sim, com o que vai mudar | `not_confirmed` |
+| `prepare_project` | `project_path` | branch local criada e o que falta a pessoa fazer | sim, com o que vai mudar | `not_confirmed` |
 | `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `skill` (`agentic-factory:discovery`, o roteiro que a conversa segue) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
 | `check_plan` | `run_id` | problemas por arquivo | não | |
 | `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: aprovar, time e dois gates | `not_confirmed`, `stale_subject` |
@@ -742,7 +745,7 @@ $FACTORY_HOME/
 ├── backups/                           cópias do instalador e do registro antigo, `factory.db.v1-<data>-<sufixo>`
 ├── install.json                       o que o instalador pôs, com hash
 ├── tools/                             Gitleaks e specify-cli
-├── setup/                             repositório próprio da preparação de projetos
+├── setup/                             pasta temporária em que o spec-kit gera os arquivos do projeto
 ├── claude-plugin/                     marketplace local e plugin da conversa, gerados
 ├── mirrors/<owner>__<repo>.git        espelho usado no push
 ├── deliveries/<owner>__<repo>.json    última versão que funcionou, para voltar atrás

@@ -22,7 +22,7 @@ _REVIEW_SCHEMA: Final[dict[str, Any]] = {
     "required": ["schema_version", "pr", "sha", "decision", "summary", "findings"],
     "properties": {
         "schema_version": {"type": "integer", "enum": [REVIEW_SCHEMA_VERSION]},
-        "pr": {"type": "integer", "minimum": 1},
+        "pr": {"type": ["integer", "null"], "minimum": 1},  # null: run sem PR
         "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
         "decision": {"type": "string", "enum": ["approve", "reject"]},
         "summary": {"type": "string", "minLength": 1, "maxLength": 1500},
@@ -60,14 +60,17 @@ def _type_ok(value: object, expected: str) -> bool:
         return isinstance(value, list)
     if expected == "object":
         return isinstance(value, dict)
+    if expected == "null":
+        return value is None
     raise Invalid(f"o schema usa o tipo {expected}, que o validador não conhece")
 
 
 def check_schema(value: object, schema: dict[str, Any], path: str = "$") -> None:
     """Subconjunto de JSON Schema: type, enum, pattern, tamanhos, minimum, maxItems, required e properties."""
-    expected = schema.get("type")
-    if expected and not _type_ok(value, expected):
-        raise Invalid(f"{path}: esperava {expected}")
+    expected = schema.get("type", [])
+    types = expected if isinstance(expected, list) else [expected]
+    if types and not any(_type_ok(value, name) for name in types):
+        raise Invalid(f"{path}: esperava {' ou '.join(types)}")
     if "enum" in schema and value not in schema["enum"]:
         raise Invalid(f"{path}: valor fora de {schema['enum']}")
     if isinstance(value, str):

@@ -1,4 +1,4 @@
-"""Git em um repositório onde um agente escreve. Nada do que ele gravou ali pode virar comando nosso."""
+"""Git em um repositório da pessoa, onde um agente escreve. Nada do que está configurado ali vira comando nosso."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Final
 
 from factory.contracts import PermanentError, TransientError
-from factory.github.process import Done, run
+from factory.git.process import Done, run
 
 LOCAL_TIMEOUT_S: Final = 30
+WRITABLE_PREFIX: Final = "factory/"  # as branches do run e da preparação; nenhuma outra é escrita
 IDENTITY: Final = {
     f"GIT_{who}_{key}": value
     for who in ("AUTHOR", "COMMITTER")
@@ -24,7 +25,14 @@ _NEUTRAL: Final = (
     "core.alternateRefsCommand=true",
     "core.editor=false",
     "core.pager=cat",
+    "core.quotePath=false",
+    "core.splitIndex=false",  # o índice dividido deixa um arquivo a mais no .git da pessoa
     "commit.gpgSign=false",
+    "i18n.commitEncoding=UTF-8",
+    "merge.autoStash=false",
+    "merge.ff=true",
+    "merge.verifySignatures=false",
+    "rerere.enabled=false",
     "gc.auto=0",
     "maintenance.auto=false",
     "submodule.recurse=false",
@@ -48,14 +56,19 @@ class SafeGit:
         self._git = git
 
     def run(
-        self, repository: Path, *args: str, timeout_s: float = LOCAL_TIMEOUT_S, env: Mapping[str, str] | None = None
+        self,
+        repository: Path,
+        *args: str,
+        timeout_s: float = LOCAL_TIMEOUT_S,
+        env: Mapping[str, str] | None = None,
+        stdin: bytes = b"",
     ) -> Done:
         options = [part for option in (*_NEUTRAL, *self._drivers(repository)) for part in ("-c", option)]
         argv = [self._git, "-C", str(repository), *options, *args]
-        return run(argv, {**clean_env(), **(env or {})}, timeout_s)
+        return run(argv, {**clean_env(), **(env or {})}, timeout_s, stdin)
 
-    def text(self, repository: Path, *args: str, env: Mapping[str, str] | None = None) -> str:
-        return checked(self.run(repository, *args, env=env), args).text
+    def text(self, repository: Path, *args: str, env: Mapping[str, str] | None = None, stdin: bytes = b"") -> str:
+        return checked(self.run(repository, *args, env=env, stdin=stdin), args).text
 
     def _drivers(self, repository: Path) -> Sequence[str]:
         """Filtros e drivers têm nome livre. Por isso é preciso ler os nomes para poder anulá-los."""
@@ -87,6 +100,7 @@ def clean_env() -> dict[str, str]:
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_OPTIONAL_LOCKS": "0",  # sem isto, `git status` regrava o índice da pessoa
     }
 
 

@@ -17,9 +17,7 @@ from factory.assets import INSTALL_COMMAND, kit_fix, kit_problems
 from factory.contracts import FactoryError, PermanentError
 from factory.setup import harnesses
 from factory.setup.checks import (
-    github_check,
     is_macos,
-    logged_in,
     machine_checks,
     missing_programs,
     project_checks,
@@ -110,7 +108,6 @@ def install(home: Path | None, assets: Path, argv: Sequence[str]) -> int:
     if langfuse_env(plan.home).exists():
         kit = installed_assets(plan.home) or assets
         print(f"Para ligar o histórico, com o Docker aberto: {start_command(plan.home, kit)}")
-    print("\n" + render([github_check()]))
     return 0
 
 
@@ -134,11 +131,10 @@ def _plan(given: Path | None, assets: Path, options: argparse.Namespace, person:
     state = load_state(home) or State(made_home=not home_names(home))
     ready = langfuse_env(home).exists()
     history = ready or options.history or (person and _wants_history(numbers))
-    login = person and not logged_in() and _wants_login(numbers)
     # Senha nova não abre histórico antigo: os volumes do Docker guardam a senha de quando foram criados.
     blocked = history and not ready and has_old_history(assets)
     actions = _install_actions(home, assets, chosen, state, history and not blocked)
-    return Plan(home, [*actions, *_last_actions(login)], blocked)
+    return Plan(home, [*actions, *_last_actions()], blocked)
 
 
 def _show(plan: Plan, assets: Path) -> None:
@@ -216,11 +212,6 @@ def _wants_history(numbers: Iterator[int]) -> bool:
     return choose_one([Option("Agora não"), Option("Sim, e ele usa o Docker")]) == 1
 
 
-def _wants_login(numbers: Iterator[int]) -> bool:
-    print(f"\n{next(numbers)}. Entrar no GitHub agora?")
-    return choose_one([Option("Sim, pelo navegador"), Option("Depois")]) == 0
-
-
 # --------------------------------------------------------------------------- ações
 
 
@@ -282,7 +273,7 @@ def _program_action(home: Path, assets: Path) -> Action | None:
     )
 
 
-def _last_actions(login: bool) -> list[Action]:
+def _last_actions() -> list[Action]:
     """O que muda fora da raiz e não impede o uso da factory."""
     actions, folder = [], bin_dir()
     if str(folder) not in os.environ.get("PATH", "").split(os.pathsep):
@@ -293,29 +284,12 @@ def _last_actions(login: bool) -> list[Action]:
                 _update_shell,
             )
         )
-    if login:
-        actions.append(
-            Action(
-                "Entrar no GitHub, pelo navegador.\n"
-                "   O `gh` pode fazer perguntas próprias, como usar esse login também no git",
-                _log_in,
-            )
-        )
     return actions
 
 
 def _update_shell() -> None:
     if subprocess.run([find_uv(), "tool", "update-shell"], check=False).returncode != 0:
         print("   Não consegui. Depois, rode no terminal: uv tool update-shell")
-
-
-def _log_in() -> None:
-    """Com o terminal da pessoa. O token fica com o `gh`. Desistir aqui não desfaz a instalação."""
-    argv = ["gh", "auth", "login", "--hostname", "github.com", "--web", "--git-protocol", "https"]
-    try:
-        subprocess.run([*argv, "--scopes", "workflow"], check=False)
-    except KeyboardInterrupt:
-        print()
 
 
 def _plugin_action(home: Path, assets: Path, found: Found, server: Server, state: State) -> Action | None:
@@ -480,7 +454,7 @@ def _run_alive(home: Path) -> bool:
 
 
 def doctor(home: Path, assets: Path, project: Path | None) -> int:
-    items = [*machine_checks(home, assets), github_check(), *(project_checks(project) if project else [])]
+    items = [*machine_checks(home, assets), *(project_checks(project) if project else [])]
     print(render(items))
     return 0 if all(item.ok for item in items) else 1
 

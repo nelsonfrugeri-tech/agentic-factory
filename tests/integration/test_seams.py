@@ -64,6 +64,7 @@ def test_every_module_hashes_a_verdict_the_same_way() -> None:
 def test_modules_import_only_what_the_contract_allows(module: str) -> None:
     allowed = {"contracts", module} | ({"documents"} if module in DOCUMENTS_READERS else set())
     allowed |= {"assets"} if module in ASSETS_READERS else set()
+    allowed |= {"git"} if module == "github" else set()  # os dois convivem até o commit 3.5
     for path in (SOURCE / module).rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = [node.module or ""] if isinstance(node, ast.ImportFrom) else []

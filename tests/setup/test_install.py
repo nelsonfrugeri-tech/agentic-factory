@@ -336,7 +336,6 @@ def test_home_is_private_and_secrets_are_not_shown(mac, capsys):
     output = capsys.readouterr()
     for key in ("ENCRYPTION_KEY", "LANGFUSE_SECRET_KEY", "POSTGRES_PASSWORD"):
         assert env[key] not in output.out + output.err
-    assert "gho_SEGREDO" not in output.out + output.err
     before = (mac.factory / "secrets" / "langfuse.env").read_bytes()
     mac.install()
     assert (mac.factory / "secrets" / "langfuse.env").read_bytes() == before

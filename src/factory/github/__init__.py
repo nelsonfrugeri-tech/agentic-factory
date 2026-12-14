@@ -1,6 +1,5 @@
-"""GitHub e git. É o único módulo que usa a credencial da pessoa."""
+"""GitHub. É o único módulo que usa a credencial da pessoa, e sai no commit 3.5."""
 
 from factory.github.cli import GhCli
-from factory.github.workspace import GitWorkspace
 
-__all__ = ["GhCli", "GitWorkspace"]
+__all__ = ["GhCli"]

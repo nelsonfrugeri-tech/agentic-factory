@@ -147,7 +147,7 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
     def ask_preparation(
         ctx: Context[Any, Any], plan: Annotated[PreparationPlan, Resolve(wanted_changes)]
     ) -> Elicit[forms.ConfirmPreparation] | None:
-        if not plan.files and not plan.github_changes:
+        if not plan.files:
             return None
         subject = hashlib.sha256(json.dumps(plain(plan), sort_keys=True).encode()).hexdigest()
         return forms.ask(ctx, hook_check, forms.preparation_message(plan, subject), forms.ConfirmPreparation)
@@ -158,17 +158,18 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
         plan: Annotated[PreparationPlan, Resolve(wanted_changes)],
         answer: Annotated[ElicitationResult[forms.ConfirmPreparation], Resolve(ask_preparation)],
     ) -> Data:
-        """Prepara um projeto para usar a factory: abre um PR com os arquivos necessários e configura o GitHub.
+        """Prepara um projeto para usar a factory: cria uma branch local com os arquivos necessários.
 
         Use quando a pessoa disser "prepare este projeto", "configure a factory aqui" ou quando diagnose mostrar que o
-        projeto não está pronto. Um formulário mostra tudo o que vai mudar, e nada muda sem o sim da pessoa.
+        projeto não está pronto. Um formulário mostra tudo o que vai entrar, e nada muda sem o sim da pessoa. Quem junta
+        a branch é a pessoa: mostre a ela o que vier em pending.
         """
-        if not plan.files and not plan.github_changes:
-            return ok(pr_url=None, pending=(), message="O projeto já está preparado.")
+        if not plan.files:
+            return ok(branch=None, pending=(), message="O projeto já está preparado.")
         if not forms.accepted(answer, forms.ConfirmPreparation).aplicar:
             raise ToolFailure(ErrorCode.NOT_CONFIRMED, "Você não marcou a autorização. Nada mudou no projeto.")
         result = desk.setup.apply(plan)
-        return ok(pr_url=result.pr_url, pending=result.pending)
+        return ok(branch=result.branch, pending=result.pending)
 
 
 # --------------------------------------------------------------------------- plano
@@ -205,7 +206,8 @@ def _add_plan_tools(server: PersonServer, desk: Desk, hook_check: forms.HookChec
             project = desk.registry.save_project(root, first_commit)
             # Até a etapa 6 da spec 004, o objetivo é a ideia como a pessoa a disse.
             run = desk.registry.create_draft(project.project_id, plan.project_path, feature, idea, plan.base_branch)
-        desk.remember_github(run.run_id, plan.project_id)
+        if plan.github_name is not None:
+            desk.remember_github(run.run_id, plan.github_name)
         notes = [_MOVED.format(before.path, root)] if before and before.path != root else []
         notes += [_NOT_READY] if plan.files else []
         return ok(

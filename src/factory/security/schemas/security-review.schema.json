@@ -4,7 +4,7 @@
   "required": ["schema_version", "pr", "sha", "summary", "findings", "results"],
   "properties": {
     "schema_version": {"type": "integer", "enum": [1]},
-    "pr": {"type": "integer", "minimum": 1},
+    "pr": {"type": ["integer", "null"], "minimum": 1},
     "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "summary": {"type": "string", "minLength": 1, "maxLength": 1500},
     "findings": {

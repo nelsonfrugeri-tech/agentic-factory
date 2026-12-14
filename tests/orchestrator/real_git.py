@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from factory.contracts import AgentFinish, AgentTask, CommandResult, Finding, ShaPair
-from factory.github import GitWorkspace
+from factory.git import GitWorkspace
 from factory.orchestrator import Ports, SubprocessRunner
 from factory.registry import open_agent_registry
 from tests.github import github_samples as hub

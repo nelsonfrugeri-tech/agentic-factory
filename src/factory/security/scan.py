@@ -1,6 +1,6 @@
-"""Scanners por código: Bandit e o scanner de segredos, só sobre o que o PR mudou.
+"""Scanners por código: Bandit e o scanner de segredos, só sobre o que a branch mudou.
 
-O código do PR nunca é executado nem importado. Os arquivos saem do git, no SHA exato, para uma pasta temporária com
+O código da branch nunca é executado nem importado. Os arquivos saem do git, no SHA exato, para uma pasta temporária com
 nomes trocados (f0.py, f1.py). Assim nenhuma configuração, pasta ignorada ou nome do projeto muda o que é analisado.
 """
 
@@ -55,7 +55,7 @@ def count_of(number: int, one: str, many: str) -> str:
 
 
 def is_grave(severity: str, confidence: str, on_changed_line: bool) -> bool:
-    """Falha grave: Bandit com gravidade e confiança altas em linha mudada pelo PR, segredo, ou `blocking` do agente.
+    """Falha grave: Bandit com gravidade e confiança altas em linha que a branch mudou, segredo ou `blocking` do agente.
 
     O agente pode acrescentar uma falha grave, mas nunca rebaixar a que o código achou.
     """
@@ -82,7 +82,7 @@ def scan(
     learn_code(repo, shas, changed, findings, secrets)
     for path in changed:
         if PurePosixPath(path).name in _SCANNER_CONFIG:
-            notes.append(f"O PR mexe em {path}. A factory ignora essa configuração.")
+            notes.append(f"A branch mexe em {path}. A factory ignora essa configuração.")
     return ScanResult(
         tuple(hide_finding(item, secrets) for item in findings),
         tuple(secrets.hide(text) for text in failures),
@@ -140,7 +140,7 @@ def git(repo: Path, *args: str) -> bytes:
 
 
 def diff(repo: Path, shas: ShaPair, *options: str, paths: Iterable[str] = ()) -> bytes:
-    # --text: um .gitattributes do PR não consegue marcar o código como binário e sumir do diff.
+    # --text: um .gitattributes da branch não consegue marcar o código como binário e sumir do diff.
     plain = ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--text")
     literal = [f":(literal){path}" for path in paths]
     return git(repo, "diff", *plain, *options, f"{shas.base}...{shas.head}", "--", *literal)
@@ -164,7 +164,7 @@ def _changed_lines(repo: Path, shas: ShaPair, path: str) -> set[int]:
 def worktree_problem(repo: Path, sha: str) -> str | None:
     """O agente tem terminal. O teste só vale se o código testado é exatamente o do SHA."""
     if git(repo, "rev-parse", "HEAD").decode().strip() != sha:
-        return "a pasta testada não está no SHA do PR"
+        return "a pasta testada não está no SHA verificado"
     status = git(repo, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").decode(errors="replace")
     for entry in filter(None, status.split("\0")):
         path = entry[3:]
@@ -214,12 +214,12 @@ def _bandit(
             findings.append(_bandit_finding(issue, path, lines, sources[path], grave))
     marked = [path for path in python if _has_mark(sources[path], changed[path])]
     if marked:
-        notes.append(f"O PR pede para o scanner ignorar linhas em {', '.join(marked[:5])}. A factory não obedece.")
+        notes.append(f"A branch pede para o scanner ignorar linhas em {', '.join(marked[:5])}. A factory não obedece.")
     if minor:
         notes.append(f"Fora da lista: {count_of(minor, 'aviso', 'avisos')} de gravidade baixa do Bandit.")
     if untouched:
         notes.append(
-            f"Fora da lista: {count_of(untouched, 'aviso', 'avisos')} do Bandit em linhas que este PR não mudou."
+            f"Fora da lista: {count_of(untouched, 'aviso', 'avisos')} do Bandit em linhas que esta branch não mudou."
         )
     return findings, notes
 
@@ -236,7 +236,7 @@ def _has_mark(content: bytes, lines: set[int]) -> bool:
 def _run_bandit(contents: Sequence[bytes], bandit: Sequence[str]) -> list[tuple[int, dict[str, Any]]]:
     with tempfile.TemporaryDirectory(prefix="factory-bandit-") as temporary:
         root = Path(temporary).resolve()
-        # Nomes trocados e pasta vazia: um json.py do PR não pode ser importado no lugar do verdadeiro.
+        # Nomes trocados e pasta vazia: um json.py da branch não pode ser importado no lugar do verdadeiro.
         empty, files = root / "run", root / "files"
         empty.mkdir()
         files.mkdir()

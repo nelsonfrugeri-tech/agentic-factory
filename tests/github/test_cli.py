@@ -493,7 +493,7 @@ def test_pr_grande_demais(
     hub: FakeGitHub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str, value: int
 ) -> None:
     _, sha, number = _published(hub, {"a.py": "aaaa", "b.py": "bbbb"})
-    monkeypatch.setattr(f"factory.github.cli.{limit}", value)
+    monkeypatch.setattr(f"factory.git.snapshot.{limit}", value)
     with pytest.raises(PermanentError):
         hub.client().snapshot_pr(PROJECT, number, sha, tmp_path / "pr")
 

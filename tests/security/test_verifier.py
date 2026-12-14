@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -65,7 +66,14 @@ def session_answer(task: AgentTask, classification: str = "limpa", *reasons: tup
 
 
 def code_answer(ctx: VerificationContext, **changes: object) -> Answer:
-    base = {"schema_version": 1, "pr": 12, "sha": ctx.shas.head, "summary": "Li tudo.", "findings": [], "results": []}
+    base = {
+        "schema_version": 1,
+        "pr": ctx.run.pr,
+        "sha": ctx.shas.head,
+        "summary": "Li tudo.",
+        "findings": [],
+        "results": [],
+    }
     return {**base, **changes}
 
 
@@ -298,6 +306,47 @@ def test_bad_output_is_invalid(project: Project, target: str, bad: str) -> None:
     record, _ = run_agents(project, project.context(), edit=edit)
     assert record.status is VerdictStatus.INVALID and record.verdict is None and record.reason
     assert samples.AWS not in record.reason + Path(record.raw_path).read_text()
+
+
+# ----------------------------------------------------------------------- sem pull request
+
+
+def test_without_pr_the_change_is_the_branch_and_both_shas(project: Project) -> None:
+    project.pr = None
+    add_sessions(project)
+    ctx = project.context()
+    code, *_ = verifier().next_tasks(ctx, []).tasks
+    assert all(text in code.prompt for text in (ctx.run.branch, ctx.shas.head, ctx.shas.base))
+    assert "pull request" not in code.prompt and "None" not in code.prompt
+    record, _ = run_agents(project, ctx)
+    assert decision(record) is Decision.APPROVE and record.verdict is not None
+    assert (record.verdict.pr, record.verdict.run_id, record.verdict.shas) == (None, ctx.run.run_id, ctx.shas)
+    assert json.loads((ctx.input_dir / "code" / "input.json").read_text())["pr"] is None
+    page = (report_dir(ctx) / "index.html").read_text()
+    assert f"Branch {ctx.run.branch}" in page and "PR" not in re.sub(r"<style>.*?</style>", "", page, flags=re.DOTALL)
+
+
+@pytest.mark.parametrize(("run_pr", "said"), [(None, 12), (12, None), (12, 13)])
+def test_code_answer_with_another_pr_is_invalid(project: Project, run_pr: int | None, said: int | None) -> None:
+    project.pr = run_pr
+    add_sessions(project)
+
+    def edit(task: AgentTask, answer: Answer) -> Answer:
+        return {**answer, "pr": said} if "security-review" in task.skills else answer
+
+    record, _ = run_agents(project, project.context(), edit=edit)
+    assert record.status is VerdictStatus.INVALID and record.verdict is None
+
+
+def test_code_answer_without_the_pr_field_is_invalid(project: Project) -> None:
+    project.pr = None
+    add_sessions(project)
+
+    def edit(task: AgentTask, answer: Answer) -> Answer:
+        return {key: value for key, value in answer.items() if key != "pr"}
+
+    record, _ = run_agents(project, project.context(), edit=edit)
+    assert record.status is VerdictStatus.INVALID and "falta pr" in (record.reason or "")
 
 
 def test_line_that_does_not_exist_is_invalid(project: Project) -> None:

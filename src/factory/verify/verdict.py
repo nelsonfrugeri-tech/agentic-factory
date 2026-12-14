@@ -51,6 +51,13 @@ def session_id_of(step_id: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"factory:{step_id}"))
 
 
+def change_of(ctx: VerificationContext) -> str:
+    """O que o agente verifica, nas palavras do pedido: o PR ou, sem ele, a branch do run e o par de SHAs."""
+    if ctx.run.pr is not None:
+        return f"pull request {ctx.run.pr} at commit {ctx.shas.head}"
+    return f"the change from base {ctx.shas.base} to commit {ctx.shas.head} on branch {ctx.run.branch}"
+
+
 def pick_outcome(step_id: str, done: Sequence[AgentOutcome]) -> AgentOutcome:
     if not done:
         raise Invalid("nenhuma saída do agente")

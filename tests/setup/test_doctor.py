@@ -7,7 +7,6 @@ import pytest
 
 from factory.assets import INSTALL_COMMAND
 from factory.setup import installer
-from factory.setup.checks import github_check
 from factory.setup.program import command
 from factory.setup.tools import gitleaks_path
 
@@ -20,7 +19,7 @@ def test_doctor_before_and_after(mac, capsys):
     assert installer.doctor(mac.factory, mac.assets, None) == 0
     out = capsys.readouterr().out
     assert "falta" not in out
-    assert "gho_SEGREDO" not in out
+    assert "GitHub" not in out
 
 
 def test_doctor_finds_altered_tool_and_open_secret(mac, capsys):
@@ -97,23 +96,3 @@ def test_doctor_ignores_the_codex(mac, capsys):
     capsys.readouterr()
     installer.doctor(mac.factory, mac.assets, None)
     assert "Codex" not in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("body", "fix"),
-    [
-        ("echo \"  - Token scopes: 'repo'\"; echo gho_SEGREDO", "gh auth refresh -h github.com -s workflow"),
-        ("echo gho_SEGREDO >&2; exit 1", "gh auth login -h github.com -s workflow"),
-        ("echo gho_SEGREDO", "gh auth login"),
-    ],
-)
-def test_github_problems_say_how_to_fix(mac, body, fix):
-    mac.fake("gh", body)
-    item = github_check()
-    assert not item.ok and fix in str(item.fix)
-    assert "gho_SEGREDO" not in repr(item)
-
-
-def test_github_without_gh(mac, monkeypatch):
-    monkeypatch.setenv("PATH", str(mac.home))
-    assert not github_check().ok

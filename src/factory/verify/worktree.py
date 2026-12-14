@@ -2,7 +2,7 @@
 
 O tester-factory escreve nesse worktree, então a configuração dele não é confiável: os comandos abaixo ignoram a
 configuração global e do sistema e desligam `fsmonitor` e hooks. Resta um risco: um filtro `clean` gravado na
-configuração do repositório roda no `git status`. Quem puder, injeta o `Workspace` do módulo github, que a T3 mantém.
+configuração do repositório roda no `git status`. Quem puder, injeta o `Workspace` do git local.
 """
 
 from __future__ import annotations

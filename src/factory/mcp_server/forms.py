@@ -29,7 +29,7 @@ class ConfirmPlan(BaseModel):
 
 
 class ConfirmPreparation(BaseModel):
-    aplicar: StrictBool = Field(False, title="Pode abrir o PR e configurar o GitHub")
+    aplicar: StrictBool = Field(False, title="Pode criar a branch com estes arquivos")
 
 
 class ConfirmCancel(BaseModel):
@@ -106,13 +106,12 @@ def plan_message(feature: str, folder: str, team: TeamBuild, subject_sha256: str
 def preparation_message(plan: PreparationPlan, subject_sha256: str) -> str:
     files = [f"- {item.path}" + (" (substitui o que existe)" if item.replaces else "") for item in plan.files]
     lines = [
-        f"Preparar {plan.project_id}",
+        f"Preparar {plan.project_path}",
         "",
-        f"Um PR para a branch {plan.base_branch}, com estes arquivos:",
-        *(files or ["- nenhum"]),
+        f"Uma branch local nova, {plan.branch}, a partir de {plan.base_branch}, com estes arquivos:",
+        *files,
         "",
-        "No GitHub:",
-        *([f"- {change}" for change in plan.github_changes] or ["- nada muda"]),
+        f"A sua pasta e a {plan.base_branch} não mudam. Você junta a branch quando quiser.",
         "",
         "Fica como está:",
         *([f"- {path}" for path in plan.kept] or ["- nada a citar"]),

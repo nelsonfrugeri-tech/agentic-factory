@@ -6,14 +6,11 @@ import os
 import shlex
 import shutil
 from pathlib import Path
-from typing import Final
 
 from factory.contracts import PermanentError, ShaPair, StaleShaError, TransientError, UnknownOutcomeError
+from factory.git.process import Done, run
+from factory.git.safe_git import WRITABLE_PREFIX, SafeGit, checked, clean_env
 from factory.github.api import TIMEOUT_S, gh_env
-from factory.github.process import Done, run
-from factory.github.safe_git import SafeGit, checked, clean_env
-
-WRITABLE_PREFIX: Final = "factory/"  # as branches do run e da preparação; nenhuma outra recebe push
 
 
 class Mirror:

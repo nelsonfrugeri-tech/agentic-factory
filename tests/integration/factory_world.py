@@ -49,7 +49,8 @@ from factory.contracts import (
     TokenUsage,
     TurnEnd,
 )
-from factory.github import GhCli, GitWorkspace
+from factory.git import GitWorkspace
+from factory.github import GhCli
 from factory.mcp_server.desk import Desk
 from factory.mcp_server.hooks import HookSettings
 from factory.mcp_server.person import build_person_server

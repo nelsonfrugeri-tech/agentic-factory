@@ -1,4 +1,7 @@
-"""Mac de mentira: HOME temporário e programas falsos. Nada aqui toca a configuração real."""
+"""Mac de mentira: HOME temporário e programas falsos. Nada aqui toca a configuração real.
+
+Não há `gh`: instalar, diagnosticar e preparar o projeto funcionam sem ele (B-22).
+"""
 
 from __future__ import annotations
 
@@ -27,7 +30,6 @@ FAKES = {
     "codex": 'echo "codex-cli 0.175.0"',
     "orca": "exit 0",
     "docker": "exit 1",
-    "gh": "echo \"  - Token: gho_SEGREDO\"; echo \"  - Token scopes: 'gist', 'repo', 'workflow'\"",
     "uv": r"""
 case "$*" in
   "tool dir --bin") echo "$HOME/.local/bin"; exit ;;

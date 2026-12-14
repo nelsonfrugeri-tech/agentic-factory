@@ -17,15 +17,7 @@ from factory.setup.state import load_state
 from tests.setup.conftest import seal
 from tests.terminal import CTRL_C, CTRL_D, DOWN, ENTER, SPACE, in_python, talk
 
-LOGIN = "gh auth login --hostname github.com --web --git-protocol https --scopes workflow"
-NO_LOGIN = '[ "$2" = login ] && exit "${LOGIN_CODE:-0}"; exit 1'
 Answers = Callable[..., list[str]]
-
-
-@pytest.fixture
-def without_login(mac):
-    mac.fake("gh", NO_LOGIN)
-    return mac
 
 
 def ask_all(mac) -> int:
@@ -46,13 +38,11 @@ QUESTIONS = [
     ("1. Onde instalar?", "Pasta: ", ENTER),
     ("2. Em quais harnesses?", "Enter continua", ENTER),
     ("3. Guardar o histórico dos agentes em um painel local?", "Enter escolhe", ENTER),
-    ("4. Entrar no GitHub agora?", "Enter escolhe", ENTER),
     ("Resumo do que vou fazer", "Instalar? [S/n] ", ENTER),
 ]
 
 
-def test_enter_in_every_question_installs_with_the_defaults(without_login):
-    mac = without_login
+def test_enter_in_every_question_installs_with_the_defaults(mac):
     before = set(mac.snapshot())
     code, seen = talk(in_python(lambda: ask_all(mac)), [(wait, key) for _, wait, key in QUESTIONS])
     assert code == 0, seen
@@ -60,7 +50,7 @@ def test_enter_in_every_question_installs_with_the_defaults(without_login):
     assert places == sorted(places)
     assert seen.index("Instalar? [S/n]") < seen.index("[1/")
     assert not (mac.factory / "secrets").exists()  # histórico: agora não
-    assert LOGIN in mac.calls  # GitHub: sim
+    assert "GitHub" not in seen
 
     outside = {name for name in set(mac.snapshot()) - before if not name.startswith("agentic-factory")}
     assert outside == {".local/bin/factory", ".claude/settings.json"}
@@ -70,8 +60,7 @@ def test_enter_in_every_question_installs_with_the_defaults(without_login):
 
 @pytest.mark.parametrize("key", [CTRL_C, CTRL_D])
 @pytest.mark.parametrize("number", range(len(QUESTIONS)))
-def test_giving_up_at_any_question_changes_nothing(without_login, number: int, key: str):
-    mac = without_login
+def test_giving_up_at_any_question_changes_nothing(mac, number: int, key: str):
     start = mac.snapshot()
     answers = [(wait, keys) for _, wait, keys in QUESTIONS[:number]] + [(QUESTIONS[number][1], key)]
     code, seen = talk(in_python(lambda: ask_all(mac)), answers)
@@ -89,8 +78,7 @@ def test_only_enter_or_yes_installs(mac, answers: Answers, answer: str, capsys):
     assert capsys.readouterr().out.endswith("Nada foi mudado.\n")
 
 
-def test_choices_made_with_the_arrows_are_followed(without_login):
-    mac = without_login
+def test_choices_made_with_the_arrows_are_followed(mac):
     answers = [
         ("Pasta: ", "~/outra\r"),
         ("continua", DOWN),
@@ -99,15 +87,11 @@ def test_choices_made_with_the_arrows_are_followed(without_login):
         ("painel local?", ""),
         ("escolhe", DOWN),
         ("> Sim", ENTER),
-        ("GitHub agora?", ""),
-        ("escolhe", DOWN),
-        ("> Depois", ENTER),
         ("[S/n] ", "sim\r"),
     ]
     code, seen = talk(in_python(lambda: ask_all(mac)), answers)
     assert code == 0, seen
     assert (mac.home / "outra" / "secrets" / "langfuse.env").exists()
-    assert LOGIN not in mac.calls and "gh auth login" in seen
     assert not mac.factory.exists() and not mac.codex.exists()
 
 
@@ -291,37 +275,6 @@ def test_the_terminal_path_is_changed_only_when_needed(mac, monkeypatch, capsys)
     assert mac.install() == 0
     assert mac.calls.count("uv tool update-shell") == 1
     assert "Essa linha continua se você tirar a factory" in capsys.readouterr().out
-
-
-# --------------------------------------------------------------------------- GitHub
-
-
-def test_with_login_nothing_is_asked(mac, answers: Answers, capsys):
-    answers("", "", "", "")
-    assert ask_all(mac) == 0
-    assert "Entrar no GitHub" not in capsys.readouterr().out
-    assert not any("auth login" in call for call in mac.calls)
-
-
-def test_a_failed_login_does_not_undo_the_install(without_login, answers: Answers, monkeypatch, capsys):
-    monkeypatch.setenv("LOGIN_CODE", "1")
-    answers("", "", "", "", "")
-    assert ask_all(without_login) == 0
-    assert without_login.calls.index(LOGIN) > max(
-        at
-        for at, call in enumerate(without_login.calls)
-        if call.startswith(("uv tool install", "claude plugin install"))
-    )
-    assert "gh auth login -h github.com -s workflow" in capsys.readouterr().out
-    assert load_state(without_login.factory).plugin is not None
-
-
-def test_giving_up_the_login_keeps_the_install(mac):
-    mac.fake("gh", '[ "$2" = login ] && echo "abra o navegador" && exec sleep 30; exit 1')
-    answers = [(wait, key) for _, wait, key in QUESTIONS] + [("abra o navegador", CTRL_C)]
-    code, seen = talk(in_python(lambda: ask_all(mac)), answers)
-    assert code == 0
-    assert "Pronto." in seen and "gh auth login -h github.com -s workflow" in seen
 
 
 # --------------------------------------------------------------------------- desfazer

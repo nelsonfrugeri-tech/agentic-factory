@@ -34,6 +34,7 @@ from factory.verify.evidence import OUT_DIR, Checked, check_report, copy_evidenc
 from factory.verify.verdict import (
     Invalid,
     Now,
+    change_of,
     fingerprint,
     invalid_record,
     pick_outcome,
@@ -48,7 +49,7 @@ SKILL: Final = "acceptance-testing"
 TOOLS: Final = ("read", "search", "edit", "shell", "factory")
 MAX_FINDINGS: Final = 20
 PROMPT: Final = (
-    "Test the pull request at commit {sha} with the {skill} skill. The approved scenarios are in {scenarios}. Run only "
+    "Test {change} with the {skill} skill. The approved scenarios are in {scenarios}. Run only "
     "the scenarios whose kind is acceptance, through the user interface, at exactly this commit. Write report.json "
     "and every evidence record under {out}/ at the root of the working folder. Do not change any product file. "
     "Call finish_step when done. You give no approval: you report what you observed."
@@ -75,7 +76,7 @@ class TestVerifier:
         if not (self._assets / "team-factory" / "skills" / SKILL / "SKILL.md").is_file():
             raise PermanentError(f"a skill {SKILL} não está nos assets")
         scenarios = ctx.frozen_dir / "scenarios.json"
-        prompt = PROMPT.format(sha=ctx.shas.head, skill=SKILL, scenarios=scenarios, out=OUT_DIR)
+        prompt = PROMPT.format(change=change_of(ctx), skill=SKILL, scenarios=scenarios, out=OUT_DIR)
         task = AgentTask(
             step_id=step_id,
             role=AgentRole.TESTER,
@@ -110,15 +111,13 @@ class TestVerifier:
 
     def _check_worktree(self, ctx: VerificationContext) -> None:
         if any(p == OUT_DIR or p.startswith(f"{OUT_DIR}/") for p in ctx.changed_paths):
-            raise Invalid(f"o PR altera a pasta {OUT_DIR}")
+            raise Invalid(f"a branch altera a pasta {OUT_DIR}")
         if self._git.head(ctx.work_dir) != ctx.shas.head:
-            raise Invalid("o worktree não está no SHA do PR")
+            raise Invalid("o worktree não está no SHA verificado")
         if not self._git.is_clean(ctx.work_dir, [OUT_DIR]):
             raise Invalid(f"o worktree mudou fora de {OUT_DIR}")
 
     def _verdict(self, ctx: VerificationContext, checked: Checked) -> Verdict:
-        if ctx.run.pr is None:
-            raise Invalid("o run ainda não tem PR")
         criteria = checked.criteria
         count = {s: sum(c.status is s for c in criteria) for s in ScenarioStatus}
         failed = [c for c in criteria if c.status is ScenarioStatus.FAILED]

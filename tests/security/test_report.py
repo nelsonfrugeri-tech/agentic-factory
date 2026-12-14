@@ -142,6 +142,16 @@ def test_top_answers_the_two_questions(decision: Decision, answer: str) -> None:
     assert f'Posso confiar?</dt><dd class="big">{answer}</dd>' in page and "O que fazer?" in page
 
 
+def test_header_says_which_change_was_verified() -> None:
+    made, details = record(Decision.APPROVE)
+    assert made.verdict is not None
+    shas = ShaPair("a" * 40, "b" * 40)
+    with_pr = replace(made.verdict, run_id="r-1", shas=shas)
+    assert "PR 12, versão aaaaaaaaaa, rodada 1." in render(replace(made, verdict=with_pr), details)
+    page = render(replace(made, verdict=replace(with_pr, pr=None)), details)
+    assert "Branch factory/r-1, versão aaaaaaaaaa sobre a base bbbbbbbbbb, rodada 1." in page
+
+
 def test_failed_test_is_shown_only_once() -> None:
     """O mesmo lugar citado por um achado do código continua na lista: só sai o achado que repete o teste."""
     made, details = record(Decision.REJECT)

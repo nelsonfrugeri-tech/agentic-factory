@@ -1,4 +1,4 @@
-"""Preparação do projeto, com repositório git local e GitHub falso."""
+"""Preparação do projeto, com git de verdade e sem `gh`. O endereço do remoto só é lido: ninguém o acessa."""
 
 from __future__ import annotations
 
@@ -12,11 +12,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from factory.contracts import FactoryConfig, PermanentError, PullRequest, ShaPair, UnknownOutcomeError
+from factory.contracts import FactoryConfig, PermanentError
 from factory.documents import load_factory_config
+from factory.git import GitWorkspace
 from factory.setup import FactorySetup
-from factory.setup.project import Tree, detect, github_project
+from factory.setup.project import Tree, detect, github_name
 from factory.setup.tools import specify_path, specify_python
+from tests.git.git_samples import picture
 
 REPOSITORY = Path(__file__).parents[2]
 PYPROJECT = """[project]
@@ -33,54 +35,13 @@ dev = ["pytest>=8", "ruff"]
 BASE = {"pyproject.toml": PYPROJECT, "uv.lock": "version = 1\n", "src/demo/__init__.py": "def main(): ...\n"}
 
 
-class FakeGitHub:
-    """Só o que a preparação usa. Guarda o commit recebido em um repositório próprio."""
-
-    def __init__(self, remote: Path) -> None:
-        self.remote = remote
-        self.prs: dict[str, PullRequest] = {}
-        self.bodies: list[str] = []
-        self.configured: list[tuple[str, str, str]] = []
-        self.pushes = 0
-        self.problems: list[str] = []
-        self.lose_answer = False
-
-    def auth_problems(self):
-        return self.problems
-
-    def branch_head(self, project_id, branch):
-        return git(self.remote, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}") or None
-
-    def push(self, project_id, source, sha, branch):
-        assert branch != "main"
-        self.pushes += 1
-        git(self.remote, "fetch", "-q", str(source), f"{sha}:refs/heads/{branch}")
-
-    def find_pr(self, project_id, branch):
-        return self.prs.get(branch)
-
-    def open_pr(self, project_id, branch, base, title, body):
-        self.bodies.append(body)
-        number = len(self.bodies)
-        shas = ShaPair(self.branch_head(project_id, branch) or "", self.branch_head(project_id, base) or "")
-        pr = PullRequest(number, f"https://github.com/{project_id}/pull/{number}", True, False, None, shas)
-        self.prs[branch] = pr
-        if self.lose_answer:
-            raise UnknownOutcomeError("sem resposta")
-        return pr
-
-    def configure_repository(self, project_id, base_branch, required_check):
-        self.configured.append((project_id, base_branch, required_check))
-        return ["proteção da branch indisponível neste plano"]
-
-
 def git(root: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
 class Project:
-    def __init__(self, root: Path, remote: Path, setup: FactorySetup, github: FakeGitHub) -> None:
-        self.root, self.remote, self.setup, self.github = root, remote, setup, github
+    def __init__(self, root: Path, setup: FactorySetup) -> None:
+        self.root, self.setup = root, setup
 
     def commit(self, files: dict[str, str | bytes], links: dict[str, str] | None = None) -> str:
         for name, content in files.items():
@@ -91,7 +52,6 @@ class Project:
             (self.root / name).symlink_to(target)
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "-m", "x")
-        git(self.root, "push", "-q", str(self.remote), "HEAD:main")
         return git(self.root, "rev-parse", "HEAD")
 
     def plan(self):
@@ -100,13 +60,13 @@ class Project:
     def files(self) -> dict[str, str]:
         return {item.path: item.content for item in self.plan().files}
 
-    def merge(self) -> None:
-        """A pessoa faz o merge do último PR e atualiza a cópia dela."""
-        branch = list(self.github.prs)[-1]
-        git(self.root, "fetch", "-q", str(self.remote), branch)
-        git(self.root, "merge", "-q", "--ff-only", "FETCH_HEAD")
-        git(self.root, "push", "-q", str(self.remote), "HEAD:main")
-        self.github.prs[branch] = PullRequest(1, "u", False, True, "x", ShaPair("", ""))
+    def adopt(self) -> None:
+        """A pessoa diz sim e junta a branch à dela."""
+        branch = self.setup.apply(self.plan()).branch
+        git(self.root, "merge", "-q", "--ff-only", branch)
+
+    def branches(self) -> list[str]:
+        return git(self.root, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
 
 
 @pytest.fixture
@@ -115,28 +75,22 @@ def project(mac, monkeypatch) -> Project:
     for who in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{who}_NAME", "Pessoa")
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "pessoa@example.org")
-    root, remote = mac.home / "demo", mac.home.parent / "remote.git"
+    root = mac.home / "demo"
     git(mac.home, "init", "-q", "-b", "main", str(root))
-    git(mac.home, "init", "-q", "--bare", "-b", "main", str(remote))
     git(root, "remote", "add", "origin", "https://github.com/OWNER/demo.git")
-    github = FakeGitHub(remote)
-    made = Project(root, remote, FactorySetup(mac.factory, mac.assets, github, None), github)
+    made = Project(root, FactorySetup(mac.factory, mac.assets, GitWorkspace(), None))
     made.commit(dict(BASE))
     return made
-
-
-def state_of(root: Path) -> dict[str, bytes]:
-    return {str(path): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
 # --------------------------------------------------------------------------- plano
 
 
 def test_plan_has_everything_and_writes_nothing(project):
-    before = state_of(project.root)
+    before = picture(project.root)
     plan = project.plan()
-    assert state_of(project.root) == before
-    assert (plan.project_id, plan.base_branch) == ("OWNER/demo", "main")
+    assert picture(project.root) == before and project.branches() == ["main"]
+    assert (plan.github_name, plan.base_branch) == ("OWNER/demo", "main")
     assert plan.base_sha == git(project.root, "rev-parse", "HEAD")
     paths = {item.path for item in plan.files}
     assert {"factory.yml", "AGENTS.md", ".github/workflows/factory.yml", ".factory/managed.json"} <= paths
@@ -145,7 +99,7 @@ def test_plan_has_everything_and_writes_nothing(project):
     assert project.plan() == plan
 
 
-def test_the_pr_brings_the_two_kits_and_nothing_of_the_agents(project, mac):
+def test_the_branch_brings_the_two_kits_and_nothing_of_the_agents(project, mac):
     """M-05 e M-07, com o preset e o team-factory de verdade."""
     preset = Path("spec-factory") / "factory-cycle"
     shutil.copytree(REPOSITORY / preset, mac.assets / preset, dirs_exist_ok=True)
@@ -246,8 +200,7 @@ def test_agents_link_is_followed_inside_the_repository(project):
     assert "AGENTS.md" not in changed
     assert changed["CLAUDE.md"].content.startswith("# Regras\r\nlinha\r\n")
     assert "\n" not in changed["CLAUDE.md"].content.replace("\r\n", "")
-    project.setup.apply(plan)
-    project.merge()
+    project.adopt()
     assert (project.root / "AGENTS.md").is_symlink()
     assert project.plan().files == ()
 
@@ -296,15 +249,49 @@ def test_unsupported_projects_say_what_to_do(project, files, message):
         project.plan()
 
 
-def test_outdated_copy_is_refused(project):
-    other = project.root.parent / "outra"
-    git(project.root.parent, "clone", "-q", str(project.remote), str(other))
-    (other / "novo").write_text("x")
-    git(other, "add", "-A")
-    git(other, "commit", "-q", "-m", "y")
-    git(other, "push", "-q", "origin", "main")
-    with pytest.raises(PermanentError, match="git fetch"):
-        project.plan()
+def test_without_a_remote_only_the_delivery_commands_stay_empty(project, tmp_path):
+    """B-22: o projeto pode nunca ter sido publicado."""
+    git(project.root, "remote", "remove", "origin")
+    plan = project.plan()
+    assert plan.github_name is None
+    text = next(item.content for item in plan.files if item.path == "factory.yml")
+    (tmp_path / "factory.yml").write_text(text)
+    config = load_factory_config(tmp_path / "factory.yml")
+    assert set(yaml.safe_load(text)["delivery"].values()) == {""}
+    assert (config.test, config.health) == ("uv run pytest", "uv run demo --help")
+    assert project.setup.apply(plan).branch == plan.branch
+
+
+@pytest.mark.parametrize(
+    ("branches", "base"),
+    [
+        (["master"], "master"),
+        (["master", "main"], "main"),
+        (["tronco"], "tronco"),  # nenhum nome conhecido: a branch em que a pessoa está
+        (["tronco", "main"], "main"),
+    ],
+)
+def test_the_base_is_a_local_branch(project, branches, base):
+    git(project.root, "branch", "-m", "main", branches[0])
+    for name in branches[1:]:
+        git(project.root, "branch", name)
+    plan = project.plan()
+    assert (plan.base_branch, plan.base_sha) == (base, git(project.root, "rev-parse", "HEAD"))
+
+
+def test_the_default_branch_of_the_remote_comes_first_if_it_is_here(project):
+    git(project.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git(project.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+    assert project.plan().base_branch == "main"
+    git(project.root, "branch", "develop")
+    assert project.plan().base_branch == "develop"
+
+
+def test_without_a_base_it_says_what_to_do(project, mac):
+    empty = mac.home / "vazio"
+    git(mac.home, "init", "-q", "-b", "main", str(empty))
+    with pytest.raises(PermanentError, match="primeiro commit"):
+        project.setup.plan(empty)
 
 
 @pytest.mark.parametrize(
@@ -320,58 +307,64 @@ def test_outdated_copy_is_refused(project):
 )
 def test_remote_address(project, url, expected):
     git(project.root, "remote", "set-url", "origin", url)
-    if expected:
-        assert github_project(project.root) == expected
-        return
-    with pytest.raises(PermanentError) as error:
-        github_project(project.root)
-    assert "SEGREDO" not in str(error.value)
+    assert github_name(project.root) == expected
 
 
 # --------------------------------------------------------------------------- entrega
 
 
-def test_apply_opens_one_pr_and_never_touches_base_or_working_copy(project):
+def test_apply_creates_one_branch_and_never_touches_base_or_working_copy(project, mac):
     (project.root / "rascunho.txt").write_text("meu")
+    (project.root / "uv.lock").write_text("sem commit")
+    (project.root / "novo.txt").write_text("no índice")
+    git(project.root, "add", "novo.txt")
     git(project.root, "config", "filter.lixo.clean", "false")
-    before, base = state_of(project.root), git(project.remote, "rev-parse", "main")
+    mac.fake("gh", "exit 1")
+    before, base = picture(project.root), git(project.root, "rev-parse", "main")
     plan = project.plan()
     result = project.setup.apply(plan)
-    assert result.pr_url == "https://github.com/OWNER/demo/pull/1"
-    assert "proteção da branch indisponível neste plano" in result.pending
-    assert state_of(project.root) == before
-    assert git(project.remote, "rev-parse", "main") == base
-    assert project.github.configured == [("OWNER/demo", "main", "factory")]
+    assert result.branch == plan.branch and plan.branch.startswith("factory/setup-")
+    assert f"git merge {plan.branch}" in result.pending[0] and "`main`" in result.pending[0]
+    assert any("demo --help" in note for note in result.pending)
+    assert picture(project.root) == before
+    assert project.branches() == [plan.branch, "main"]
 
-    branch = next(iter(project.github.prs))
-    changed = git(project.remote, "diff", "--name-only", "main", branch).splitlines()
+    changed = git(project.root, "diff", "--name-only", "main", plan.branch).splitlines()
     assert sorted(changed) == sorted(item.path for item in plan.files)
-    assert git(project.remote, "ls-tree", branch, ".specify/scripts/bash/common.sh").startswith("100755")
-    assert git(project.remote, "rev-parse", f"{branch}^") == base
-    assert "pessoa@example.org" not in git(project.remote, "log", "-1", "--format=%ae%ce", branch)
+    for item in plan.files:
+        assert GitWorkspace().file_at(project.root, plan.branch, item.path) == item.content.encode()
+    assert git(project.root, "ls-tree", plan.branch, ".specify/scripts/bash/common.sh").startswith("100755")
+    assert git(project.root, "rev-parse", f"{plan.branch}^") == base
+    assert "pessoa@example.org" not in git(project.root, "log", "-1", "--format=%ae%ce", plan.branch)
 
-    assert project.setup.apply(project.plan()).pr_url == result.pr_url
-    assert project.github.pushes == 1 and len(project.github.bodies) == 1
+    assert project.setup.apply(project.plan()) == result
+    assert project.branches() == [plan.branch, "main"]
+    assert not any(call.startswith("gh ") for call in mac.calls)
 
 
-def test_lost_answer_and_closed_pr_do_not_duplicate(project):
-    project.github.lose_answer = True
+def test_a_commit_of_the_person_on_the_branch_is_kept(project):
     plan = project.plan()
-    assert project.setup.apply(plan).pr_url
-    assert len(project.github.bodies) == 1
-    project.github.lose_answer = False
-    branch = next(iter(project.github.prs))
-    project.github.prs[branch] = PullRequest(1, "u", False, False, None, ShaPair("", ""))
-    project.setup.apply(plan)
-    assert project.github.pushes == 1 and len(project.github.bodies) == 2
+    branch = project.setup.apply(plan).branch
+    git(project.root, "switch", "-q", branch)
+    mine = project.commit({"README.md": "ajuste meu"})
+    assert project.setup.apply(plan).branch == branch
+    assert git(project.root, "rev-parse", branch) == mine
 
 
-def test_after_merge_there_is_nothing_to_do_and_edits_survive(project):
-    project.setup.apply(project.plan())
-    project.merge()
+def test_undoing_the_adoption_and_asking_again_gives_a_branch_that_can_be_merged(project):
+    """A branch antiga já está no histórico: juntá-la de novo não traria nada."""
+    project.adopt()
+    git(project.root, "revert", "--no-edit", "HEAD")
+    project.adopt()
+    assert (project.root / "factory.yml").exists() and project.plan().files == ()
+
+
+def test_after_the_merge_there_is_nothing_to_do_and_edits_survive(project):
+    project.adopt()
+    before = project.branches()
     plan = project.plan()
     assert plan.files == () and plan.kept == ()
-    assert project.setup.apply(plan).pr_url is None
+    assert project.setup.apply(plan).branch is None and project.branches() == before
 
     agents = (project.root / "AGENTS.md").read_text()
     config = (project.root / "factory.yml").read_text().replace("uv run pytest", "uv run pytest -x")
@@ -381,8 +374,7 @@ def test_after_merge_there_is_nothing_to_do_and_edits_survive(project):
 
 
 def test_new_factory_version_updates_only_untouched_files(project, mac):
-    project.setup.apply(project.plan())
-    project.merge()
+    project.adopt()
     edited = ".claude/skills/speckit-plan/SKILL.md"
     project.commit({edited: "plano da pessoa\n", "AGENTS.md": (project.root / "AGENTS.md").read_text() + "\nFim.\n"})
     (mac.assets / "spec-factory" / "factory-cycle" / "preset.yml").write_text(
@@ -397,31 +389,13 @@ def test_new_factory_version_updates_only_untouched_files(project, mac):
 
 
 def test_block_is_updated_and_the_rest_stays(project):
-    project.setup.apply(project.plan())
-    project.merge()
+    project.adopt()
     text = "Antes.\n" + (project.root / "AGENTS.md").read_text() + "Depois.\n"
     pyproject = PYPROJECT.replace('"ruff"', '"ruff", "pyright"')
     project.commit({"AGENTS.md": text, "pyproject.toml": pyproject})
     item = next(item for item in project.plan().files if item.path == "AGENTS.md")
     assert item.content.startswith("Antes.\n") and item.content.endswith("Depois.\n")
     assert "uv run pyright" in item.content and item.content.count("factory:begin") == 1
-
-
-def test_github_not_ready_stops_before_push(project):
-    plan = project.plan()
-    project.github.problems = ["falta o escopo workflow"]
-    with pytest.raises(PermanentError, match="workflow"):
-        project.setup.apply(plan)
-    assert project.github.pushes == 0
-
-
-def test_missing_workflow_scope_stops_before_push(project, mac):
-    plan = project.plan()
-    mac.fake("gh", "echo \"  - Token scopes: 'repo'\"")
-    with pytest.raises(PermanentError, match=r"gh auth refresh .* workflow"):
-        project.setup.apply(plan)
-    assert project.github.pushes == 0
-    assert not {item.name: item for item in project.setup.diagnose(None)}["GitHub"].ok
 
 
 def test_missing_preset_or_specify_is_explained(project, mac):
@@ -435,10 +409,9 @@ def test_missing_preset_or_specify_is_explained(project, mac):
 
 def test_diagnose(project):
     items = {item.name: item for item in project.setup.diagnose(project.root)}
-    assert items["GitHub"].ok and items["Projeto"].detail == "OWNER/demo"
+    assert "GitHub" not in items and items["Projeto"].detail == str(project.root)
     assert not items["factory.yml"].ok and "prepare este projeto" in str(items["factory.yml"].fix)
-    project.setup.apply(project.plan())
-    project.merge()
+    project.adopt()
     assert all(item.ok for item in project.setup.diagnose(project.root))
     assert not all(item.ok for item in project.setup.diagnose(project.root.parent))
 

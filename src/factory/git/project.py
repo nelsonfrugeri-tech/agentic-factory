@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from factory.contracts import PermanentError, TransientError
-from factory.github.safe_git import SafeGit
+from factory.git.safe_git import SafeGit
 
 _BARE = "{} é um repositório bare, sem pasta de trabalho. Faça um clone comum e abra a pasta dele."
 

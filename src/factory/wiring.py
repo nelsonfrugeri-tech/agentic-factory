@@ -73,12 +73,12 @@ def orca_cli() -> OrcaCli:
 
 
 def serve_conversation(home: Path, assets: Path) -> None:
-    from factory.github import GhCli, GitWorkspace
+    from factory.git import GitWorkspace
     from factory.mcp_server import serve_person
     from factory.orchestrator import ProcessLauncher
     from factory.setup import FactorySetup
 
-    parts = common(home, assets)
+    parts, workspace = common(home, assets), GitWorkspace()
     serve_person(
         home=home,
         assets=assets,
@@ -87,8 +87,8 @@ def serve_conversation(home: Path, assets: Path) -> None:
         harnesses=_harnesses(home, assets, parts.redactor),
         orca=orca_cli(),
         history=parts.history,
-        setup=FactorySetup(home, assets, GhCli(home, parts.redactor), parts.clock),
-        workspace=GitWorkspace(),
+        setup=FactorySetup(home, assets, workspace, parts.clock),
+        workspace=workspace,
         clock=parts.clock,
     )
 
@@ -108,7 +108,8 @@ def serve_step(home: Path, assets: Path, step_id: str) -> None:
 
 
 def executor_ports(home: Path, assets: Path) -> Ports:
-    from factory.github import GhCli, GitWorkspace
+    from factory.git import GitWorkspace
+    from factory.github import GhCli
     from factory.guards import GitleaksScanner, LockfileGuard, access_rule
     from factory.orchestrator import Ports, SubprocessRunner
     from factory.security import SecurityVerifier

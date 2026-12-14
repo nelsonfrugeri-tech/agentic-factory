@@ -375,13 +375,6 @@ def test_no_acceptance_scenario_is_invalid_not_a_vacuous_approval(world: World, 
     assert_invalid(run(tw, redactor), "aceite")
 
 
-def test_run_without_pr_is_invalid(world: World, redactor: FakeRedactor) -> None:
-    world.pr = None
-    tw = OutWorld(world)
-    tw.save()
-    assert_invalid(run(tw, redactor), "PR")
-
-
 # --------------------------------------------------------------------------- worktree
 
 

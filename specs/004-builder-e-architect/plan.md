@@ -24,7 +24,7 @@ A versão com GitHub está em `backup/entrega-github`.
 | `spec-kit-preset/` | `spec-factory/` |
 | agente `discoverer` | `architect-factory` |
 | `developer`, `reviewer`, `tester`, `security`, `advisor` | os mesmos, com `-factory` |
-| comando `factory` | continua `factory` |
+| comando `factory` | sai do PATH; o executável fica dentro da pasta da factory, só para uso interno |
 
 Especialistas e skills não mudam de nome. `open_security_report` vira `security_report`, pelo limite de 64 caracteres.
 
@@ -75,7 +75,7 @@ O desenho das etapas 2 a 6, com a ordem dos commits, está em [contracts.md](con
 | 5 | Spec-kit no projeto | software-engineer (código) e ai-engineer (preset) | só entram arquivos do padrão; nada existente é trocado; a constitution e a spec trazem a regra das specs antigas |
 | 6 | Etapas, objetivo e riscos no MCP | software-engineer | o MCP recusa passo fora de ordem |
 | 7 | Personas e modos | ai-engineer | avaliação com conversas de exemplo, uma por modo |
-| 8 | Instalador, guia e limpeza | software-engineer | instalar por cima da `v0.1.0-rc.1` tira os nomes antigos; specs 001, 002 e 003 marcadas como `Partially superseded by 004` |
+| 8 | Instalador, guia e limpeza | software-engineer | o `curl` abre a tela que instala, atualiza, conserta e tira, sem deixar comando no PATH; instalar por cima da `v0.1.0-rc.1` tira os nomes antigos; specs 001, 002 e 003 marcadas como `Partially superseded by 004` |
 | 9 | Publicar versão de teste e rodar o ciclo real | a pessoa e a factory | uma pasta vazia e um projeto Go chegam a uma branch pronta |
 
 As etapas 5 e 7 podem andar junto com a 4 e a 6, porque mexem em pastas diferentes.

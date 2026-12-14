@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,13 +11,13 @@ from typing import Any
 import pytest
 
 from factory.github import GhCli
+from tests.git.git_samples import commit, git
 
 PROJECT = "dono/projeto"
 FAKE_GH = Path(__file__).with_name("fake_gh.py")
 GREEN = [
     {"id": 1, "name": "factory", "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}}
 ]
-IDENTITY = {f"GIT_{who}_{key}": "t@example.invalid" for who in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")}
 
 
 class MaskRedactor:
@@ -27,26 +25,6 @@ class MaskRedactor:
         return text.replace("SEGREDO", "[oculto]")
 
     def learn(self, text: str) -> None: ...
-
-
-def git(folder: Path, *args: str) -> str:
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", **IDENTITY}
-    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, env=env, check=False)
-    assert done.returncode == 0, f"git {args}: {done.stderr}"
-    return done.stdout.strip()
-
-
-def commit(folder: Path, files: dict[str, str | None], message: str = "mudança") -> str:
-    for name, content in files.items():
-        path = folder / name
-        if content is None:
-            path.unlink()
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content)
-    git(folder, "add", "--all")
-    git(folder, "commit", "--quiet", "--message", message)
-    return git(folder, "rev-parse", "HEAD")
 
 
 def script(path: Path, text: str) -> Path:

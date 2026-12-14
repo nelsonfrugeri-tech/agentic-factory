@@ -24,13 +24,12 @@ def run(
     timeout: float,
     env: Mapping[str, str] | None = None,
     cwd: Path | None = None,
-    stdin: bytes = b"",
 ) -> Done:
     """Nunca levanta: programa ausente, saída diferente de zero e demora voltam com ok=False."""
     program = Path(argv[0]).name
     try:
         result = subprocess.run(
-            list(argv), capture_output=True, timeout=timeout, env=env, cwd=cwd, input=stdin, check=False
+            list(argv), capture_output=True, timeout=timeout, env=env, cwd=cwd, input=b"", check=False
         )
     except subprocess.TimeoutExpired:
         return Done(False, b"", f"{program} não respondeu em {timeout:.0f} s")

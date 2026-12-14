@@ -12,17 +12,14 @@ from factory.assets import kit_fix, kit_problems
 from factory.contracts import CLAUDE_MIN_VERSION, CheckItem, FactoryError
 from factory.documents import load_factory_config
 from factory.setup.claude_plugin import plugin_check
-from factory.setup.commands import Done, run
 from factory.setup.files import REINSTALL, read, sha256
 from factory.setup.harnesses import CLAUDE, find_program
 from factory.setup.langfuse import ENV_NAME, keys_accepted, langfuse_env, langfuse_running, start_command, ways_out
-from factory.setup.project import CI_PATH, CONFIG_PATH, PRESETS_PATH, github_project, repository_root
+from factory.setup.project import CI_PATH, CONFIG_PATH, PRESETS_PATH, repository_root
 from factory.setup.state import load_state
 from factory.setup.tools import GITLEAKS_VERSION, SPECIFY_VERSION, gitleaks_path, specify_ready
 
 ORCA_APP = Path("/Applications/Orca.app")
-LOGIN = "Rode no terminal: gh auth login -h github.com -s workflow"
-MISSING_SCOPE = "falta permissão no gh: "
 PREPARE = 'Peça na conversa: "prepare este projeto".'
 
 
@@ -41,37 +38,12 @@ def machine_checks(home: Path, assets: Path) -> list[CheckItem]:
     ]
 
 
-def logged_in() -> bool:
-    gh = shutil.which("gh")
-    return gh is not None and _login_status(gh).ok
-
-
-def github_check() -> CheckItem:
-    """Confere o login e o escopo `workflow`, exigido para publicar o CI. Não mostra conta nem token."""
-    name = "GitHub"
-    gh = shutil.which("gh")
-    if gh is None:
-        return _gh()
-    status = _login_status(gh)
-    if not status.ok:
-        return CheckItem(name, False, "o gh não está conectado", LOGIN)
-    scopes = re.search(r"Token scopes:(.*)", status.text)
-    if scopes is None:
-        return CheckItem(name, False, "o gh está conectado, mas não informa as permissões do acesso", LOGIN)
-    missing = ",".join(sorted({"repo", "workflow"} - set(re.findall(r"[\w:]+", scopes[1]))))
-    if missing:
-        fix = f"Rode no terminal: gh auth refresh -h github.com -s {missing}"
-        return CheckItem(name, False, f"{MISSING_SCOPE}{missing}", fix)
-    return CheckItem(name, True, "gh conectado, com permissão para publicar o CI", None)
-
-
 def project_checks(path: Path) -> list[CheckItem]:
     try:
         root = repository_root(path)
-        project = github_project(root)
     except FactoryError as error:
-        return [CheckItem("Projeto", False, str(error), "Abra a conversa na pasta de um projeto com GitHub.")]
-    items = [CheckItem("Projeto", True, project, None)]
+        return [CheckItem("Projeto", False, str(error), "Abra a conversa na pasta de um projeto com Git.")]
+    items = [CheckItem("Projeto", True, str(root), None)]
     try:
         load_factory_config(root / CONFIG_PATH)
         items.append(CheckItem(CONFIG_PATH, True, "válido", None))
@@ -99,16 +71,7 @@ def claude_program() -> CheckItem:
 
 def missing_programs() -> list[CheckItem]:
     """O que a pessoa precisa instalar antes. A factory só explica."""
-    return [item for item in (claude_program(), _orca(), _gh()) if not item.ok]
-
-
-def _gh() -> CheckItem:
-    found = shutil.which("gh") is not None
-    return _item("GitHub", found, "gh instalado", "não achei o gh", "Instale o gh: https://cli.github.com/")
-
-
-def _login_status(gh: str) -> Done:
-    return run([gh, "auth", "status", "--active", "--hostname", "github.com"], timeout=30)
+    return [item for item in (claude_program(), _orca()) if not item.ok]
 
 
 def _claude_checks(home: Path, assets: Path) -> list[CheckItem]:

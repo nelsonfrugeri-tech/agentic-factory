@@ -284,15 +284,13 @@ def test_choosing_codex_fails_without_changing_anything(mac, capsys):
     assert mac.snapshot() == start and mac.calls == []
 
 
-STEPS = {"claude": "https://code.claude.com/docs/en/setup", "orca": "https://orca.dev", "gh": "https://cli.github.com/"}
+STEPS = {"claude": "https://code.claude.com/docs/en/setup", "orca": "https://orca.dev"}
 
 
-@pytest.mark.parametrize("absent", [("claude",), ("orca",), ("gh",), ("claude", "orca", "gh")])
-def test_missing_programs_are_listed_together_and_nothing_changes(mac, absent, capsys, monkeypatch):
+@pytest.mark.parametrize("absent", [("claude",), ("orca",), ("claude", "orca")])
+def test_missing_programs_are_listed_together_and_nothing_changes(mac, absent, capsys):
     for name in absent:
         (mac.bin / name).unlink()
-    if "gh" in absent:
-        monkeypatch.setenv("PATH", str(mac.bin))  # no Linux do CI há um gh em /usr/bin
     start = mac.snapshot()
     assert mac.install() == 1
     shown = capsys.readouterr()
@@ -309,11 +307,14 @@ def test_claude_code_needs_the_minimum_version(mac, monkeypatch, version, code, 
     assert ("claude update" in capsys.readouterr().out) == bool(code)
 
 
-def test_github_without_login_and_without_person_only_warns(mac, capsys):
+def test_install_and_doctor_never_call_the_gh(mac, capsys):
+    """B-22. Um `gh` sem login não é citado nem consultado."""
     mac.fake("gh", "exit 1")
     assert mac.install() == 0
-    assert "gh auth login" in capsys.readouterr().out
-    assert not any("auth login" in call for call in mac.calls)
+    assert installer.doctor(mac.factory, mac.assets, None) == 0
+    shown = capsys.readouterr()
+    assert "GitHub" not in shown.out + shown.err
+    assert not any(call.startswith("gh ") for call in mac.calls)
 
 
 def test_an_altered_factory_is_not_installed(mac, monkeypatch, capsys):

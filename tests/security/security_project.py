@@ -80,6 +80,7 @@ class Project:
     base: str = ""
     head: str = ""
     changed: tuple[str, ...] = ()
+    pr: int | None = 12
     scenarios: tuple[Scenario, ...] = ()
     sessions: list[AgentOutcome] = field(default_factory=list)
 
@@ -114,7 +115,7 @@ class Project:
     def context(self, **changes: object) -> VerificationContext:
         run = Run(
             RUN_ID, "p-1", self.repo, "003-x", "objetivo", "main", RunState.VERIFYING, None, None, None,
-            f"factory/{RUN_ID}", 12, self.shas, 1, 0, 0, 0, 0, NOW, NOW,
+            f"factory/{RUN_ID}", self.pr, self.shas, 1, 0, 0, 0, 0, NOW, NOW,
         )  # fmt: skip
         run_dir = self.root / "runs" / RUN_ID
         ctx = VerificationContext(

@@ -122,6 +122,15 @@ O sufixo `-factory` marca quem tem um papel no time. Skills e especialistas fica
 - [ ] B-28: instalar por cima da `v0.1.0-rc.1` tira os nomes antigos e não perde dados. Banco com run é recusado com
   explicação.
 
+**Sem CLI** (decisão de 2026-12-14, depois da aprovação)
+
+- [ ] B-32: a pessoa usa só o `curl` e a conversa. Um só `curl` reconhece o sistema e o processador, baixa o
+  que falta com progresso visível e abre a tela interativa no mesmo terminal, sem pergunta antes dela. A tela instala,
+  atualiza, conserta ou tira a factory. Nenhum comando `factory` fica no PATH, e nenhuma mensagem manda a pessoa usar um.
+- [ ] B-33: até a pessoa confirmar na tela, tudo fica em uma pasta temporária. Nada muda no harness, no PATH nem na pasta
+  dela. Programa de apoio que falte, como o `uv`, fica dentro da pasta da factory. Sistema sem suporte recebe uma
+  explicação, e nada muda.
+
 ### Invariants
 
 - A aprovação é da pessoa, em form. Personalidade, modo ou conversa nunca aprovam.
@@ -142,6 +151,7 @@ O sufixo `-factory` marca quem tem um papel no time. Skills e especialistas fica
 - Codex e Kiro: vêm depois do primeiro ciclo real, com um teste que compara taxa de aprovação, tempo e custo.
 - GitHub, GitLab e CI. A versão com GitHub está em `backup/entrega-github`.
 - `hub`, login e skills por MCP remoto.
+- Linux e Windows: desejados, vêm depois do teste no Mac. A escolha por sistema fica em um lugar só no instalador.
 - Regra automática de dependências fora do Python.
 
 Se o trabalho exigir algo desta lista, o agente para e registra o motivo.
@@ -203,6 +213,8 @@ O que não está na tabela continua valendo como foi aprovado.
 | 003 | M-04: o discoverer na conversa | o `architect-factory` |
 | 003 | M-05 e M-07: preparação por PR, com `project-kit` | B-14 a B-16 |
 | 003 | M-09: nomes `agent-kit`, `spec-kit` e `project-kit` | pacotes desta spec |
+| 003 | M-08: comandos de diagnosticar e desfazer | a tela do `curl` e a conversa (B-32) |
+| 003 | M-03 e M-13: instalar o `uv` fora da factory, com aviso próprio | B-33 |
 | 003 | M-12: perguntar o login do GitHub | retirado; a pergunta do histórico continua |
 
 ### Open questions

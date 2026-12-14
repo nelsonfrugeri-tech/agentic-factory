@@ -174,16 +174,13 @@ def test_stale_and_planted_entries_in_the_input_folder_are_removed(world: World,
 
 @pytest.mark.parametrize(
     "damage",
-    ["no_pr", "many_files", "big_file", "no_diff", "no_spec", "bad_scenarios_hash", "unsafe_path"],
+    ["many_files", "big_file", "no_diff", "no_spec", "bad_scenarios_hash", "unsafe_path"],
 )
 def test_input_that_cannot_be_trusted_stops_before_any_agent(
     world: World, verifier: ReviewVerifier, damage: str
 ) -> None:
     ctx = world.ctx()
-    if damage == "no_pr":
-        world.pr = None
-        ctx = world.ctx()
-    elif damage == "many_files":
+    if damage == "many_files":
         ctx = world.ctx(changed_paths=tuple(f"f{n}.py" for n in range(MAX_FILES + 1)))
     elif damage == "big_file":
         (world.snapshot / "files/src/app/runs.py").write_text("x" * 200_001)
@@ -238,8 +235,12 @@ def test_approve_without_blocking_is_valid_even_with_a_non_blocking_finding(
     assert record.verdict.findings[0].fingerprint == hashlib.sha256(b"none\nsrc/app/runs.py").hexdigest()
 
 
-def test_unknown_coverage_goes_to_not_verified(world: World, verifier: ReviewVerifier) -> None:
-    cov = world.coverage.__class__(HEAD, False, {})
+@pytest.mark.parametrize(("sha", "available"), [(HEAD, False), (OTHER, True)])
+def test_unknown_coverage_goes_to_not_verified(
+    world: World, verifier: ReviewVerifier, sha: str, available: bool
+) -> None:
+    """Sem cobertura, ou com a de outro commit: o relatório diz o mesmo que o reviewer-factory leu."""
+    cov = world.coverage.__class__(sha, available, {})
     record = verifier.collect(world.ctx(coverage=cov), (world.outcome(StepName.REVIEW, APPROVE),))
     assert "cobertura das linhas novas" in record.verdict.not_verified
 
@@ -334,11 +335,6 @@ def test_output_that_is_not_json_is_invalid(world: World, verifier: ReviewVerifi
     assert collect(verifier, world, {"pr": object()}).status is VerdictStatus.INVALID
 
 
-def test_run_without_pr_is_invalid(world: World, verifier: ReviewVerifier) -> None:
-    world.pr = None
-    assert verifier.collect(world.ctx(), (world.outcome(StepName.REVIEW, APPROVE),)).status is VerdictStatus.INVALID
-
-
 def test_invalid_reason_is_redacted_and_short(world: World, verifier: ReviewVerifier) -> None:
     secret = collect(verifier, world, {**REJECT, "SECRET-abc123": 1})
     assert secret.status is VerdictStatus.INVALID and "SECRET" not in (secret.reason or "")
@@ -385,7 +381,7 @@ def test_invalid_record_always_has_a_reason(redactor: FakeRedactor, tmp_path: Pa
     [
         ("criterion", ["ac-01", "AC-", "AC-1234", "none ", "AC-01\n", "x"]),
         ("sha", ["a" * 40 + "\n", "A" * 40, "a" * 39]),
-        ("pr", [0, True, "12", 1.5]),
+        ("pr", [0, -1, True, "12", 1.5]),
     ],
 )
 def test_schema_alone_refuses_what_the_contract_refuses(path: str, bad: list[Any]) -> None:

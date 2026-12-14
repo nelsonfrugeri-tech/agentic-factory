@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.append(str(Path(__file__).parents[1] / "registry"))  # registry_samples, para gravar o veredito de verdade
 
 from verify_support import FakeRedactor, OutWorld, World
 

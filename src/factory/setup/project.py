@@ -36,12 +36,12 @@ _REGULAR: Final = {"100644", "100755"}
 _LINK: Final = "120000"
 
 
-def git(root: Path, *args: str, env: Mapping[str, str] | None = None, stdin: bytes = b"") -> Done:
+def git(root: Path, *args: str) -> Done:
     """Sem hooks, sem pergunta de senha e sem buscar na rede o que faltar."""
     clean = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     safe = {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
     argv = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", str(root), *args]
-    return run(argv, timeout=60, env={**clean, **safe, **(env or {})}, stdin=stdin)
+    return run(argv, timeout=60, env={**clean, **safe})
 
 
 def repository_root(path: Path) -> Path:
@@ -51,8 +51,8 @@ def repository_root(path: Path) -> Path:
     return Path(result.text.rstrip("\n"))
 
 
-def github_project(root: Path) -> str:
-    """OWNER/REPO do remoto. O endereço nunca aparece em mensagem: pode ter um token dentro."""
+def github_name(root: Path) -> str | None:
+    """OWNER/REPO do remoto, lido da configuração local. None: não há remoto no GitHub."""
     names = git(root, "remote").text.split()
     for name in sorted(names, key=lambda item: item != "origin"):
         url = git(root, "remote", "get-url", name).text.strip()
@@ -61,7 +61,7 @@ def github_project(root: Path) -> str:
         )
         if match:
             return f"{match[1]}/{match[2]}"
-    raise PermanentError("Este projeto não tem um remoto no GitHub. Publique o projeto no GitHub e peça de novo.")
+    return None
 
 
 def base_candidates(root: Path) -> list[str]:
@@ -85,9 +85,7 @@ class Tree:
     def load(root: Path, sha: str) -> Tree:
         result = git(root, "ls-tree", "-r", "-z", "--full-tree", sha)
         if not result.ok:
-            raise PermanentError(
-                "A sua cópia não tem a versão atual do GitHub. Atualize com `git fetch` e peça de novo."
-            )
+            raise PermanentError("Não consegui ler a branch base no repositório.")
         entries = {}
         for row in result.out.split(b"\0"):
             if row:
@@ -130,7 +128,7 @@ class Tree:
 # --------------------------------------------------------------------------- linguagem e comandos
 
 
-def detect(tree: Tree, project_id: str, base_branch: str) -> FactoryConfig:
+def detect(tree: Tree, github: str | None, base_branch: str) -> FactoryConfig:
     """Só Python com uv nesta entrega: a regra de dependências precisa de um lockfile que ela saiba ler."""
     raw = tree.read("pyproject.toml")
     if raw is None:
@@ -157,6 +155,7 @@ def detect(tree: Tree, project_id: str, base_branch: str) -> FactoryConfig:
         dict.fromkeys(tools[name] for name in ("pytest", "pytest-cov", *CHECKERS, "ruff") if name in tools)
     )
     script, name = _command_name(project)
+    delivered = script if github else None  # os comandos de entrega instalam a partir do GitHub
     return FactoryConfig(
         schema=1,
         language="python",
@@ -171,9 +170,9 @@ def detect(tree: Tree, project_id: str, base_branch: str) -> FactoryConfig:
         coverage_artifact="coverage-json",
         protected_paths=PROTECTED,
         delivery=DeliveryConfig(
-            install=f"{UV_TOOL_INSTALL} git+https://github.com/{project_id}@{{ref}}" if script else "",
-            smoke=f"{script} --help" if script else "",
-            uninstall=f"uv tool uninstall {name}" if script else "",
+            install=f"{UV_TOOL_INSTALL} git+https://github.com/{github}@{{ref}}" if delivered else "",
+            smoke=f"{script} --help" if delivered else "",
+            uninstall=f"uv tool uninstall {name}" if delivered else "",
         ),
     )
 

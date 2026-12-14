@@ -693,7 +693,7 @@ class Verdict:
     kind: StepName  # REVIEW, TEST ou SECURITY
     run_id: str
     round_no: int
-    pr: int
+    pr: int | None  # None: run sem PR; sai com o fluxo do GitHub, no commit 3.5
     shas: ShaPair  # base preenchida por código
     decision: Decision  # calculada por código
     summary: str
@@ -1136,7 +1136,11 @@ class GitHub(Protocol):
 
 
 class Workspace(Protocol):
-    """Git local, sem rede e sem credencial. Tempo máximo: 30 s."""
+    """Git local, sem rede e sem credencial. Tempo máximo por comando do git: 30 s.
+
+    No repositório da pessoa, escreve só objetos e branches `factory/*`. A pasta de trabalho, o índice, HEAD, a config,
+    o reflog, o stash e as branches dela são só leitura. Exceção: o primeiro commit, em `start_repository`.
+    """
 
     def locate_project(self, path: Path) -> tuple[Path, str]:
         """Raiz da cópia principal e primeiro commit ("" se não há), para `save_project`.
@@ -1146,6 +1150,14 @@ class Workspace(Protocol):
         ...
 
     def head(self, worktree: Path) -> str: ...
+
+    def branch_head(self, repo: Path, branch: str) -> str | None:
+        """Ponta da branch local com este nome exato. None: não existe."""
+        ...
+
+    def current_branch(self, repo: Path) -> str | None:
+        """None: HEAD solto. A branch pode ainda não ter commit."""
+        ...
 
     def is_clean(self, worktree: Path, ignore: Sequence[str]) -> bool: ...
 
@@ -1158,6 +1170,34 @@ class Workspace(Protocol):
         ...
 
     def changed_paths(self, worktree: Path, shas: ShaPair) -> Sequence[str]: ...
+
+    def snapshot(self, repo: Path, shas: ShaPair, out_dir: Path) -> Sequence[str]:
+        """Grava `pr.diff` e `files/` a partir dos commits, e devolve os caminhos alterados.
+
+        Nome hostil ou mudança grande demais: PermanentError, e `out_dir` fica como estava.
+        """
+        ...
+
+    def commit_files(self, repo: Path, parent: str, files: Mapping[str, bytes], branch: str, message: str) -> str:
+        """Cria a branch `factory/…` com um commit: `parent` mais estes arquivos. Devolve o SHA.
+
+        Nunca move branch que existe: PermanentError. Repetir o mesmo pedido devolve o mesmo SHA.
+        """
+        ...
+
+    def start_repository(self, path: Path, message: str) -> str:
+        """Inicia o Git na pasta e grava um primeiro commit vazio, sem nenhum arquivo da pessoa.
+
+        Idempotente: se já há commit, só devolve o SHA atual. Pasta dentro de outro repositório: PermanentError.
+        """
+        ...
+
+    def discard_worktree(self, repo: Path, worktree: Path, branch: str) -> None:
+        """Apaga o worktree de um verificador e a branch dele, `factory/<run>-<etapa>`, mesmo com sobras. Idempotente.
+
+        Outra branch, ou pasta que não é o worktree dela: PermanentError, e nada é apagado.
+        """
+        ...
 
     def commit_frozen_spec(self, worktree: Path, files: Mapping[str, Path]) -> str: ...
 
@@ -1463,18 +1503,18 @@ class PlannedFile:
 
 @dataclass(frozen=True, slots=True)
 class PreparationPlan:
-    project_id: str
+    github_name: str | None  # OWNER/REPO, se houver remoto no GitHub; só o fluxo antigo o usa, e sai no commit 3.5
     project_path: Path
     base_branch: str
     base_sha: str
+    branch: str  # a branch local que `apply` cria
     files: tuple[PlannedFile, ...]
     kept: tuple[str, ...]  # existentes e preservados
-    github_changes: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class PreparationResult:
-    pr_url: str | None  # None: nada a mudar
+    branch: str | None  # None: nada a mudar
     pending: tuple[str, ...]
 
 
@@ -1482,11 +1522,11 @@ class ProjectSetup(Protocol):
     def diagnose(self, project_path: Path | None) -> Sequence[CheckItem]: ...
 
     def plan(self, project_path: Path) -> PreparationPlan:
-        """Só leitura. Projeto sem remoto no GitHub ou sem linguagem suportada: PermanentError."""
+        """Só leitura. Projeto sem commit ou sem linguagem suportada: PermanentError."""
         ...
 
     def apply(self, plan: PreparationPlan) -> PreparationResult:
-        """Idempotente. Abre um PR e nunca escreve na branch base."""
+        """Idempotente. Cria uma branch local e nunca escreve na branch base."""
         ...
 
 

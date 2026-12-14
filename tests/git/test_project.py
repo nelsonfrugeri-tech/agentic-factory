@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 
 import pytest
-from github_samples import IDENTITY, commit, git
 
 from factory.contracts import PermanentError
-from factory.github import GitWorkspace
+from factory.git import GitWorkspace
+from tests.git.git_samples import IDENTITY, commit, git
 
 
 @pytest.fixture

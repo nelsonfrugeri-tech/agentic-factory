@@ -185,7 +185,12 @@ def _summary(record: VerdictRecord, details: ReportDetails) -> str:
     if verdict is None:
         where, why, counts = record.step_id, record.reason or "sem motivo informado", ""
     else:
-        where = f"PR {verdict.pr}, versão {verdict.shas.head[:10]}, rodada {verdict.round_no}"
+        version = f"versão {verdict.shas.head[:10]}"
+        if verdict.pr is None:
+            what = f"Branch factory/{verdict.run_id}, {version} sobre a base {verdict.shas.base[:10]}"
+        else:
+            what = f"PR {verdict.pr}, {version}"
+        where = f"{what}, rodada {verdict.round_no}"
         why = verdict.summary
         in_code = _in_code(verdict)
         grave = sum(item.severity is Severity.BLOCKING for item in in_code)
@@ -266,7 +271,7 @@ def _sessions(sessions: Sequence[SessionNote]) -> str:
 
 def _dependencies(report: DependencyReport | None) -> str:
     if report is None:
-        text = "Não informado aqui. A factory confere as dependências antes de publicar o código."
+        text = "Não informado aqui. A factory confere as dependências antes desta verificação."
         return f"<section><h2>Dependências</h2><p>{text}</p></section>"
     items = "".join(
         _item(name, _chip("wait", "aviso"), _list(reasons)) for name, reasons in sorted(report.problems.items())
