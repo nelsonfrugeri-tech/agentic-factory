@@ -7,7 +7,7 @@ import hashlib
 import json
 import types
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Union, cast, get_args, get_origin, get_type_hints
@@ -28,6 +28,8 @@ def to_plain(value: object) -> Any:
         return {field.name: to_plain(getattr(value, field.name)) for field in dataclasses.fields(value)}
     if isinstance(value, datetime):
         return iso(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, StrEnum):
         return value.value
     if isinstance(value, Path):
@@ -78,6 +80,8 @@ def _decode(kind: Any, value: Any, where: str) -> Any:
         return _decode_dataclass(kind, _expect(value, dict, where), where)
     if kind is datetime:
         return parse_time(_expect(value, str, where))
+    if kind is date:
+        return date.fromisoformat(_expect(value, str, where))
     if kind is Path:
         return Path(_expect(value, str, where))
     if issubclass(kind, StrEnum):

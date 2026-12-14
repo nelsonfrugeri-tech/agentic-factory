@@ -96,7 +96,9 @@ class ClaudeCodeHarness:
             missing.append(f"Claude Code {'.'.join(map(str, CLAUDE_MIN_VERSION))} ou mais novo")
         if logged_in is False:
             missing.append("login no Claude Code")
-        return HarnessInfo(self.name, version, not missing, logged_in, config.MODELS, config.EFFORTS, tuple(missing))
+        return HarnessInfo(
+            self.name, version, not missing, logged_in, config.MODELS, config.EFFORTS, tuple(missing), config.LIMITS
+        )
 
     def prepare(self, task: AgentTask, config_dir: Path) -> LaunchSpec:
         config.check_task(task)

@@ -55,7 +55,7 @@ class Merge:
         if run.shas is None or run.pr is None:
             raise InvalidContractError("merge sem PR")
         github, shas, number = self.s.ports.github, run.shas, run.pr
-        pr = github.get_pr(run.project_id, number)
+        pr = github.get_pr(self.s.github_project, number)
         if pr.merged:
             return self._merged(run, pr.shas.head, pr.merge_sha)
         self.s.forget_checks()
@@ -69,18 +69,18 @@ class Merge:
             self.s.ask(DecisionKind.UNFORESEEN, f"merge-{shas.head}", title, context)
 
         def find() -> str | None:
-            found = github.get_pr(run.project_id, number)
+            found = github.get_pr(self.s.github_project, number)
             if found.merged and found.shas.head != shas.head:
                 raise PermanentError("o PR foi mesclado com outro commit")
             return found.merge_sha if found.merged else None
 
         def act() -> str:
-            outcome = github.merge(run.project_id, number, shas)
+            outcome = github.merge(self.s.github_project, number, shas)
             if outcome is MergeOutcome.HEAD_MOVED:
                 raise StaleShaError("o PR ou a base mudou na hora do merge")
             if outcome is MergeOutcome.NOT_ALLOWED:
                 raise PermanentError("o GitHub não permitiu o merge; confira as regras da branch base")
-            return github.get_pr(run.project_id, number).merge_sha or ""
+            return github.get_pr(self.s.github_project, number).merge_sha or ""
 
         key = self.s.key(StepName.MERGE, shas.head, ActionKind.MERGE, shas.base[:12])
         merge_sha = self.s.perform(key, f"{number}\n{shas.head}\n{shas.base}", find, act)

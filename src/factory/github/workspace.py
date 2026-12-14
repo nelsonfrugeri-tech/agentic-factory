@@ -8,12 +8,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 from factory.contracts import PermanentError, ShaPair, TransientError
+from factory.github.project import locate_project
 from factory.github.safe_git import IDENTITY, SafeGit, checked
 
 
 class GitWorkspace:
     def __init__(self, git: str = "git") -> None:
         self._git = SafeGit(git)
+
+    def locate_project(self, path: Path) -> tuple[Path, str]:
+        return locate_project(self._git, path)
 
     def head(self, worktree: Path) -> str:
         return self._git.text(worktree, "rev-parse", "--verify", "HEAD").strip()

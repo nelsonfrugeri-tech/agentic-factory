@@ -12,6 +12,7 @@ from typing import Any
 
 from factory.contracts import REGISTRY_SCHEMA, Clock, InvalidContractError, Lease, LeaseLostError, PermanentError
 from factory.contracts import TransientError as RegistryBusyError
+from factory.registry import migration
 from factory.registry.codec import iso
 from factory.registry.schema import SCHEMA_SQL
 
@@ -29,21 +30,32 @@ class Database:
         self.home = private_dir(home)
         self.clock = clock
         self._lock = threading.RLock()  # o servidor MCP atende em mais de uma thread
-        path = home / "factory.db"
-        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
-        self._connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT_S, isolation_level=None, check_same_thread=False)
-        self._connection.row_factory = sqlite3.Row
+        self._path = home / "factory.db"
+        os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
         with _translated():
-            for pragma in ("busy_timeout=5000", "journal_mode=WAL", "foreign_keys=ON", "synchronous=FULL"):
-                self._connection.execute(f"PRAGMA {pragma}")
-        self._migrate()
+            migration.look(self._path, BUSY_TIMEOUT_S)
+        self._connection = sqlite3.connect(
+            self._path, timeout=BUSY_TIMEOUT_S, isolation_level=None, check_same_thread=False
+        )
+        self._connection.row_factory = sqlite3.Row
+        try:
+            with _translated():
+                for pragma in ("busy_timeout=5000", "journal_mode=WAL", "foreign_keys=ON", "synchronous=FULL"):
+                    self._connection.execute(f"PRAGMA {pragma}")
+                self._migrate()
+        except BaseException:
+            self._connection.close()
+            raise
 
     def _migrate(self) -> None:
+        """A cópia sai antes da trava. Por isso tudo é conferido de novo na transação que troca as tabelas."""
+        if migration.usable_version(self._connection, self._path) == 1:
+            migration.copy_v1(self._connection, private_dir(self.home / "backups"), self.clock.now())
         with self.write():
-            version = self.one("PRAGMA user_version")[0]
-            if version > REGISTRY_SCHEMA:
-                raise PermanentError(f"o registro é da versão {version}; esta factory conhece até a {REGISTRY_SCHEMA}")
-            if version == 0:
+            version = migration.usable_version(self._connection, self._path)
+            if version == 1:
+                migration.drop_tables(self._connection)
+            if version < REGISTRY_SCHEMA:
                 for statement in SCHEMA_SQL.split(";\n"):
                     self._connection.execute(statement)
 

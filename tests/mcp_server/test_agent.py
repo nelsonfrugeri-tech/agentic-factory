@@ -55,7 +55,9 @@ class Site:
     def __init__(self, home: Path) -> None:
         self.home = home
         self.clock = FakeClock()
-        self.run_id = open_person_registry(home, self.clock).create_draft("OWNER/REPO", home, "001-x").run_id
+        person = open_person_registry(home, self.clock)
+        project = person.save_project(home, SHA)
+        self.run_id = person.create_draft(project.project_id, home, "001-x", "objetivo", "main").run_id
         self.executor = open_executor_registry(home, self.clock)
         self.lease: Lease = self.executor.acquire(self.run_id)
         self.history = FakeHistory()

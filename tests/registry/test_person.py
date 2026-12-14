@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from registry_samples import AUTO, World, plan
+from registry_samples import AUTO, ROOT, World, plan
 
 from factory.contracts import (
     GateMode,
@@ -26,10 +26,13 @@ def test_rascunho_nasce_sem_plano_e_com_zeros(world: World) -> None:
     assert world.person.active_run() is None
 
 
-@pytest.mark.parametrize(("project", "feature"), [("semdono", "003-a"), ("a/b/c", "003-a"), ("a/b", "../x")])
-def test_nome_fora_do_formato_e_recusado(world: World, project: str, feature: str) -> None:
+@pytest.mark.parametrize(
+    ("feature", "goal", "base"), [("../x", "g", "main"), ("003-a", " ", "main"), ("003-a", "g", "")]
+)
+def test_rascunho_fora_do_formato_e_recusado(world: World, feature: str, goal: str, base: str) -> None:
+    project = world.person.save_project(Path("/repo"), ROOT)
     with pytest.raises(InvalidContractError):
-        world.person.create_draft(project, Path("/repo"), feature)
+        world.person.create_draft(project.project_id, project.path, feature, goal, base)
 
 
 def test_gates_escolhidos_no_form_entram_no_plano(world: World) -> None:

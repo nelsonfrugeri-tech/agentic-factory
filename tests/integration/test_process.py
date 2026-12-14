@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 from factory_world import World
-from github_samples import script
+from github_samples import PROJECT, script
 from test_claude_code import FAKE as ESCAPE_TEST
 
 from factory import wiring
@@ -79,7 +79,7 @@ def _put_programs_in_the_path(folder: Path, world: World, terminals: Path, monke
     script(folder / "claude", f'{start} "{HERE / "fake_claude.py"}" "$@"\n')
     script(folder / "orca", f'{start} -I "{HERE / "fake_orca.py"}" "$@"\n')
     shutil.copy(world.hub.root / "gh", folder / "gh")
-    swap = f"url.{world.hub.remote}.insteadOf=https://github.com/{world.run.project_id}.git"
+    swap = f"url.{world.hub.remote}.insteadOf=https://github.com/{PROJECT}.git"
     script(folder / "git", f'#!/bin/sh\nexec "{real_git}" -c "{swap}" "$@"\n')
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}/usr/bin{os.pathsep}/bin")
 

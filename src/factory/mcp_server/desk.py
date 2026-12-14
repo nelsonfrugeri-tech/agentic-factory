@@ -1,12 +1,13 @@
 """O trabalho por trás das tools da pessoa, sem nada de MCP."""
 
+import json
 import logging
 import os
 import re
 import unicodedata
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -153,6 +154,20 @@ class Desk:
                 continue
         return None
 
+    def remember_github(self, run_id: str, name: str) -> None:
+        """OWNER/REPO deste run, para o executor. Fica fora do alcance dos agentes, e sai no commit 3.5."""
+        _write_private(self._github_note(run_id), json.dumps(name).encode())
+
+    def github_name(self, run_id: str) -> str | None:
+        try:
+            name: str = json.loads(self._github_note(run_id).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        return name
+
+    def _github_note(self, run_id: str) -> Path:
+        return self.home / "runs" / run_id / "state" / "github.json"
+
     # ----------------------------------------------------------------------- plano
 
     def feature_folder(self, run: Run) -> Path:
@@ -187,7 +202,7 @@ class Desk:
         revision = run.plan.revision + 1 if run.plan else 1
         frozen = self.frozen(run_id, revision)
         _copy_private(folder, frozen)
-        snapshot = plan_snapshot(frozen, revision, Gates())
+        snapshot = replace(plan_snapshot(frozen, revision, Gates()), goal=run.goal, base_branch=run.base_branch)
         with wrong_state():
             decision = self.registry.open_plan_decision(run_id, snapshot)
         return PlanSubject(run, folder, snapshot, load_team_build(frozen / "team-build.md"), decision)
@@ -198,13 +213,17 @@ class Desk:
 
 
 def _copy_private(source: Path, target: Path) -> None:
-    target.mkdir(mode=0o700, parents=True, exist_ok=True)
     for name in PLAN_FILES:
         try:
             content = (source / name).read_bytes()
         except OSError as error:
             raise InvalidContractError(f"{name}: não foi possível ler o arquivo") from error
-        temporary = target / f".{name}"
-        with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as file:
-            file.write(content)
-        temporary.replace(target / name)
+        _write_private(target / name, content)
+
+
+def _write_private(path: Path, content: bytes) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}")
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as file:
+        file.write(content)
+    temporary.replace(path)

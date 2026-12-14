@@ -84,7 +84,7 @@ from factory.contracts import (
 )
 from factory.documents import plan_snapshot
 from factory.orchestrator import Ports, run_executor
-from factory.orchestrator.folder import task_from
+from factory.orchestrator.folder import RunFolder, task_from
 from factory.registry import open_agent_registry, open_executor_registry, open_person_registry
 from factory.verify import verdict_sha256
 
@@ -959,7 +959,10 @@ def create(root: Path, gates: str = "auto", max_rounds: int = 5, **state: object
     world["branches"]["main"] = base
     disk.write(world | state)
     result = World(root)
-    disk.change(run_id=result.person.create_draft(PROJECT, root / "repo", FEATURE).run_id)
+    project = result.person.save_project(root / "repo", base)
+    run = result.person.create_draft(project.project_id, root / "repo", FEATURE, "listar os itens", "main")
+    disk.change(run_id=run.run_id)
+    RunFolder(disk.home, run.run_id).save("github", PROJECT)
     result.approve_plan(1, gates)
     return result
 

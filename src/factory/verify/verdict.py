@@ -87,6 +87,7 @@ def _record(r: EvidenceRecord) -> dict[str, object]:
         "ended_at": iso(r.ended_at),
         "exit_code": r.exit_code,
         "timed_out": r.timed_out,
+        "spawn_error": r.spawn_error,
     }
 
 
@@ -94,12 +95,13 @@ def _criterion(c: CriterionEvidence) -> dict[str, object]:
     return {
         "criterion": c.criterion,
         "scenario_id": c.scenario_id,
-        "producer": c.producer.value,
+        "producer": c.producer and c.producer.value,
         "status": c.status.value,
         "expected": c.expected,
         "observed": c.observed,
         "reason": c.reason,
         "records": [_record(r) for r in c.records],
+        "limit": c.limit and {"kind": c.limit.kind.value, "detail": c.limit.detail},
     }
 
 
@@ -115,7 +117,7 @@ def _session(s: SessionReading) -> dict[str, object]:
 
 
 def verdict_to_dict(v: Verdict) -> dict[str, object]:
-    """Forma JSON de `factory.verdict/1`, igual à de docs/contracts.md seção 3.2."""
+    """Forma JSON de `factory.verdict/2`, igual à de docs/contracts.md seção 3.2."""
     return {
         "schema": v.schema,
         "kind": v.kind.value,
@@ -129,6 +131,8 @@ def verdict_to_dict(v: Verdict) -> dict[str, object]:
         "criteria": [_criterion(c) for c in v.criteria],
         "sessions": [_session(s) for s in v.sessions],
         "not_verified": list(v.not_verified),
+        "commands": [_criterion(c) for c in v.commands],
+        "risks": [{"risk_id": r.risk_id, "outcome": r.outcome.value, "observed": r.observed} for r in v.risks],
     }
 
 

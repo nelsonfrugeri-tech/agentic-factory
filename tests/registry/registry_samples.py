@@ -46,7 +46,7 @@ from factory.contracts import (
 )
 from factory.registry import open_agent_registry, open_executor_registry, open_person_registry
 
-HEAD, BASE, OTHER = "a" * 40, "b" * 40, "c" * 40
+HEAD, BASE, OTHER, ROOT = "a" * 40, "b" * 40, "c" * 40, "f" * 40
 SHAS = ShaPair(HEAD, BASE)
 PR = 7
 
@@ -81,7 +81,8 @@ class World:
         return open_agent_registry(self.home, step_id, self.clock)
 
     def draft(self, feature: str = "003-listar-runs") -> Run:
-        return self.person.create_draft("OWNER/REPO", Path("/repo"), feature)
+        project = self.person.save_project(Path("/repo"), ROOT)
+        return self.person.create_draft(project.project_id, project.path, feature, "listar os runs", "main")
 
     def approve(self, run_id: str, **gates: str) -> PersonAnswer:
         decision = self.person.open_plan_decision(run_id, plan())
@@ -117,10 +118,11 @@ class World:
         decision: Decision = Decision.APPROVE,
         findings: tuple[Finding, ...] = (),
         attempt: int = 1,
+        round_no: int | None = None,
     ) -> VerdictRecord:
         run = self.run(lease)
         assert run.shas is not None
-        found = step(run.run_id, kind, AgentRole.TESTER, run.round_no, attempt, sha=run.shas.head)
+        found = step(run.run_id, kind, AgentRole.TESTER, round_no or run.round_no, attempt, sha=run.shas.head)
         self.executor.save_step(lease, found)
         record = verdict_record(found, run.shas, decision, findings)
         self.executor.save_verdict(lease, record)
@@ -204,6 +206,8 @@ def verdict_record(
         "criteria": [],
         "sessions": [],
         "not_verified": ["nada"],
+        "commands": [],
+        "risks": [],
     }
     digest = hashlib.sha256((json.dumps(plain, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode())
     now = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)

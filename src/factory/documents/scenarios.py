@@ -12,6 +12,8 @@ from factory.documents._reader import Reader, fail
 
 _REQUIRED = ("id", "criterion", "kind", "title", "steps", "expected")
 _OPTIONAL = ("expect_exit", "depends_on", "main", "command")
+# `command` é do código, que o monta a partir dos comandos confirmados no form.
+_KINDS = (ScenarioKind.ACCEPTANCE, ScenarioKind.SECURITY)
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh"})
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _CRITERION = re.compile(r"^AC-\d+$")
@@ -50,7 +52,7 @@ def _scenario(reader: Reader, item: object, index: int) -> Scenario:
         raise fail(
             reader.file, f"{where}.criterion", f"`{criterion}` não tem a forma AC-NN.", "escreva, por exemplo, `AC-01`."
         )
-    kinds = [kind.value for kind in ScenarioKind]
+    kinds = [kind.value for kind in _KINDS]
     kind = reader.text(data["kind"], f"{where}.kind")
     if kind not in kinds:
         raise fail(reader.file, f"{where}.kind", f"`{kind}` não existe.", f"use um destes: {', '.join(kinds)}.")

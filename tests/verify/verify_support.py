@@ -132,7 +132,7 @@ class World:
 
     def ctx(self, **changes: Any) -> VerificationContext:
         run = Run(
-            RUN_ID, "OWNER/REPO", self.root, "003-listar-runs", RunState.VERIFYING, None, None, None,
+            RUN_ID, "p-1", self.root, "003-listar-runs", "listar os runs", "main", RunState.VERIFYING, None, None, None,
             f"factory/{RUN_ID}", self.pr, ShaPair(HEAD, BASE), 1, 0, 0, 0, 0, NOW, NOW,
         )  # fmt: skip
         base = VerificationContext(

@@ -13,6 +13,10 @@ from factory.contracts import (
     Decision,
     EvidenceRecord,
     Finding,
+    Limit,
+    LimitKind,
+    RiskOutcome,
+    RiskResult,
     ScenarioStatus,
     SessionClass,
     SessionReading,
@@ -34,6 +38,7 @@ ASSETS_READERS = {"setup", "orchestrator"}
 def test_every_module_hashes_a_verdict_the_same_way() -> None:
     now = datetime(2026, 12, 12, 1, 2, 3, 456789, tzinfo=UTC)
     record = EvidenceRecord("S-01/attempt-1.json", "c" * 64, "a" * 40, ("app", "é"), now, now, 0, False)
+    limit = Limit(LimitKind.LOCAL_PORT, "teste abre porta")
     verdict = Verdict(
         schema=VERDICT_SCHEMA,
         kind=StepName.TEST,
@@ -47,6 +52,8 @@ def test_every_module_hashes_a_verdict_the_same_way() -> None:
         criteria=(
             CriterionEvidence("AC-01", "S-01", AgentRole.TESTER, ScenarioStatus.PASSED, "é", "é", None, (record,)),
         ),
+        commands=(CriterionEvidence("CMD", "CMD-test-1", None, ScenarioStatus.BLOCKED, "0", "-", "porta", (), limit),),
+        risks=(RiskResult("R-01", RiskOutcome.NOT_VERIFIED, "não deu"),),
         sessions=(SessionReading("s-1", AgentRole.DEVELOPER, 9, SessionClass.CLEAN, (), None),),
         not_verified=("nada",),
     )

@@ -11,13 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, Protocol
 
-REGISTRY_SCHEMA: Final = 1
-VERDICT_SCHEMA: Final = "factory.verdict/1"
+REGISTRY_SCHEMA: Final = 2
+VERDICT_SCHEMA: Final = "factory.verdict/2"
 MEASUREMENT_SCHEMA: Final = "factory.measurement/1"
 TEAM_BUILD_SCHEMA: Final = 1
 FACTORY_CONFIG_SCHEMA: Final = 1
@@ -38,6 +38,7 @@ class RunState(StrEnum):
     DRAFT = "draft"
     BUILDING = "building"
     PUBLISHING = "publishing"
+    CHECKING = "checking"
     VERIFYING = "verifying"
     REVIEW_GATE = "review_gate"
     UAT_GATE = "uat_gate"
@@ -60,7 +61,9 @@ class RunEvent(StrEnum):
     CHANGE_REFUSED = "change_refused"
     CI_PASSED = "ci_passed"
     CI_FAILED = "ci_failed"
+    CHECKED = "checked"
     ALL_APPROVED = "all_approved"
+    VERIFIED_WITH_RESERVATIONS = "verified_with_reservations"
     REJECTED = "rejected"
     HEAD_CHANGED = "head_changed"
     BASE_CHANGED = "base_changed"
@@ -81,6 +84,7 @@ class RunEvent(StrEnum):
 class StepName(StrEnum):
     BUILD = "build"
     PUBLISH = "publish"
+    CHECK = "check"
     REVIEW = "review"
     TEST = "test"
     SECURITY = "security"
@@ -118,10 +122,15 @@ class GateMode(StrEnum):
 
 
 class Decision(StrEnum):
-    """Só APPROVE libera o merge. Precedência: STOP, NEEDS_PERSON, REJECT, INCONCLUSIVE, APPROVE."""
+    """Só APPROVE libera o merge.
+
+    Precedência: STOP, NEEDS_PERSON, REJECT, LIMIT_SUSPECTED, INCONCLUSIVE, RESERVATIONS, APPROVE.
+    """
 
     APPROVE = "approve"
+    RESERVATIONS = "reservations"  # sem falha, mas com algo não verificado: o aceite do UAT é da pessoa
     REJECT = "reject"
+    LIMIT_SUSPECTED = "limit_suspected"  # falhou com sinal de limite do ambiente: a pessoa decide
     INCONCLUSIVE = "inconclusive"
     NEEDS_PERSON = "needs_person"
     STOP = "stop"
@@ -142,6 +151,46 @@ class ScenarioStatus(StrEnum):
 class ScenarioKind(StrEnum):
     ACCEPTANCE = "acceptance"
     SECURITY = "security"
+    COMMAND = "command"  # criado por código a partir de ProjectCommands; scenarios.json não pode usar
+
+
+class ProjectStage(StrEnum):
+    ONBOARDING = "onboarding"
+    DEVELOPMENT = "development"
+
+
+class ConstitutionState(StrEnum):
+    MISSING = "missing"
+    TEMPLATE = "template"
+    WAITING = "waiting"
+    CHANGED = "changed"
+    APPROVED = "approved"
+
+
+class RiskKind(StrEnum):
+    SECURITY = "security"
+    DATA_LOSS = "data_loss"
+    OTHER = "other"
+
+
+class RiskOutcome(StrEnum):
+    HAPPENED = "happened"
+    NOT_HAPPENED = "not_happened"
+    NOT_VERIFIED = "not_verified"
+
+
+class LimitKind(StrEnum):
+    """O que o ambiente dos agentes não deixa provar."""
+
+    LOCAL_PORT = "local_port"
+    PACKAGES = "packages"
+    PROGRAM = "program"
+
+
+class FetchStatus(StrEnum):
+    READY = "ready"
+    OFFLINE = "offline"
+    REFUSED = "refused"
 
 
 class SessionClass(StrEnum):
@@ -189,6 +238,7 @@ class DecisionKind(StrEnum):
     PROTECTED_PATH = "protected_path"
     CRITICAL_POINT = "critical_point"
     ISOLATION_FAILED = "isolation_failed"
+    ENVIRONMENT_LIMIT = "environment_limit"
     UNFORESEEN = "unforeseen"
     DELIVERY_FAILED = "delivery_failed"
     CANCEL = "cancel"
@@ -293,6 +343,7 @@ class DependencyStatus(StrEnum):
     APPROVED = "approved"
     VIOLATION = "violation"
     UNVERIFIABLE = "unverifiable"  # nunca aprova
+    NOT_COVERED = "not_covered"  # a factory não tem regra para este gerenciador
 
 
 class InboxOrigin(StrEnum):
@@ -365,6 +416,99 @@ class InvalidContractError(FactoryError):
     """Arquivo ou saída fora do contrato. Nunca conta como aprovação."""
 
 
+# --------------------------------------------------------------------------- projeto, comandos e riscos
+
+
+@dataclass(frozen=True, slots=True)
+class Project:
+    project_id: str  # "p-…", aleatório
+    path: Path  # raiz da cópia principal
+    root_commit: str  # primeiro commit; "" enquanto não há commit
+    constitution_sha256: str | None  # None: nunca aprovada
+    constitution_approved_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectStatus:
+    project: Project | None
+    stage: ProjectStage
+    constitution: ConstitutionState
+    spec_kit: bool
+    existing_code: bool
+    base_branch: str | None
+    uncommitted: bool
+    next_step: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectCommand:
+    argv: tuple[str, ...]
+    needs: tuple[LimitKind, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectCommands:
+    """Os comandos que a pessoa confirmou no form do plano."""
+
+    install: ProjectCommand | None
+    test: tuple[ProjectCommand, ...]  # () = não há: "não verificado"
+    checks: tuple[ProjectCommand, ...]
+    programs: tuple[str, ...]  # só nomes, sem "/"
+
+
+@dataclass(frozen=True, slots=True)
+class Limit:
+    """Só código cria. O agente não escolhe este rótulo."""
+
+    kind: LimitKind
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class AssumedRisk:
+    id: str  # R-NN
+    kind: RiskKind
+    decision: str
+    decided_by: str
+    decided_on: date
+    evidence_against: str
+    impact: str
+    how_to_check: str
+
+
+@dataclass(frozen=True, slots=True)
+class RiskResult:
+    risk_id: str
+    outcome: RiskOutcome
+    observed: str
+
+
+@dataclass(frozen=True, slots=True)
+class Toolchain:
+    programs: tuple[str, ...]
+    env: Mapping[str, str]
+    deps: tuple[Path, ...]  # só leitura para o agente
+    cache: Path  # escrita só desta etapa
+
+
+@dataclass(frozen=True, slots=True)
+class FetchResult:
+    status: FetchStatus
+    deps: Path | None
+    manifest_sha256: str
+    log: str
+
+
+@dataclass(frozen=True, slots=True)
+class AdoptionPlan:
+    project_path: Path
+    base_branch: str
+    base_sha: str
+    branch: str
+    files: Mapping[str, bytes]
+    different: Mapping[str, str]  # caminho -> diff
+
+
 # --------------------------------------------------------------------------- run, etapa e ação
 
 
@@ -388,21 +532,31 @@ class Gates:
 
 @dataclass(frozen=True, slots=True)
 class PlanSnapshot:
-    """O que a pessoa aprovou. As cópias congeladas ficam na pasta do run."""
+    """O que a pessoa aprovou. As cópias congeladas ficam na pasta do run.
+
+    Os valores iniciais somem na etapa 6 da spec 004, quando o form passa a confirmar estes campos.
+    """
 
     revision: int
     files_sha256: Mapping[str, str]  # spec.md, plan.md, tasks.md, team-build.md, scenarios.json
     access_version: int
     gates: Gates
     limits: Limits
+    goal: str = ""
+    base_branch: str = ""
+    commands: ProjectCommands | None = None  # None: o plano ainda não os traz
+    risks: tuple[AssumedRisk, ...] = ()
+    constitution_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Run:
     run_id: str
-    project_id: str  # OWNER/REPO
-    repo_path: Path
+    project_id: str  # p-…, de Project
+    repo_path: Path  # a pasta da conversa: a cópia principal ou um worktree da pessoa
     feature: str  # NNN-nome
+    goal: str
+    base_branch: str
     state: RunState
     resume_state: RunState | None  # para onde volta após PAUSED ou WAITING_PERSON
     state_reason: str | None
@@ -483,6 +637,7 @@ class Scenario:
     depends_on: tuple[str, ...] = ()
     main: bool = False  # um por feature: roda de novo após a entrega
     command: tuple[str, ...] = ()  # obrigatório quando main; sem shell
+    needs: tuple[LimitKind, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -495,18 +650,20 @@ class EvidenceRecord:
     ended_at: datetime
     exit_code: int | None
     timed_out: bool
+    spawn_error: str | None = None  # o programa não abriu
 
 
 @dataclass(frozen=True, slots=True)
 class CriterionEvidence:
     criterion: str
     scenario_id: str | None  # None na evidência do developer-factory
-    producer: AgentRole
+    producer: AgentRole | None  # None: o código
     status: ScenarioStatus
     expected: str
     observed: str
     reason: str | None  # obrigatório em BLOCKED e NOT_RUN
     records: tuple[EvidenceRecord, ...]  # ao menos 1 em PASSED e FAILED
+    limit: Limit | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -544,6 +701,8 @@ class Verdict:
     criteria: tuple[CriterionEvidence, ...]
     sessions: tuple[SessionReading, ...]  # vazio fora do security-factory
     not_verified: tuple[str, ...]
+    commands: tuple[CriterionEvidence, ...] = ()
+    risks: tuple[RiskResult, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -744,6 +903,7 @@ class HarnessInfo:
     models: tuple[str, ...]
     efforts: tuple[str, ...]
     missing: tuple[str, ...]  # recursos obrigatórios ausentes
+    limits: tuple[LimitKind, ...] = ()  # o que a proteção deste harness não deixa provar
 
 
 @dataclass(frozen=True, slots=True)
@@ -763,6 +923,7 @@ class AgentTask:
     extra_access: tuple[ExtraAccess, ...]
     session_id: str  # UUID criado pela factory antes de abrir
     resume: bool
+    toolchain: Toolchain | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -784,6 +945,15 @@ class IsolationReport:
 
 
 @dataclass(frozen=True, slots=True)
+class ShellRun:
+    """Um comando lido da conversa gravada pelo harness, já sem segredos."""
+
+    command: str
+    output: str
+    failed: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AgentOutcome:
     step_id: str
     item: str
@@ -797,6 +967,7 @@ class AgentOutcome:
     user_message_sha256: tuple[str, ...]  # para achar mensagens que a factory não enviou
     measurement: StepMeasurement
     specialists: tuple[StepMeasurement, ...]
+    shell_runs: tuple[ShellRun, ...] = ()
 
 
 class Harness(Protocol):
@@ -910,7 +1081,7 @@ class CoverageReport:
 
 
 class GitHub(Protocol):
-    """Único lugar com credencial do GitHub. Tempo máximo por chamada: 60 s.
+    """Único lugar com credencial do GitHub. Aqui `project_id` é OWNER/REPO. Tempo máximo por chamada: 60 s.
 
     Leitura que falha: TransientError. Escrita com tempo esgotado: UnknownOutcomeError.
     Falta de permissão: PermanentError.
@@ -966,6 +1137,13 @@ class GitHub(Protocol):
 
 class Workspace(Protocol):
     """Git local, sem rede e sem credencial. Tempo máximo: 30 s."""
+
+    def locate_project(self, path: Path) -> tuple[Path, str]:
+        """Raiz da cópia principal e primeiro commit ("" se não há), para `save_project`.
+
+        Subpasta, submódulo, repositório bare ou `.git` separado: PermanentError, com a explicação.
+        """
+        ...
 
     def head(self, worktree: Path) -> str: ...
 
@@ -1056,7 +1234,21 @@ class RunReader(Protocol):
 class PersonRegistry(RunReader, Protocol):
     """Só o servidor MCP da pessoa recebe esta interface."""
 
-    def create_draft(self, project_id: str, repo_path: Path, feature: str) -> Run: ...
+    def find_project(self, path: Path, root_commit: str) -> Project | None:
+        """O projeto desta cópia principal, sem gravar. `path` diferente do pedido: a pasta foi movida."""
+        ...
+
+    def save_project(self, path: Path, root_commit: str) -> Project:
+        """Acha ou cria, e guarda onde a pasta está agora. Movida com run ativo: InvalidContractError."""
+        ...
+
+    def approve_constitution(self, project_id: str, sha256: str, client_name: str) -> Project: ...
+
+    def last_commands(self, project_id: str) -> ProjectCommands | None:
+        """Os do último plano aprovado: proposta para o próximo, e nunca aprovação."""
+        ...
+
+    def create_draft(self, project_id: str, repo_path: Path, feature: str, goal: str, base_branch: str) -> Run: ...
 
     def open_plan_decision(self, run_id: str, plan: PlanSnapshot) -> PendingDecision: ...
 
@@ -1097,7 +1289,7 @@ class ExecutorRegistry(RunReader, Protocol):
         """Atômica com o evento. Estado diferente de expected: InvalidContractError."""
         ...
 
-    def set_shas(self, lease: Lease, shas: ShaPair, pr: int | None) -> Run: ...
+    def set_shas(self, lease: Lease, shas: ShaPair, pr: int | None = None) -> Run: ...
 
     def start_round(self, lease: Lease) -> int: ...
 
@@ -1130,7 +1322,10 @@ class ExecutorRegistry(RunReader, Protocol):
     def open_decision(self, lease: Lease, decision: PendingDecision) -> None: ...
 
     def auto_gate(self, lease: Lease, kind: DecisionKind, shas: ShaPair) -> None:
-        """Só REVIEW_GATE e UAT_GATE, e só se a pessoa escolheu auto. Senão, InvalidContractError."""
+        """Só REVIEW_GATE e UAT_GATE, e só se a pessoa escolheu auto. Senão, InvalidContractError.
+
+        UAT_GATE com algum veredito RESERVATIONS também é recusado: o aceite é da pessoa.
+        """
         ...
 
     def take_answers(self, lease: Lease) -> Sequence[PersonAnswer]: ...
@@ -1167,6 +1362,12 @@ class VerificationContext:
     other_verifiers_ended: bool
     accepted_alerts: tuple[SessionReading, ...]
     lockfile: str = ""  # caminho que o LockfileGuard já conferiu antes do push; vazio se não há
+    commands: tuple[Scenario, ...] = ()
+    risks: tuple[AssumedRisk, ...] = ()
+    limits: tuple[LimitKind, ...] = ()
+    accepted_limits: tuple[str, ...] = ()
+    reservations: tuple[str, ...] = ()
+    toolchain: Toolchain | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1200,6 +1401,20 @@ class DependencyReport:
     status: DependencyStatus
     problems: Mapping[str, tuple[str, ...]]  # pacote e versão -> motivos
     subject_sha256: str  # hash do lockfile
+
+
+@dataclass(frozen=True, slots=True)
+class Delivery:
+    """O relatório da entrega: o que foi provado, e o que não foi."""
+
+    branch: str
+    shas: ShaPair
+    worktree: Path
+    commands: tuple[CriterionEvidence, ...]
+    criteria: tuple[CriterionEvidence, ...]
+    risks: tuple[RiskResult, ...]
+    dependencies: DependencyReport | None
+    not_verified: tuple[str, ...]
 
 
 class DependencyGuard(Protocol):

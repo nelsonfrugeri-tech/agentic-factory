@@ -10,7 +10,15 @@ import pytest
 from adapter_lab import Lab, script
 
 from factory.adapters import ClaudeCodeHarness
-from factory.contracts import AgentTask, IsolationReport, PermanentError, TokenUsage, TransientError, TurnEnd
+from factory.contracts import (
+    AgentTask,
+    IsolationReport,
+    LimitKind,
+    PermanentError,
+    TokenUsage,
+    TransientError,
+    TurnEnd,
+)
 
 # Responde como o harness real: as linhas vêm de execuções de 2026-12-12 com a versão 2.1.346.
 FAKE = r"""
@@ -96,6 +104,7 @@ def fake(lab: Lab, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fake:
 def test_probe(fake: Fake) -> None:
     info = fake.harness.probe()
     assert (info.version, info.logged_in) == ("2.1.346", True)
+    assert info.limits == (LimitKind.LOCAL_PORT,)
 
 
 @pytest.mark.parametrize("mode", ["old", "logged_out"])

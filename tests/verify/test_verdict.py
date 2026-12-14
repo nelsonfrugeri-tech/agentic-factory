@@ -41,7 +41,7 @@ def test_json_shape_matches_the_contract_example() -> None:
     data = verdict_to_dict(verdict(criteria=(crit,)))
     assert list(data) == [
         "schema", "kind", "run_id", "round_no", "pr", "shas", "decision", "summary", "findings", "criteria", "sessions",
-        "not_verified",
+        "not_verified", "commands", "risks",
     ]  # fmt: skip
     assert data["shas"] == {"head": HEAD, "base": BASE} and data["kind"] == "review" and data["decision"] == "reject"
     assert set(data["findings"][0]) == {  # type: ignore[index]
@@ -49,12 +49,12 @@ def test_json_shape_matches_the_contract_example() -> None:
     }  # fmt: skip
     evidence = data["criteria"][0]  # type: ignore[index]
     assert set(evidence) == {
-        "criterion", "scenario_id", "producer", "status", "expected", "observed", "reason", "records",
+        "criterion", "scenario_id", "producer", "status", "expected", "observed", "reason", "records", "limit",
     }  # fmt: skip
     assert evidence["records"][0] == {
         "path": "S-01/attempt-1.json", "sha256": "9" * 64, "sha": HEAD, "command": ["uv", "run", "app"],
         "started_at": "2026-12-12T14:05:00.000+00:00", "ended_at": "2026-12-12T14:05:00.000+00:00",
-        "exit_code": 0, "timed_out": False,
+        "exit_code": 0, "timed_out": False, "spawn_error": None,
     }  # fmt: skip
 
 

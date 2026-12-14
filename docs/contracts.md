@@ -209,25 +209,32 @@ draft ─► building ─► publishing ─► verifying ─► review_gate ─�
 de qualquer estado ativo: paused · waiting_person · cancelled
 ```
 
+Este é o fluxo em uso. O da spec 004, só local, já está na tabela e no registro: troca `publishing` por `checking` e vai
+do `uat_gate` direto a `delivered`. O executor passa a usá-lo no commit 3.4, e as linhas marcadas com † saem no 3.5.
+
 O diagrama mostra o caminho principal; a tabela é a regra completa.
 
 | De | Evento | Para | Quem causa |
 |---|---|---|---|
 | `draft` | `plan_confirmed` | `building` | pessoa, no form |
-| `building` | `developer_done` | `publishing` | agente chama `finish_step`; o código confere que há commit novo |
-| `publishing` | `change_refused` | `building` | código: segredo no commit ou conflito com a base |
-| `publishing` | `ci_failed` | `building` | GitHub: falha de check do GitHub Actions |
-| `publishing` | `ci_passed` | `verifying` | GitHub: check `factory` aprovado e nenhum outro pendente ou com falha |
-| `verifying` | `all_approved` | `review_gate` | código: três vereditos válidos do mesmo par de SHAs |
+| `building` | `developer_done` | `checking`; `publishing` † | agente chama `finish_step`; o código confere que há commit novo |
+| `checking` | `change_refused` | `building` | código: segredo no commit, conflito com a base ou manifesto quebrado |
+| `checking` | `checked` | `verifying` | código: SHAs gravados |
+| `publishing` † | `change_refused` | `building` | código: segredo no commit ou conflito com a base |
+| `publishing` † | `ci_failed` | `building` | GitHub: falha de check do GitHub Actions |
+| `publishing` † | `ci_passed` | `verifying` | GitHub: check `factory` aprovado e nenhum outro pendente ou com falha |
+| `verifying` | `all_approved` | `review_gate` | código: três `approve` válidos do mesmo par de SHAs |
+| `verifying` | `verified_with_reservations` | `review_gate` | código: três válidos, só `approve` ou `reservations`, com ao menos um `reservations` |
 | `verifying` | `rejected` | `building` | código, após os três terminarem |
 | `review_gate` | `gate_accepted` | `uat_gate` | pessoa, ou `auto` escolhido por ela |
-| `uat_gate` | `gate_accepted` | `merging` | pessoa, ou `auto` escolhido por ela |
+| `uat_gate` | `gate_accepted` | `delivered`; `merging` † | pessoa, ou `auto` escolhido por ela, que não vale se houver `reservations` |
 | `review_gate`, `uat_gate` | `gate_refused` | `building` | pessoa; o texto dela vai ao developer-factory |
-| `publishing` a `merging` | `head_changed` | `publishing` | commit novo no PR |
-| `publishing` a `merging` | `base_changed` | `publishing` | código junta a base; com conflito, vai a `building` |
-| `merging` | `merged` | `delivering` | código |
-| `delivering` | `smoke_passed` | `delivered` | código |
-| `delivering` | `smoke_failed` | `waiting_person` | código, depois de voltar a versão anterior |
+| `verifying` e os dois gates | `head_changed`, `base_changed` | `checking` | código; as respostas de gate são consumidas |
+| `publishing` a `merging` † | `head_changed` | `publishing` | commit novo no PR |
+| `publishing` a `merging` † | `base_changed` | `publishing` | código junta a base; com conflito, vai a `building` |
+| `merging` † | `merged` | `delivering` | código |
+| `delivering` † | `smoke_passed` | `delivered` | código |
+| `delivering` † | `smoke_failed` | `waiting_person` | código, depois de voltar a versão anterior |
 | ativo | `person_needed` | `waiting_person` | código |
 | `waiting_person` | `person_answered` | `resume_state`, `building` ou `not_delivered` | pessoa |
 | `waiting_person` | `plan_change_chosen` | `draft` | pessoa; exige nova aprovação |
@@ -240,6 +247,11 @@ Só o executor muda o estado. Os MCPs gravam pedidos e respostas, que ele consom
 
 ### Regras
 
+- **Barreiras no registro.** Nem um executor com defeito passa por elas. `checked` exige SHAs gravados. `all_approved` e
+  `verified_with_reservations` exigem os três vereditos do par. O aceite que leva a `delivered` os confere de novo.
+  `uat_gate` em `auto` é recusado se algum deles for `reservations`.
+- **Precedência das decisões:** `stop`, `needs_person`, `reject`, `limit_suspected`, `inconclusive`, `reservations`,
+  `approve`.
 - **Rodada.** `round_no` sobe a cada volta a `building` e a cada SHA novo. `rounds_used` conta os SHAs de head
   que receberam veredito válido de review ou teste. O limite usa `rounds_used`. CI com falha e veredito
   inválido não gastam rodada.
@@ -323,6 +335,7 @@ Vivem no SQLite. Esta é a forma em JSON, devolvida por `run_status`.
 | Campo | Tipo | Obrigatório |
 |---|---|---|
 | `run_id` | `r-AAAAMMDD-xxxxxx` | sim |
+| `project_id` | `p-` e 12 caracteres aleatórios; seção 6 | sim |
 | `state`, `resume_state`, `state_reason` | enum, enum ou `null`, texto ou `null` | sim |
 | `plan.files_sha256` | 5 hashes | sim, fora de `draft` |
 | `pr`, `shas` | inteiro, `{head, base}` | sim; `null` antes do primeiro PR |
@@ -333,7 +346,7 @@ Vivem no SQLite. Esta é a forma em JSON, devolvida por `run_status`.
 {
   "schema": "factory.run/1",
   "run_id": "r-20261212-7k3m9q",
-  "project_id": "OWNER/REPO",
+  "project_id": "p-7k3m9qx2v5hd",
   "feature": "003-listar-runs",
   "state": "verifying",
   "resume_state": null,
@@ -364,7 +377,7 @@ Vivem no SQLite. Esta é a forma em JSON, devolvida por `run_status`.
 }
 ```
 
-### 3.2 Veredito comum: `factory.verdict/1`
+### 3.2 Veredito comum: `factory.verdict/2`
 
 O agente entrega a saída da etapa dele. O código valida, calcula `decision` e monta este formato.
 
@@ -372,11 +385,13 @@ O agente entrega a saída da etapa dele. O código valida, calcula `decision` e 
 |---|---|---|
 | `kind` | `review`, `test`, `security` | |
 | `run_id`, `round_no`, `pr`, `shas` | | iguais aos da etapa; `base` vem do código |
-| `decision` | `approve`, `reject`, `inconclusive`, `needs_person`, `stop` | calculada por código |
+| `decision` | `approve`, `reservations`, `limit_suspected`, `reject`, `inconclusive`, `needs_person`, `stop` | calculada por código; `reservations` e `limit_suspected` só a partir do commit 4.3 |
 | `findings[]` | `Finding` | até 20 por verificador |
 | `criteria[]` | `CriterionEvidence` | no tester-factory, todos os cenários de aceite; no security-factory, todos os de segurança |
 | `sessions[]` | `SessionReading` | só no security-factory; vazio nos outros |
 | `not_verified[]` | textos | pode ser vazio, nunca ausente |
+| `commands[]` | `CriterionEvidence` | comandos do projeto; vazio até o commit 4.3 |
+| `risks[]` | `risk_id`, `outcome`, `observed` | riscos assumidos no plano; vazio até o commit 4.3 |
 
 | Decisão | reviewer-factory | tester-factory | security-factory |
 |---|---|---|---|
@@ -388,7 +403,7 @@ O agente entrega a saída da etapa dele. O código valida, calcula `decision` e 
 
 ```json
 {
-  "schema": "factory.verdict/1",
+  "schema": "factory.verdict/2",
   "kind": "review",
   "run_id": "r-20261212-7k3m9q",
   "round_no": 1,
@@ -409,7 +424,9 @@ O agente entrega a saída da etapa dele. O código valida, calcula `decision` e 
   ],
   "criteria": [],
   "sessions": [],
-  "not_verified": ["execução dos testes"]
+  "not_verified": ["execução dos testes"],
+  "commands": [],
+  "risks": []
 }
 ```
 
@@ -451,9 +468,11 @@ O tester-factory escreve em `.factory-out/`, no próprio worktree. O código cop
       "started_at": "2026-12-12T14:05:00.000+00:00",
       "ended_at": "2026-12-12T14:05:01.200+00:00",
       "exit_code": 0,
-      "timed_out": false
+      "timed_out": false,
+      "spawn_error": null
     }
-  ]
+  ],
+  "limit": null
 }
 ```
 
@@ -720,7 +739,7 @@ $FACTORY_HOME/
 ├── python/                            Python do programa e do specify-cli
 ├── factory.db                         registro
 ├── secrets/langfuse.env               chaves do histórico
-├── backups/                           cópias feitas pelo instalador
+├── backups/                           cópias do instalador e do registro antigo, `factory.db.v1-<data>-<sufixo>`
 ├── install.json                       o que o instalador pôs, com hash
 ├── tools/                             Gitleaks e specify-cli
 ├── setup/                             repositório próprio da preparação de projetos
@@ -749,20 +768,33 @@ aberto não é herdado por processos filhos.
 Cada conexão usa `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000` e `synchronous=FULL`. Escrita começa com `BEGIN IMMEDIATE`.
 
 ```sql
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
+
+CREATE TABLE projects (
+  project_id TEXT PRIMARY KEY,
+  path TEXT NOT NULL UNIQUE COLLATE NOCASE,   -- raiz da cópia principal
+  root_commit TEXT NOT NULL,
+  constitution_sha256 TEXT,
+  constitution_client TEXT,
+  constitution_approved_at TEXT,
+  created_at TEXT NOT NULL,
+  CHECK ((constitution_sha256 IS NULL) = (constitution_approved_at IS NULL))
+) STRICT;
 
 CREATE TABLE runs (
   run_id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects,
   repo_path TEXT NOT NULL,
   feature TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  base_branch TEXT NOT NULL,
   state TEXT NOT NULL,
   resume_state TEXT,
   state_reason TEXT,
   active_slot INTEGER UNIQUE CHECK (active_slot = 1),  -- 1 fora de draft e dos estados finais; senão NULL
   plan_revision INTEGER,
   branch TEXT NOT NULL,
-  pr INTEGER,
+  pr INTEGER,  -- sai com o fluxo do GitHub, no commit 3.5
   head_sha TEXT,
   base_sha TEXT,
   round_no INTEGER NOT NULL DEFAULT 0,
@@ -915,6 +947,29 @@ CREATE TABLE events (
 ) STRICT;
 ```
 
+**Projeto.** A chave é aleatória. O projeto é achado pela raiz da **cópia principal**, que `Workspace.locate_project` lê do
+Git, e nada depende de remoto.
+
+| Caso | Regra |
+|---|---|
+| Worktree da pessoa | mesmo projeto; `runs.repo_path` guarda a pasta da conversa |
+| Pasta movida: o caminho antigo sumiu e só há um projeto com o mesmo primeiro commit | mesmo projeto, com o caminho novo e um aviso |
+| Pasta movida com run ativo | recusada, com o pedido de devolver a pasta ao lugar |
+| Cópia com o original no lugar, ou mais de um candidato | projeto novo |
+| Subpasta, repositório bare, submódulo ou `.git` separado | recusado, com explicação |
+
+`root_commit` é o primeiro commit: entre os commits sem pai que alguma referência alcança, o de data mais antiga; em
+empate, o menor SHA. A resposta é a mesma em qualquer branch ou worktree. Sem commit, ele é vazio, e o projeto só é achado
+pelo caminho. Até o commit 3.5, `OWNER/REPO` fica em `runs/<run_id>/state/github.json`, escrito pela conversa.
+
+**Da versão 1 para a 2.** Acontece ao abrir o registro:
+
+1. Versão maior que 2, ou versão 1 com qualquer run, mesmo terminado: recusa sem mudar nada. A mensagem diz quantos runs há,
+   onde está o banco e como voltar à versão anterior.
+2. Versão 1 sem run: copia para `backups/` com `Connection.backup()`, modo `0600`.
+3. Em um só `BEGIN IMMEDIATE`, confere tudo de novo, apaga as tabelas e cria a versão 2. Uma queda deixa, no máximo, uma
+   cópia a mais.
+
 `rounds_used` e o tempo de agente são calculados por consulta, e não guardados. `agent_ms` ausente conta, para o limite, como a duração
 de relógio da etapa; no relatório, continua "não informado".
 
@@ -923,6 +978,7 @@ de relógio da etapa; no relatório, continua "não informado".
 | Contrato | Teste mínimo |
 |---|---|
 | Ações | cada `ActionKind` × cada `CrashPoint`, em processo real com `kill -9` e GitHub falso: um só efeito |
+| Migração | `kill -9` em cada passo: versão 1 intacta ou versão 2 completa; banco com run fica byte a byte igual |
 | Trava | dois executores: só um escreve; época antiga recebe `LeaseLostError` |
 | Merge | falta, hash errado, SHA errado ou `inconclusive` em qualquer um dos três: não mescla |
 | MCP | a lista de tools do agente não tem aprovação; form recusado, fechado ou com hook não aprova |

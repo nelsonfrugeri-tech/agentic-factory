@@ -260,15 +260,15 @@ class World:
         self.history = FakeHistory()
         self.bell = Doorbell()
         self.person = open_person_registry(home, clock or self.clock)
-        self.run_id = self.person.create_draft(PROJECT, self.hub.clone, FEATURE).run_id
         shutil.copytree(PLAN, self.hub.clone / "specs" / FEATURE)
-        desk = Desk(
+        self._desk = Desk(
             home, assets_dir(), self.person, launcher or self.bell, {"claude-code": self.claude}, self.orca,
             self.history, None, GitWorkspace(), clock or self.clock,  # type: ignore[arg-type]  # preparar: tests/setup
         )  # fmt: skip
         hooks = HookSettings(tmp / "conta", self.hub.clone, tmp / "empresa")
-        self._server = build_person_server(desk, hooks.deciding_hook)
+        self._server = build_person_server(self._desk, hooks.deciding_hook)
         self.forms: list[str] = []
+        self.next_run()
 
     @property
     def run(self) -> Run:
@@ -322,8 +322,11 @@ class World:
         assert body["ok"], body
 
     def next_run(self) -> None:
-        """Outra entrega do mesmo projeto, depois da primeira."""
-        self.run_id = self.person.create_draft(PROJECT, self.hub.clone, FEATURE).run_id
+        """Uma entrega do projeto, como `start_discovery` a começa. O `setup` real tem os próprios testes."""
+        project = self.person.save_project(*self._desk.workspace.locate_project(self.hub.clone))
+        run = self.person.create_draft(project.project_id, self.hub.clone, FEATURE, "listar os itens", "main")
+        self._desk.remember_github(run.run_id, PROJECT)
+        self.run_id = run.run_id
 
     def worktree_of(self, name: StepName, round_no: int = 1) -> Path:
         (found,) = self.orca.folder.glob(f"{self.run_id}-{name}-{round_no}-*")

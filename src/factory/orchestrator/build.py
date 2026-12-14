@@ -81,13 +81,13 @@ class Build:
         base = self.s.folder.load("base")
         if base is None:
             branch = load_factory_config(run.repo_path / "factory.yml").base_branch
-            sha = github.branch_head(run.project_id, branch)
+            sha = github.branch_head(self.s.github_project, branch)
             if sha is None:
                 raise PermanentError(f"a branch base {branch} não existe no GitHub")
             base = {"branch": branch, "sha": sha}
             self.s.folder.save("base", base)
         # A ponta já é esta, então nada é escrito no GitHub: serve para trazer os commits da base para o Mac.
-        github.push(run.project_id, run.repo_path, base["sha"], base["branch"])
+        github.push(self.s.github_project, run.repo_path, base["sha"], base["branch"])
         name = f"{run.run_id}-build"
         path = self.s.ports.orca.ensure_worktree(run.repo_path, run.branch, base["sha"], name)
         config = load_factory_config(path / "factory.yml")

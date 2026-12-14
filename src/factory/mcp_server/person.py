@@ -69,6 +69,8 @@ _NOT_READY: Final = (
     "O projeto ainda não está preparado para a factory. Ofereça prepare_project à pessoa antes de seguir com o roteiro."
 )
 
+_MOVED: Final = "A pasta deste projeto mudou de {} para {}, e a factory já usa a nova. Avise a pessoa."
+
 type ProjectPath = Annotated[str, Field(description="caminho completo da pasta do projeto no Mac", min_length=1)]
 type RunId = Annotated[str, Field(description="número do run, como r-20261212-7k3m9q", pattern=r"^r-[0-9a-z-]+$")]
 
@@ -193,19 +195,27 @@ def _add_plan_tools(server: PersonServer, desk: Desk, hook_check: forms.HookChec
         if active is not None:
             text = f"Já há um run em andamento neste Mac: {active.run_id} ({active.feature}). Termine ou encerre antes."
             raise ToolFailure(ErrorCode.WRONG_STATE, text)
-        plan = desk.setup.plan(_folder(project_path))
+        folder = _folder(project_path)
+        root, first_commit = desk.workspace.locate_project(folder)
+        plan = desk.setup.plan(folder)
         feature = desk.next_feature(plan.project_path, idea)
         access_version = desk.access_version()  # antes do rascunho: pode falhar
+        before = desk.registry.find_project(root, first_commit)
         with wrong_state():
-            run = desk.registry.create_draft(plan.project_id, plan.project_path, feature)
+            project = desk.registry.save_project(root, first_commit)
+            # Até a etapa 6 da spec 004, o objetivo é a ideia como a pessoa a disse.
+            run = desk.registry.create_draft(project.project_id, plan.project_path, feature, idea, plan.base_branch)
+        desk.remember_github(run.run_id, plan.project_id)
+        notes = [_MOVED.format(before.path, root)] if before and before.path != root else []
+        notes += [_NOT_READY] if plan.files else []
         return ok(
             run_id=run.run_id,
             feature=feature,
             folder=desk.feature_folder(run),
             project_ready=not plan.files,
-            message=_NOT_READY if plan.files else None,
+            message=" ".join(notes) or None,
             harnesses=desk.harness_infos(),
-            last_approved_team=desk.last_team(plan.project_id),
+            last_approved_team=desk.last_team(project.project_id),
             access_version=access_version,
             skill=DISCOVERY_SKILL,
         )
@@ -471,7 +481,7 @@ def _ask_ended(desk: Desk, step: Step, message: str) -> str:
 
 
 def _status(desk: Desk, run: Run) -> dict[str, Any]:
-    registry = desk.registry
+    registry, github = desk.registry, desk.github_name(run.run_id)
     waits: dict[str, int] = {}
     for segment in registry.time_segments(run.run_id):
         elapsed = round((segment.ended_at - segment.started_at).total_seconds() * 1000)
@@ -520,7 +530,7 @@ def _status(desk: Desk, run: Run) -> dict[str, Any]:
         "open_decisions": registry.open_decisions(run.run_id),
         "access_requests": registry.access_requests(run.run_id),
         "links": {
-            "pr": f"https://github.com/{run.project_id}/pull/{run.pr}" if run.pr else None,
+            "pr": f"https://github.com/{github}/pull/{run.pr}" if run.pr and github else None,
             "security_report": desk.report_page(run, None),
         },
     }

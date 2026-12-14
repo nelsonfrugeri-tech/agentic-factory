@@ -74,7 +74,7 @@ class Publish:
         return True
 
     def _open_pr_of(self, run: Run) -> PullRequest:
-        pr = self.s.ports.github.get_pr(run.project_id, run.pr or 0)
+        pr = self.s.ports.github.get_pr(self.s.github_project, run.pr or 0)
         if pr.merged or not pr.open:
             what = "mesclado" if pr.merged else "fechado"
             self.s.ask(
@@ -112,15 +112,15 @@ class Publish:
     def _join(self, run: Run, worktree: Path, base_branch: str) -> ShaPair | None:
         """Junta ao worktree a base e o que estiver no PR. Conflito volta ao developer-factory."""
         github, workspace = self.s.ports.github, self.s.ports.workspace
-        base = github.branch_head(run.project_id, base_branch)
+        base = github.branch_head(self.s.github_project, base_branch)
         if base is None:
             raise PermanentError(f"a branch base {base_branch} não existe no GitHub")
-        github.push(run.project_id, run.repo_path, base, base_branch)  # só traz os commits: a ponta já é esta
+        github.push(self.s.github_project, run.repo_path, base, base_branch)  # só traz os commits: a ponta já é esta
         others = [(base, f"a branch {base_branch}")]
-        remote = github.branch_head(run.project_id, run.branch)
+        remote = github.branch_head(self.s.github_project, run.branch)
         if remote is not None and remote != workspace.head(worktree):
             try:
-                github.push(run.project_id, worktree, remote, run.branch)
+                github.push(self.s.github_project, worktree, remote, run.branch)
             except StaleShaError:
                 return None
             others.insert(0, (remote, "os commits que já estão no PR"))
@@ -184,7 +184,7 @@ class Publish:
     # ----------------------------------------------------------------------- envio
 
     def _send(self, run: Run, worktree: Path, shas: ShaPair, base_branch: str) -> bool:
-        github, project = self.s.ports.github, run.project_id
+        github, project = self.s.ports.github, self.s.github_project
         item, step_name = shas.base[:12], StepName.PUBLISH
         step = Step(
             f"{run.run_id}/{step_name}/{run.round_no}/1/{item}", run.run_id, step_name, None, run.round_no, shas.head,
@@ -242,7 +242,7 @@ class Publish:
     def _wait_ci(self, run: Run, shas: ShaPair) -> bool:
         if not self.s.due("ci", GITHUB_CHECK_S):
             return False
-        result = self.s.ports.github.ci(run.project_id, shas.head, self.s.folder.dir("logs", "ci", shas.head))
+        result = self.s.ports.github.ci(self.s.github_project, shas.head, self.s.folder.dir("logs", "ci", shas.head))
         if result.state is CiState.PASSED:
             self.s.go(RunEvent.CI_PASSED, RunState.VERIFYING)
             return True

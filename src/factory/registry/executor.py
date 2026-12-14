@@ -50,6 +50,7 @@ from factory.registry.reader import Reader
 from factory.registry.transitions import GATES, allowed, answered_kinds
 
 ACCEPT_GATE = "aceitar"  # a pessoa lê esta opção no form
+_PASSES = frozenset({Decision.APPROVE, Decision.RESERVATIONS})
 _SHA = re.compile(r"[0-9a-f]{40}")
 _LOCK_WAIT_S = 1.0  # quem só confere se há executor segura a trava por um instante
 
@@ -109,7 +110,7 @@ class SqliteExecutorRegistry(Reader):
                 raise InvalidContractError(f"o run está em {run.state}, e não em {expected}")
             if not allowed(run.state, event, to, run.resume_state):
                 raise InvalidContractError(f"transição fora da tabela: {run.state} + {event} -> {to}")
-            self._check_evidence(run, event)
+            self._check_evidence(run, event, to)
             resume = run.state if to in (RunState.PAUSED, RunState.WAITING_PERSON) else None
             self._db.execute(
                 "UPDATE runs SET state = ?, resume_state = ?, state_reason = ?, active_slot = ?, updated_at = ?"
@@ -135,7 +136,7 @@ class SqliteExecutorRegistry(Reader):
             )
             return self._run_now(run_id)
 
-    def set_shas(self, lease: Lease, shas: ShaPair, pr: int | None) -> Run:
+    def set_shas(self, lease: Lease, shas: ShaPair, pr: int | None = None) -> Run:
         if not _SHA.fullmatch(shas.head) or not _SHA.fullmatch(shas.base):
             raise InvalidContractError("SHA deve ter 40 caracteres hexadecimais minúsculos")
         with self._db.write(lease):
@@ -190,21 +191,41 @@ class SqliteExecutorRegistry(Reader):
             data = {"rounds": rounds, "agent_minutes": agent_minutes}
             self._insert_event(Event(event_id, lease.run_id, None, "limits_raised", data, self._db.clock.now()))
 
-    def _check_evidence(self, run: Run, event: RunEvent) -> None:
+    def _check_evidence(self, run: Run, event: RunEvent, to: RunState) -> None:
         """Última barreira: nem um executor com defeito avança sem a prova gravada."""
         if event is RunEvent.PLAN_CONFIRMED:
             if not self._answer_of(run.run_id, DecisionKind.PLAN):
                 raise InvalidContractError("plano sem a confirmação da pessoa")
+        elif event is RunEvent.CHECKED:
+            if run.shas is None:
+                raise InvalidContractError("conferência sem SHAs gravados")
         elif event is RunEvent.ALL_APPROVED:
-            records = [run.shas and self.verdict(run.run_id, kind, run.shas) for kind in VERIFICATION_STEPS]
-            if not all(record and record.verdict and record.verdict.decision is Decision.APPROVE for record in records):
-                raise InvalidContractError("faltam vereditos válidos e aprovados para este par de SHAs")
+            self._require_verdicts(self._decisions(run) == {Decision.APPROVE})
+        elif event is RunEvent.VERIFIED_WITH_RESERVATIONS:
+            found = self._decisions(run)
+            self._require_verdicts(found <= _PASSES and Decision.RESERVATIONS in found)
         elif event is RunEvent.GATE_ACCEPTED:
             kind = DecisionKind(run.state.value)
             answer = self._answer_of(run.run_id, kind)
             subject = run.shas and gate_subject(kind, run.shas)
             if not answer or answer["subject_sha256"] != subject or load_answer(answer).option != ACCEPT_GATE:
                 raise InvalidContractError(f"{kind} sem resposta válida para este par de SHAs")
+            if kind is DecisionKind.UAT_GATE:
+                found = self._decisions(run)
+                if to is RunState.DELIVERED:  # no fluxo com GitHub quem confere de novo é a etapa de merge
+                    self._require_verdicts(found <= _PASSES)
+                if answer["source"] != DecisionSource.FORM:
+                    _refuse_reservations(found)
+
+    def _decisions(self, run: Run) -> set[Decision]:
+        """O que os três decidiram sobre o par atual. Veredito que falta, ou que não confere, é `inconclusive`."""
+        records = [run.shas and self.verdict(run.run_id, kind, run.shas) for kind in VERIFICATION_STEPS]
+        return {r.verdict.decision if r and r.verdict else Decision.INCONCLUSIVE for r in records}
+
+    @staticmethod
+    def _require_verdicts(enough: bool) -> None:
+        if not enough:
+            raise InvalidContractError("faltam vereditos válidos e aprovados para este par de SHAs")
 
     def _answer_of(self, run_id: str, kind: DecisionKind) -> sqlite3.Row | None:
         return self._db.maybe_one(
@@ -459,6 +480,8 @@ class SqliteExecutorRegistry(Reader):
                 raise InvalidContractError(f"a pessoa não escolheu auto para {kind}")
             if run.shas != shas:
                 raise StaleShaError("os SHAs do gate não são os do run")
+            if kind is DecisionKind.UAT_GATE:
+                _refuse_reservations(self._decisions(run))
             subject = gate_subject(kind, shas)
             now = self._db.now()
             self._db.execute(
@@ -585,6 +608,11 @@ _KEY = "run_id = ? AND step = ? AND round_no = ? AND sha = ? AND kind = ? AND it
 
 def _key_values(key: ActionKey) -> tuple[object, ...]:
     return (key.run_id, key.step, key.round_no, key.sha, key.kind, key.item)
+
+
+def _refuse_reservations(found: set[Decision]) -> None:
+    if Decision.RESERVATIONS in found:
+        raise InvalidContractError("há ressalva na verificação: o aceite do UAT é da pessoa, no form")
 
 
 def _own(lease: Lease, run_id: str) -> None:

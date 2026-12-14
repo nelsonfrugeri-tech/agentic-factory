@@ -3,12 +3,13 @@ from __future__ import annotations
 import re
 import sqlite3
 import stat
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from registry_samples import FakeClock, World
 
-from factory.contracts import PermanentError
+from factory.contracts import REGISTRY_SCHEMA, InvalidContractError
 from factory.registry import open_person_registry
 from factory.registry.schema import SCHEMA_SQL
 
@@ -31,8 +32,11 @@ def test_abrir_de_novo_preserva_os_dados(world: World, clock: FakeClock) -> None
     assert open_person_registry(world.home, clock).get_run(run.run_id) == run
 
 
-def test_versao_mais_nova_e_recusada(world: World, clock: FakeClock) -> None:
-    with sqlite3.connect(world.home / "factory.db") as connection:
-        connection.execute("PRAGMA user_version = 2")
-    with pytest.raises(PermanentError, match="versão 2"):
-        open_person_registry(world.home, clock)
+def test_a_versao_do_esquema_e_a_do_contrato(world: World) -> None:
+    with closing(sqlite3.connect(world.home / "factory.db")) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == REGISTRY_SCHEMA == 2
+
+
+def test_run_de_projeto_desconhecido_nao_entra(world: World) -> None:
+    with pytest.raises(InvalidContractError, match="desconhecido"):
+        world.person.create_draft("p-nada", Path("/repo"), "003-x", "objetivo", "main")

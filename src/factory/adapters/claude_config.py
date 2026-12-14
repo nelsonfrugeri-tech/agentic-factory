@@ -18,7 +18,7 @@ from uuid import UUID
 
 import yaml
 
-from factory.contracts import AccessKind, AgentRole, AgentTask, LaunchMode, PermanentError
+from factory.contracts import AccessKind, AgentRole, AgentTask, LaunchMode, LimitKind, PermanentError
 
 HERE: Final = Path(__file__).resolve().parent
 GATE_SCRIPT: Final = HERE.parent / "guards" / "webfetch_gate.py"
@@ -28,6 +28,7 @@ PLUGIN: Final = "factory-agent"  # diferente do plugin da conversa, para um vaza
 MCP_SERVER: Final = "factory-agent"
 EFFORTS: Final = ("low", "medium", "high", "xhigh", "max")
 MODELS: Final = ("opus", "sonnet", "haiku")
+LIMITS: Final = (LimitKind.LOCAL_PORT,)  # a proteção não deixa um teste abrir porta local
 
 TOOLS: Final[Mapping[str, tuple[str, ...]]] = {
     "read": ("Read",),

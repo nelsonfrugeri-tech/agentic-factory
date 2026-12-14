@@ -44,7 +44,9 @@ def run(argv: Sequence[str], stdin: str = "", cwd: Path | None = None, **env: st
 def make_run(home: Path) -> str:
     project = home.parent / "project"
     project.mkdir(exist_ok=True)
-    return open_person_registry(home, SystemClock()).create_draft("OWNER/REPO", project, "001-x").run_id
+    registry = open_person_registry(home, SystemClock())
+    saved = registry.save_project(project, "a" * 40)
+    return registry.create_draft(saved.project_id, project, "001-x", "objetivo", "main").run_id
 
 
 def open_step(home: Path) -> str:
@@ -209,7 +211,9 @@ def test_agent_server_knows_its_project_and_never_loads_the_person_server(factor
         "agent.serve_agent = show\nsys.exit(main(sys.argv[1:]))"
     )
     step_id = open_step(factory_home)
-    assert run([sys.executable, "-c", code, "mcp-agent", step_id]).stdout == f"{step_id} OWNER/REPO False\n"
+    saved = open_executor_registry(factory_home, SystemClock()).get_run(step_id.split("/")[0])
+    assert saved is not None
+    assert run([sys.executable, "-c", code, "mcp-agent", step_id]).stdout == f"{step_id} {saved.project_id} False\n"
 
 
 def test_agent_server_refuses_an_unknown_step_without_touching_stdout(factory_home: Path) -> None:

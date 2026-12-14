@@ -128,6 +128,8 @@ class Reader:
             project_id=row["project_id"],
             repo_path=Path(row["repo_path"]),
             feature=row["feature"],
+            goal=row["goal"],
+            base_branch=row["base_branch"],
             state=RunState(row["state"]),
             resume_state=RunState(row["resume_state"]) if row["resume_state"] else None,
             state_reason=row["state_reason"],

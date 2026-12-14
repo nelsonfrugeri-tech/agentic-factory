@@ -91,7 +91,7 @@ class Verify:
         if known is None or known["head"] != shas.head:
             folder = self._pr_folder(run)
             shutil.rmtree(folder, ignore_errors=True)
-            changed = self.s.ports.github.snapshot_pr(run.project_id, run.pr or 0, shas.head, folder)
+            changed = self.s.ports.github.snapshot_pr(self.s.github_project, run.pr or 0, shas.head, folder)
             known = {"head": shas.head, "changed": list(changed)}
             self.s.folder.save(note, known)
         return tuple(known["changed"])
@@ -106,7 +106,7 @@ class Verify:
         name = f"{kind}-{run.round_no}-{attempt}"
         if shas not in self._coverage:
             out = self.s.folder.dir("logs", "coverage", shas.head)
-            self._coverage[shas] = self.s.ports.github.coverage(run.project_id, shas, out)
+            self._coverage[shas] = self.s.ports.github.coverage(self.s.github_project, shas, out)
         work = self._pr_folder(run) if kind is StepName.REVIEW else self._worktree(run, name, shas.head)
         grants = self.s.folder.load("grants") or {}
         return VerificationContext(
@@ -363,10 +363,10 @@ class Verify:
             )
 
             def find(mark: str = mark) -> str | None:
-                return github.find_comment(run.project_id, pr, mark)
+                return github.find_comment(self.s.github_project, pr, mark)
 
             def act(body: str = body) -> str:
-                return github.add_comment(run.project_id, pr, body)
+                return github.add_comment(self.s.github_project, pr, body)
 
             self.s.perform(key, body, find, act)
 

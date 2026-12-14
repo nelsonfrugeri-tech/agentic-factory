@@ -58,6 +58,14 @@ class Session:
             raise InvalidContractError("o run não existe mais")
         return run
 
+    @property
+    def github_project(self) -> str:
+        """OWNER/REPO, gravado pela conversa no rascunho: o developer-factory pode mudar o remoto do repositório."""
+        name = self.folder.load("github")
+        if not isinstance(name, str):
+            raise PermanentError("o run não diz qual é o projeto no GitHub; encerre-o e comece a feature de novo")
+        return name
+
     def frozen(self, run: Run) -> Path:
         if run.plan is None:
             raise InvalidContractError("o run não tem plano aprovado")

@@ -53,7 +53,7 @@ def test_security_recebe_copia_das_tres_conversas(make: Make) -> None:
     (read,) = world.disk.effects("security_read")
     assert read["roles"] == ["build", "review", "test"]
     assert all(str(world.folder / "sessions") in path for path in read["paths"])
-    assert all(event["project"] == "dono/projeto" for event in world.disk.effects("exported"))
+    assert {event["project"] for event in world.disk.effects("exported")} == {world.run.project_id}
 
 
 # --------------------------------------------------------------------------- rodadas e limites

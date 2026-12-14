@@ -41,6 +41,7 @@ from factory.contracts import (
     Lease,
     LeaseBusyError,
     LeaseLostError,
+    Run,
     RunEvent,
     RunState,
     ShaPair,
@@ -153,7 +154,7 @@ def test_transicao_e_evento_sao_atomicos(world: World) -> None:
     lease = world.building()
     names = [event.name for event in world.executor.unexported_events(10)]
     assert names == ["plan_confirmed"]
-    assert all(event.data["project_id"] == "OWNER/REPO" for event in world.executor.unexported_events(10))
+    assert {event.data["project_id"] for event in world.executor.unexported_events(10)} == {world.run(lease).project_id}
     with pytest.raises(InvalidContractError):
         world.executor.transition(lease, RunState.BUILDING, RunEvent.MERGED, RunState.DELIVERING, None)
     assert len(world.executor.unexported_events(10)) == 1
@@ -185,6 +186,94 @@ def _at_review_gate(world: World, **gates: str) -> Lease:
         world.save_verdict(lease, kind)
     world.executor.transition(lease, RunState.VERIFYING, RunEvent.ALL_APPROVED, RunState.REVIEW_GATE, None)
     return lease
+
+
+def _with_reservations(world: World, lease: Lease, *kinds: StepName) -> None:
+    for kind in VERIFICATION_STEPS:
+        world.save_verdict(lease, kind, Decision.RESERVATIONS if kind in kinds else Decision.APPROVE)
+
+
+def _reserved(world: World, lease: Lease) -> None:
+    event = RunEvent.VERIFIED_WITH_RESERVATIONS
+    world.executor.transition(lease, RunState.VERIFYING, event, RunState.REVIEW_GATE, None)
+
+
+@pytest.mark.parametrize("missing", VERIFICATION_STEPS)
+@pytest.mark.parametrize("other", [None, *(d for d in Decision if d not in (Decision.APPROVE, Decision.RESERVATIONS))])
+def test_ressalva_nao_esconde_reprovacao_nem_falta(world: World, missing: StepName, other: Decision | None) -> None:
+    lease = world.verifying()
+    for kind in VERIFICATION_STEPS:
+        if kind is not missing:
+            world.save_verdict(lease, kind, Decision.RESERVATIONS)
+        elif other is not None:
+            world.save_verdict(lease, kind, other)
+    with pytest.raises(InvalidContractError, match="faltam vereditos"):
+        _reserved(world, lease)
+
+
+def test_seguir_com_ressalva_exige_uma_ressalva(world: World) -> None:
+    lease = world.verifying()
+    _with_reservations(world, lease)
+    with pytest.raises(InvalidContractError, match="faltam vereditos"):
+        _reserved(world, lease)
+
+
+@pytest.mark.parametrize("reserved", VERIFICATION_STEPS)
+def test_ressalva_nunca_libera_o_uat_automatico(world: World, reserved: StepName) -> None:
+    lease = world.verifying(**AUTO)
+    _with_reservations(world, lease, reserved)
+    _reserved(world, lease)
+    world.executor.auto_gate(lease, DecisionKind.REVIEW_GATE, SHAS)  # só o aceite do UAT é da pessoa
+    _accept(world, lease)
+    with pytest.raises(InvalidContractError, match="ressalva"):
+        world.executor.auto_gate(lease, DecisionKind.UAT_GATE, SHAS)
+    with pytest.raises(InvalidContractError, match="sem resposta válida"):
+        _deliver(world, lease)
+    _answer_uat(world, lease)
+    assert _deliver(world, lease).state is RunState.DELIVERED
+
+
+@pytest.mark.parametrize("to", [RunState.DELIVERED, RunState.MERGING])
+def test_aceite_automatico_que_ja_estava_gravado_nao_vale_com_ressalva(world: World, to: RunState) -> None:
+    lease = _at_review_gate(world, **AUTO)
+    world.executor.auto_gate(lease, DecisionKind.REVIEW_GATE, SHAS)
+    _accept(world, lease)
+    world.executor.auto_gate(lease, DecisionKind.UAT_GATE, SHAS)
+    world.save_verdict(lease, StepName.TEST, Decision.RESERVATIONS, round_no=2)
+    with pytest.raises(InvalidContractError, match="ressalva"):
+        world.executor.transition(lease, RunState.UAT_GATE, RunEvent.GATE_ACCEPTED, to, None)
+
+
+def test_aceite_do_uat_confere_os_vereditos_de_novo(world: World) -> None:
+    lease = _at_review_gate(world, review_gate="auto")
+    world.executor.auto_gate(lease, DecisionKind.REVIEW_GATE, SHAS)
+    _accept(world, lease)
+    _answer_uat(world, lease)
+    with sqlite3.connect(world.home / "factory.db") as connection:
+        connection.execute("UPDATE verdicts SET decision = 'reject' WHERE kind = 'security'")
+    with pytest.raises(InvalidContractError, match="faltam vereditos"):
+        _deliver(world, lease)
+
+
+def test_conferencia_exige_shas_gravados(world: World) -> None:
+    lease = world.building()
+    world.executor.transition(lease, RunState.BUILDING, RunEvent.DEVELOPER_DONE, RunState.CHECKING, None)
+    with pytest.raises(InvalidContractError, match="SHAs"):
+        world.executor.transition(lease, RunState.CHECKING, RunEvent.CHECKED, RunState.VERIFYING, None)
+    world.executor.set_shas(lease, SHAS)
+    run = world.executor.transition(lease, RunState.CHECKING, RunEvent.CHECKED, RunState.VERIFYING, None)
+    assert run.state is RunState.VERIFYING
+
+
+def _answer_uat(world: World, lease: Lease) -> None:
+    subject = gate_subject(DecisionKind.UAT_GATE)
+    question = decision(lease.run_id, DecisionKind.UAT_GATE, subject, ("aceitar", "recusar"))
+    world.executor.open_decision(lease, question)
+    world.reply(question, "aceitar")
+
+
+def _deliver(world: World, lease: Lease) -> Run:
+    return world.executor.transition(lease, RunState.UAT_GATE, RunEvent.GATE_ACCEPTED, RunState.DELIVERED, None)
 
 
 def _accept(world: World, lease: Lease) -> None:

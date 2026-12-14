@@ -17,6 +17,7 @@ from factory.contracts import (
     AgentTask,
     ExtraAccess,
     LaunchMode,
+    Toolchain,
 )
 
 
@@ -91,4 +92,11 @@ def task_from(data: Mapping[str, Any]) -> AgentTask:
         ),
         session_id=data["session_id"],
         resume=data["resume"],
+        toolchain=_toolchain_from(data["toolchain"]) if data["toolchain"] else None,
+    )
+
+
+def _toolchain_from(data: Mapping[str, Any]) -> Toolchain:
+    return Toolchain(
+        tuple(data["programs"]), data["env"], tuple(Path(item) for item in data["deps"]), Path(data["cache"])
     )

@@ -113,8 +113,8 @@ class Project:
 
     def context(self, **changes: object) -> VerificationContext:
         run = Run(
-            RUN_ID, "OWNER/REPO", self.repo, "003-x", RunState.VERIFYING, None, None, None, f"factory/{RUN_ID}", 12,
-            self.shas, 1, 0, 0, 0, 0, NOW, NOW,
+            RUN_ID, "p-1", self.repo, "003-x", "objetivo", "main", RunState.VERIFYING, None, None, None,
+            f"factory/{RUN_ID}", 12, self.shas, 1, 0, 0, 0, 0, NOW, NOW,
         )  # fmt: skip
         run_dir = self.root / "runs" / RUN_ID
         ctx = VerificationContext(

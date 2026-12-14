@@ -3,20 +3,33 @@
 from typing import Final
 
 SCHEMA_SQL: Final = """\
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
+
+CREATE TABLE projects (
+  project_id TEXT PRIMARY KEY,
+  path TEXT NOT NULL UNIQUE COLLATE NOCASE,   -- raiz da cópia principal
+  root_commit TEXT NOT NULL,
+  constitution_sha256 TEXT,
+  constitution_client TEXT,
+  constitution_approved_at TEXT,
+  created_at TEXT NOT NULL,
+  CHECK ((constitution_sha256 IS NULL) = (constitution_approved_at IS NULL))
+) STRICT;
 
 CREATE TABLE runs (
   run_id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects,
   repo_path TEXT NOT NULL,
   feature TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  base_branch TEXT NOT NULL,
   state TEXT NOT NULL,
   resume_state TEXT,
   state_reason TEXT,
   active_slot INTEGER UNIQUE CHECK (active_slot = 1),  -- 1 fora de draft e dos estados finais; senão NULL
   plan_revision INTEGER,
   branch TEXT NOT NULL,
-  pr INTEGER,
+  pr INTEGER,  -- sai com o fluxo do GitHub, no commit 3.5
   head_sha TEXT,
   base_sha TEXT,
   round_no INTEGER NOT NULL DEFAULT 0,

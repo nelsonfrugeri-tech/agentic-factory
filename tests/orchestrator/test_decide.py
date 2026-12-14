@@ -37,8 +37,8 @@ NOW = datetime(2026, 12, 12, 14, tzinfo=UTC)
 SHAS = ShaPair("a" * 40, "b" * 40)
 PLAN = PlanSnapshot(1, {}, 2, Gates(GateMode.AUTO, GateMode.AUTO), Limits(5, 510))
 RUN = Run(
-    "r-1", "dono/projeto", Path("/repo"), "003-x", RunState.MERGING, None, None, PLAN, "factory/r-1", 7, SHAS,
-    5, 5, 0, 0, 0, NOW, NOW,
+    "r-1", "p-1", Path("/repo"), "003-x", "objetivo", "main", RunState.MERGING, None, None, PLAN, "factory/r-1", 7,
+    SHAS, 5, 5, 0, 0, 0, NOW, NOW,
 )  # fmt: skip
 PR = PullRequest(7, "", True, False, None, SHAS)
 
@@ -105,6 +105,16 @@ def test_precedencia_dos_vereditos() -> None:
     assert combine(APPROVED | {review: reject, test: doubt}) is Decision.REJECT
     assert combine(APPROVED | {test: None}) is Decision.INCONCLUSIVE
     assert combine({}) is Decision.INCONCLUSIVE
+
+
+def test_ressalva_perde_para_tudo_o_que_nao_e_aprovacao() -> None:
+    review, test, security = VERIFICATION_STEPS
+    limit, partial = verdict(test, Decision.LIMIT_SUSPECTED), verdict(security, Decision.RESERVATIONS)
+    reject, doubt = verdict(review, Decision.REJECT), verdict(review, Decision.INCONCLUSIVE)
+    assert combine(APPROVED | {security: partial}) is Decision.RESERVATIONS
+    assert combine(APPROVED | {security: partial, test: None}) is Decision.INCONCLUSIVE
+    assert combine({review: doubt, test: limit, security: partial}) is Decision.LIMIT_SUSPECTED
+    assert combine({review: reject, test: limit, security: partial}) is Decision.REJECT
 
 
 def test_limite_so_barra_rodada_nova() -> None:

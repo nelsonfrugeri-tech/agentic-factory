@@ -48,6 +48,7 @@ def test_exit_code_zero_is_kept_apart_from_missing(tmp_path: Path) -> None:
         ({"id": "a b"}, "scenarios[0].id"),
         ({"criterion": "ac1"}, "criterion"),
         ({"kind": "other"}, "kind"),
+        ({"kind": "command"}, "kind"),
         ({"main": "yes"}, "main"),
         ({"command": []}, "command"),
         ({"command": ["bash", "-c", "x"]}, "command"),

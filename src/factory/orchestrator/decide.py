@@ -143,7 +143,9 @@ _PRECEDENCE: Final = (
     Decision.STOP,
     Decision.NEEDS_PERSON,
     Decision.REJECT,
+    Decision.LIMIT_SUSPECTED,
     Decision.INCONCLUSIVE,
+    Decision.RESERVATIONS,
     Decision.APPROVE,
 )
 

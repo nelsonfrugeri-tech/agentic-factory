@@ -34,6 +34,7 @@ from factory.contracts import (
     PreparationResult,
     RunEvent,
     RunState,
+    ShaPair,
     Step,
     StepName,
     StepStatus,
@@ -129,6 +130,18 @@ class FakeSetup:
 
 
 @dataclass
+class FakeWorkspace:
+    """Qual é a cópia principal. Com git de verdade: tests/github/test_project.py."""
+
+    main: Path
+
+    def locate_project(self, path: Path) -> tuple[Path, str]:
+        if path != self.main:
+            raise PermanentError(f"{path} é uma subpasta do projeto. Abra a raiz dele: {self.main}")
+        return self.main, SHA
+
+
+@dataclass
 class FakeLauncher:
     started: list[str] = field(default_factory=list)
 
@@ -154,13 +167,14 @@ class Room:
         self.registry = open_person_registry(self.home, self.clock)
         self.executor = open_executor_registry(self.home, self.clock)
         self.setup = FakeSetup(self.project)
+        self.workspace = FakeWorkspace(self.project.resolve())
         self.launcher = FakeLauncher()
         self.orca = FakeOrca()
         self.history = FakeHistory()
         self.hooks = HookSettings(tmp_path / "conta", self.project, tmp_path / "empresa")
         desk: Any = (self.home, assets, self.registry, self.launcher, {"claude-code": FakeHarness()}, self.orca)
         self.server = build_person_server(
-            Desk(*desk, self.history, self.setup, None, self.clock),  # type: ignore[arg-type]
+            Desk(*desk, self.history, self.setup, self.workspace, self.clock),  # type: ignore[arg-type]
             self.hooks.deciding_hook,
         )
         self.forms: list[Any] = []
@@ -186,7 +200,8 @@ class Room:
     # ------------------------------------------------------------------- cenário
 
     def draft(self) -> str:
-        run = self.registry.create_draft("OWNER/REPO", self.project, TEAM.feature)
+        self.project_id = self.registry.save_project(self.workspace.main, SHA).project_id
+        run = self.registry.create_draft(self.project_id, self.project, TEAM.feature, "listar os runs", "main")
         folder = self.project / "specs" / run.feature
         folder.mkdir(parents=True, exist_ok=True)
         for name in ("spec.md", "plan.md", "tasks.md", "scenarios.json"):
@@ -565,6 +580,46 @@ def test_discovery_creates_the_next_feature(room: Room) -> None:
     assert data["access_version"] == 3 and data["last_approved_team"] is None
 
 
+def test_discovery_records_the_project_the_goal_and_the_base(room: Room) -> None:
+    room.setup.files = ()
+    arguments = {"project_path": str(room.project), "idea": "listar os runs"}
+    run = room.registry.get_run(room.call("start_discovery", arguments)["data"]["run_id"])
+    project = room.registry.find_project(room.workspace.main, SHA)
+    assert run is not None and project is not None
+    assert (run.project_id, run.goal, run.base_branch) == (project.project_id, "listar os runs", "main")
+
+    room.project.rename(room.project.with_name("movido"))
+    room.setup.project = room.workspace.main = room.workspace.main.with_name("movido")
+    data = room.call("start_discovery", arguments | {"project_path": str(room.setup.project)})["data"]
+    moved = room.registry.get_run(data["run_id"])
+    assert moved is not None and moved.project_id == project.project_id
+    assert str(project.path) in data["message"] and str(room.workspace.main) in data["message"]
+
+
+def test_discovery_refuses_a_subfolder_and_leaves_nothing(room: Room) -> None:
+    (room.project / "src").mkdir()
+    body = room.call("start_discovery", {"project_path": str(room.project / "src"), "idea": "listar os runs"})
+    assert body["error"]["code"] == "invalid_input" and str(room.workspace.main) in body["error"]["message"]
+    assert room.registry.find_project(room.workspace.main, SHA) is None
+
+
+def test_the_approved_plan_carries_the_goal_and_the_base(room: Room) -> None:
+    run_id = room.draft()
+    assert room.call("confirm_plan", {"run_id": run_id}, accept(**APPROVED))["ok"]
+    run = room.registry.get_run(run_id)
+    assert run is not None and run.plan is not None
+    assert (run.plan.goal, run.plan.base_branch) == ("listar os runs", "main")
+
+
+def test_status_links_the_pr_by_the_name_kept_in_the_draft(room: Room) -> None:
+    run_id = room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["data"][
+        "run_id"
+    ]
+    room.executor.set_shas(room.executor.acquire(run_id), ShaPair(SHA, SHA), 7)
+    links = room.call("run_status", {"run_id": run_id})["data"]["links"]
+    assert links["pr"] == "https://github.com/OWNER/REPO/pull/7"
+
+
 def test_discovery_names_the_skill_and_hands_over_no_text(room: Room) -> None:
     arguments = {"project_path": str(room.project), "idea": "listar os runs"}
     data = room.call("start_discovery", arguments)["data"]
@@ -653,7 +708,7 @@ def test_talk_to_agent(
 def test_history(room: Room) -> None:
     run_id = room.building()
     found = room.call("search_history", {"query": "erro no CI"})["data"]["entries"]
-    assert found[0]["text"] == "OWNER/REPO: erro no CI"
+    assert found[0]["text"] == f"{room.project_id}: erro no CI"
     room.history.available = False
     body = room.call("search_history", {"query": "erro", "run_id": run_id})
     assert body["error"]["code"] == "unavailable" and body["error"]["retryable"] is True

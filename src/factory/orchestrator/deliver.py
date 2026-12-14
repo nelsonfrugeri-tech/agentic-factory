@@ -139,7 +139,7 @@ class Deliver:
 
     def _revert(self, run: Run, sha: str) -> str:
         """Abre um PR que desfaz o merge. Ele nunca é mesclado pela factory."""
-        github, project, branch = self.s.ports.github, run.project_id, f"{run.branch}-revert"
+        github, project, branch = self.s.ports.github, self.s.github_project, f"{run.branch}-revert"
         base = str(self.s.folder.load("base")["branch"])
 
         def find() -> str | None:
@@ -169,10 +169,10 @@ class Deliver:
         except FactoryError, OSError:
             pass  # a pasta não existe, ou ficou pela metade
         shutil.rmtree(folder, ignore_errors=True)
-        tip = self.s.ports.github.branch_head(run.project_id, base)
+        tip = self.s.ports.github.branch_head(self.s.github_project, base)
         if tip is None:
             raise PermanentError(f"a branch {base} não existe no GitHub")
-        self.s.ports.github.push(run.project_id, run.repo_path, tip, base)  # só traz os commits
+        self.s.ports.github.push(self.s.github_project, run.repo_path, tip, base)  # só traz os commits
         git = ["git", "-c", "user.name=agentic-factory", "-c", "user.email=factory@example.invalid"]
         git += ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-C", str(folder)]
         source = f"refs/factory/{base}"
@@ -192,7 +192,7 @@ class Deliver:
     # ----------------------------------------------------------------------- última versão boa
 
     def _record(self, run: Run) -> Path:
-        return self.s.ports.home / "deliveries" / f"{run.project_id.replace('/', '__')}.json"
+        return self.s.ports.home / "deliveries" / f"{self.s.github_project.replace('/', '__')}.json"
 
     def _good(self, run: Run) -> dict[str, Any]:
         try:
