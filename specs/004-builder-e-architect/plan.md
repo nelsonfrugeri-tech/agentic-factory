@@ -73,7 +73,7 @@ O desenho das etapas 2 a 6, com a ordem dos commits, está em [contracts.md](con
 | 3 | Git local no lugar do GitHub | software-engineer | um ciclo simulado termina em branch, sem `gh` no PATH e com a pasta da pessoa intacta |
 | 4 | Comandos confirmados e qualquer linguagem | software-engineer | registro com outro comando é inválido; sem suporte aparece "não verificado" |
 | 5 | Spec-kit no projeto | software-engineer (código) e ai-engineer (preset) | só entram arquivos do padrão; nada existente é trocado; a constitution e a spec trazem a regra das specs antigas |
-| 6 | Etapas, objetivo e riscos no MCP | software-engineer | o MCP recusa passo fora de ordem |
+| 6 | Etapas, objetivo e riscos no MCP; histórico oferecido na conversa | software-engineer | o MCP recusa passo fora de ordem |
 | 7 | Personas e modos | ai-engineer | avaliação com conversas de exemplo, uma por modo |
 | 8 | Instalador, guia e limpeza | software-engineer | o `curl` abre a tela que instala, atualiza, conserta e tira, sem deixar comando no PATH; instalar por cima da `v0.1.0-rc.1` tira os nomes antigos; specs 001, 002 e 003 marcadas como `Partially superseded by 004` |
 | 9 | Publicar versão de teste e rodar o ciclo real | a pessoa e a factory | uma pasta vazia e um projeto Go chegam a uma branch pronta |

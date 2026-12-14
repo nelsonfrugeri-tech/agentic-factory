@@ -54,9 +54,9 @@ class FactoryServer(MCPServer[Any]):
             return await super().call_tool(name, arguments, context)
         except MCPError:
             _LOG.warning("o form de %s falhou no programa de conversa", name)
-            return _failed(ToolFailure(ErrorCode.NOT_CONFIRMED, "O formulário não foi respondido. Nada mudou."))
+            return failed(ToolFailure(ErrorCode.NOT_CONFIRMED, "O formulário não foi respondido. Nada mudou."))
         except ToolError as error:
-            return _failed(_explain(error))
+            return failed(_explain(error))
 
 
 @contextmanager
@@ -122,7 +122,7 @@ def _explain(error: ToolError) -> ToolFailure:
     )
 
 
-def _failed(failure: ToolFailure) -> CallToolResult:
+def failed(failure: ToolFailure) -> CallToolResult:
     error = {"code": failure.code.value, "message": str(failure), "retryable": failure.retryable}
     body: Data = {"ok": False, "error": error}
     text = TextContent(type="text", text=json.dumps(body, ensure_ascii=False))

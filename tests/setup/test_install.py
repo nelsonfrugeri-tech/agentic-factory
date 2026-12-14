@@ -12,13 +12,12 @@ import json
 import os
 import signal
 import tomllib
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from factory.contracts import TransientError
-from factory.setup import files, harnesses, installer, register, tools
+from factory.setup import files, harnesses, installer, register, texts, tools
 from factory.setup.program import command
 from factory.setup.state import load_state
 
@@ -64,7 +63,7 @@ def only_addition(before: str, after: str) -> str:
     return after[start : len(after) - tail]
 
 
-def test_install_only_adds_what_was_shown(configured, capsys):
+def test_install_only_adds_the_own_entry(configured, capsys):
     assert configured.install() == 0
     shown = capsys.readouterr().out
 
@@ -74,8 +73,8 @@ def test_install_only_adds_what_was_shown(configured, capsys):
         "args": ["mcp"],
         "env": {"FACTORY_HOME": str(configured.factory)},
     }
-    for row in filter(str.strip, only_addition(CODEX, codex).splitlines()):
-        assert row.strip() in shown
+    assert only_addition(CODEX, codex).count("[") == 2  # a tabela e a lista `args`
+    assert "a conexão com o Codex" in shown
     assert "segredo-da-pessoa" not in shown
 
 
@@ -182,45 +181,23 @@ def test_unsafe_config_is_refused_before_any_change(mac, codex, capsys):
     start = mac.snapshot()
     assert mac.install() == 1
     assert mac.snapshot() == start
-    assert "Parei" in capsys.readouterr().err
+    assert "Não deu para continuar" in capsys.readouterr().err
 
 
 def test_read_only_and_hard_linked_files_are_refused(configured):
     configured.settings.chmod(0o444)
     start = configured.snapshot()
-    assert configured.install("--yes", "--harness", "claude-code") == 1
+    assert configured.open(harnesses=[0]) == 1
     assert configured.snapshot() == start
     configured.settings.chmod(0o600)
     os.link(configured.settings, configured.home / "copia.json")
     start = configured.snapshot()
-    assert configured.install("--yes", "--harness", "claude-code") == 1
+    assert configured.open(harnesses=[0]) == 1
     assert configured.snapshot() == start
 
 
-def test_dry_run_changes_nothing(configured, capsys):
-    start = configured.snapshot()
-    assert configured.install("--dry-run") == 0
-    assert configured.snapshot() == start
-    out = capsys.readouterr().out
-    assert (
-        "[mcp_servers.builder-factory]" in out
-        and "claude plugin install agentic-factory@agentic-factory --scope user" in out
-    )
-    configured.install()
-    start = configured.snapshot()
-    assert configured.uninstall("--dry-run") == 0
-    assert configured.snapshot() == start
-
-
-def test_harness_option_limits_the_change(configured):
-    assert configured.install("--yes", "--harness", "codex") == 0
-    assert configured.settings.read_text() == SETTINGS
-    assert "mcp_servers.builder-factory" in configured.codex.read_text()
-
-
-def test_only_the_marked_harness_changes(configured, answers: Callable[..., list[str]]):
-    answers("1", "", "", "")
-    assert installer.install(configured.factory, configured.assets, []) == 0
+def test_only_the_marked_harness_changes(configured):
+    assert configured.open(harnesses=[1]) == 0
     assert configured.settings.read_text() == SETTINGS
     assert "mcp_servers.builder-factory" in configured.codex.read_text()
     assert not (configured.factory / "secrets").exists()
@@ -327,6 +304,7 @@ def test_write_failure_keeps_old_file(tmp_path: Path, monkeypatch):
 
 def test_home_is_private_and_secrets_are_not_shown(mac, capsys):
     mac.install()
+    mac.prepare_history()
     for path in [mac.factory, *mac.factory.rglob("*")]:
         if not {"tools", "program", "python"} & set(path.parts) and not path.is_symlink():
             assert path.stat().st_mode & 0o077 == 0, path
@@ -345,35 +323,24 @@ def test_specify_is_isolated_and_pinned(mac):
     mac.install()
     assert any("specify-cli==1.4.9" in call for call in mac.calls if call.startswith("uv"))
     assert tools.specify_python(mac.factory).exists()
-    assert list(mac.link.parent.iterdir()) == [mac.link]
+    assert not any(mac.link.parent.iterdir())
 
 
-def test_runs_leave_only_with_explicit_confirmation(mac, answers: Callable[..., list[str]]):
-    def add_run() -> Path:
-        run = mac.factory / "runs" / "r-1"
-        run.mkdir(parents=True)
-        (run / "log.txt").write_text("x")
-        return run
-
+def test_runs_leave_only_with_the_word(mac):
     mac.install()
-    run = add_run()
+    mac.prepare_history()
+    run = mac.factory / "runs" / "r-1"
+    run.mkdir(parents=True)
     assert mac.uninstall() == 0
     assert run.exists() and (mac.factory / "secrets" / "langfuse.env").exists()
     assert not mac.settings.exists()
 
     mac.install()
-    answers("s", "")
-    assert installer.uninstall(mac.factory, mac.assets, []) == 0
+    assert mac.open("s", "sim", choice=texts.REMOVE) == 0
     assert run.exists()
 
     mac.install()
-    answers("s", "apagar")
-    assert installer.uninstall(mac.factory, mac.assets, []) == 0
-    assert not mac.factory.exists()
-
-    mac.install()
-    add_run()
-    assert mac.uninstall("--yes", "--delete-runs") == 0
+    assert mac.uninstall(delete=True) == 0
     assert not mac.factory.exists()
 
 
@@ -388,7 +355,7 @@ def test_delivery_records_follow_the_runs(mac):
 
     assert mac.install() == 0
     assert record.exists()
-    assert mac.uninstall("--yes", "--delete-runs") == 0
+    assert mac.uninstall(delete=True) == 0
     assert not mac.factory.exists()
 
 
@@ -405,38 +372,27 @@ def test_uninstall_waits_for_a_live_run(mac):
     with (run / "executor.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         before = mac.snapshot()
-        assert mac.uninstall("--yes", "--delete-runs") == 1
+        assert mac.uninstall(delete=True) == 1
         assert mac.snapshot() == before
 
 
 def test_uninstall_keeps_edited_secret_file(mac):
     mac.install()
+    mac.prepare_history()
     path = mac.factory / "secrets" / "langfuse.env"
     path.write_text(path.read_text() + "MEU=1\n")
     assert mac.uninstall() == 0
     assert path.read_text().endswith("MEU=1\n")
 
 
-def test_uninstall_without_install_does_nothing(mac):
-    start = mac.snapshot()
-    assert mac.uninstall() == 0
-    assert mac.snapshot() == start
-
-
 def test_state_has_version_and_hashes(mac):
     mac.install()
+    mac.prepare_history()
     state = load_state(mac.factory)
     assert state is not None and state.version == 1
     assert set(state.files) == {"secrets/langfuse.env", "tools/gitleaks/8.30.1/gitleaks"}
     assert set(state.harnesses) == {"codex"}
     assert state.plugin is not None and state.plugin.backup is None
-
-
-def test_not_macos_is_refused(mac, monkeypatch):
-    monkeypatch.setattr("factory.setup.checks.platform.system", lambda: "Linux")
-    start = mac.snapshot()
-    assert mac.install() == 1
-    assert mac.snapshot() == start
 
 
 @pytest.mark.parametrize("version", [0, 2])

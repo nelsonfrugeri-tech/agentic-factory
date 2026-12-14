@@ -9,14 +9,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from factory.contracts import REGISTRY_SCHEMA, PermanentError
-
-_BEFORE = "git+https://github.com/nelsonfrugeri-tech/agentic-factory@v0.1.0-rc.1"
-# O mesmo que installer/install.sh roda: o site só publica a versão mais nova.
-_GO_BACK = (
-    f"FACTORY_SOURCE={_BEFORE} uvx --isolated --no-config --managed-python --python 3.14"
-    f" --exclude-newer '7 days' --from {_BEFORE} factory install"
-)
+from factory.contracts import INSTALL_COMMAND, REGISTRY_SCHEMA, PermanentError
 
 
 def look(path: Path, timeout_s: float) -> None:
@@ -35,7 +28,8 @@ def usable_version(connection: sqlite3.Connection, path: Path) -> int:
     if version == 1 and (runs := connection.execute("SELECT count(*) FROM runs").fetchone()[0]):
         raise PermanentError(
             f"o registro {path} é da versão anterior da factory e tem {runs} {'run' if runs == 1 else 'runs'}. Esta "
-            f"versão não os converte, e nada foi mudado. Para voltar à anterior, rode no terminal: {_GO_BACK}"
+            f"versão não os converte, e eles continuam lá, inteiros. Para começar de novo sem eles, rode no terminal, "
+            f"escolha Tirar e digite apagar: {INSTALL_COMMAND}"
         )
     return version
 

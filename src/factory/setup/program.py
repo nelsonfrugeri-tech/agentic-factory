@@ -1,20 +1,19 @@
-"""O programa dentro da raiz, instalado pelo uv, e o link `factory` que o uv põe no PATH."""
+"""O programa e o uv dele, dentro da raiz. Nada daqui entra no PATH da pessoa."""
 
 from __future__ import annotations
 
 import csv
+import json
 import os
 import shutil
-import sys
 from pathlib import Path
 from typing import Final
 
-from factory.assets import INSTALL_COMMAND, kit_problems
+from factory.assets import extra_files, kit_problems
 from factory.contracts import PermanentError, TransientError
 from factory.setup.commands import run
-from factory.setup.state import state_path
+from factory.setup.files import PRIVATE_DIR, private_dir, read, write
 
-SOURCE: Final = "FACTORY_SOURCE"  # de onde instalar; quem informa é o install.sh
 _INSTALL_S: Final = 900
 
 
@@ -27,86 +26,93 @@ def installed_assets(home: Path) -> Path | None:
     return next(found, None)
 
 
+# --------------------------------------------------------------------------- uv
+
+
+def uv_path(home: Path) -> Path:
+    return home / "tools" / "uv" / "uv"
+
+
+def has_uv(home: Path, uv: Path) -> bool:
+    """O uv da raiz é o que o install.sh baixou e conferiu?"""
+    return all(read(uv_path(home).with_name(file.name)) == file.read_bytes() for file in _uv_files(uv))
+
+
+def install_uv(home: Path, uv: Path) -> None:
+    for folder in (home / "tools", uv_path(home).parent):
+        private_dir(folder)
+    for file in _uv_files(uv):
+        write(uv_path(home).with_name(file.name), file.read_bytes(), PRIVATE_DIR)
+
+
+def _uv_files(uv: Path) -> list[Path]:
+    return [uv, uv.with_name("uvx")]
+
+
 def uv_env(home: Path) -> dict[str, str]:
     """O Python de tudo o que o uv instala fica na raiz, e sai com ela."""
     return {**os.environ, "UV_PYTHON_INSTALL_DIR": str(home / "python"), "UV_MANAGED_PYTHON": "1"}
 
 
-def find_uv() -> str:
-    uv = shutil.which("uv")
-    if uv is None:
-        raise PermanentError(f"Não achei o uv. Rode: {INSTALL_COMMAND}")
-    return uv
-
-
-def bin_dir() -> Path:
-    """Onde o uv põe o link `factory`."""
-    uv = shutil.which("uv")
-    shown = run([uv, "tool", "dir", "--bin"], timeout=30).text.strip() if uv else ""
-    return Path(shown or Path.home() / ".local" / "bin")
-
-
-def current_root() -> Path | None:
-    """A raiz de quem já tem a factory, achada pelo link."""
-    for link in _commands():
-        root = _root_of(link)
-        if root is not None and state_path(root).exists():
-            return root
-    return None
-
-
-def refuse_other_command() -> None:
-    """Um `factory` de outra origem seria substituído pelo uv, ou seria aberto no lugar do nosso."""
-    for path in _commands():
-        if _root_of(path) is None:
-            raise PermanentError(
-                f"Já existe um comando `factory` que não é este, em {path}. Tire-o ou mude o nome dele e rode de novo."
-            )
+# --------------------------------------------------------------------------- programa
 
 
 def is_installed(home: Path, assets: Path) -> bool:
-    """A versão em uso é a que está na raiz, íntegra e com o link."""
-    installed, ours = installed_assets(home), _version(assets)
-    if installed is None or ours is None or ours != _version(installed) or kit_problems(installed):
+    """A versão em uso é esta, íntegra e abrindo."""
+    installed = installed_assets(home)
+    if installed is None or not same_version(home, assets) or kit_problems(installed):
         return False
-    return _root_of(bin_dir() / "factory") == home and command(home).exists()
+    return run([str(command(home)), "--help"], timeout=30).ok
+
+
+def same_version(home: Path, assets: Path) -> bool:
+    installed, ours = installed_assets(home), _files(assets)
+    return installed is not None and ours is not None and ours == _files(installed)
+
+
+def version(home: Path) -> str | None:
+    """A versão instalada e o commit dela, que muda mesmo quando o número não muda. None: não dá para saber."""
+    installed = installed_assets(home)
+    info = None if installed is None else next(installed.parents[1].glob("agentic_factory-*.dist-info"), None)
+    if info is None:
+        return None
+    number = info.name.removeprefix("agentic_factory-").removesuffix(".dist-info")
+    try:
+        commit = json.loads(read(info / "direct_url.json") or b"{}")["vcs_info"]["commit_id"]
+    except ValueError, KeyError, TypeError:
+        return number
+    return f"{number} ({str(commit)[:7]})"
 
 
 def install_program(home: Path, source: str) -> None:
-    argv = [find_uv(), "tool", "install", "--force", "--reinstall", "--link-mode", "copy", "--no-config"]
+    argv = [str(uv_path(home)), "tool", "install", "--force", "--reinstall", "--link-mode", "copy", "--no-config"]
     argv += ["--python", "3.14", "--exclude-newer", "7 days", source]
-    done = run(argv, timeout=_INSTALL_S, env=uv_env(home) | {"UV_TOOL_DIR": str(home / "program")})
+    # O uv sempre cria um link do comando. Dentro da raiz, ele não chega ao PATH.
+    folders = {"UV_TOOL_DIR": str(home / "program"), "UV_TOOL_BIN_DIR": str(home / "tools" / "bin")}
+    done = run(argv, timeout=_INSTALL_S, env=uv_env(home) | folders)
     if not done.ok:
-        raise TransientError(f"O programa não foi instalado: {done.error}. Confira a internet e rode de novo.")
+        raise TransientError(f"O programa não foi instalado: {done.error}. Veja a sua internet e o espaço no disco.")
     installed = installed_assets(home)
+    for path in extra_files(installed) if installed else ():
+        path.unlink()  # o uv repõe o que mudou ou faltou, mas pode deixar arquivo que não é dele
     if installed is None or kit_problems(installed):
-        raise PermanentError("O programa instalado está diferente da versão oficial. Rode o mesmo comando de novo.")
+        raise PermanentError("O programa instalado ficou diferente da versão oficial.")
 
 
 def remove_program(home: Path) -> None:
-    for link in _commands():
-        if link.is_symlink() and _root_of(link) == home:
-            link.unlink()
     for name in ("program", "python"):
         shutil.rmtree(home / name, ignore_errors=True)
 
 
-def _commands() -> list[Path]:
-    """O `factory` do PATH e o da pasta do uv, sem o do ambiente em que este programa roda pelo uvx."""
-    folders = [bin_dir(), *map(Path, os.environ.get("PATH", "").split(os.pathsep))]
-    own = os.path.realpath(Path(sys.prefix) / "bin")
-    paths = [folder / "factory" for folder in dict.fromkeys(folders) if os.path.realpath(folder) != own]
-    return [path for path in paths if path.is_symlink() or (path.is_file() and os.access(path, os.X_OK))]
+def old_commands(home: Path) -> list[Path]:
+    """Links `factory` que a v0.1.0-rc.1 pôs no PATH. Só os que apontam para esta raiz: o de outra origem fica."""
+    folders = [Path.home() / ".local" / "bin", *map(Path, filter(None, os.environ.get("PATH", "").split(os.pathsep)))]
+    links = [folder / "factory" for folder in dict.fromkeys(folders)]
+    ours = os.path.realpath(command(home))  # vale mesmo com o programa já apagado
+    return [link for link in links if link.is_symlink() and os.path.realpath(link) == ours]
 
 
-def _root_of(path: Path) -> Path | None:
-    """A raiz a que este `factory` pertence, mesmo com o programa já apagado. None: não é da factory."""
-    target = Path(os.path.realpath(path))
-    home = target.parents[3] if len(target.parents) > 3 else target
-    return home if target == command(home) else None
-
-
-def _version(assets: Path) -> dict[str, str] | None:
+def _files(assets: Path) -> dict[str, str] | None:
     """Hash de cada arquivo do pacote, para comparar duas instalações. None: repositório aberto."""
     if assets.name != "_assets":
         return None

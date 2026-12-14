@@ -173,20 +173,19 @@ def test_agents_file_is_kept_and_completed(project):
     assert "SPECKIT_PYTHON_EXECUTABLE" in item.content
 
 
-def test_agents_file_finds_the_python_in_any_root(project, tmp_path):
+@pytest.mark.parametrize("root", [None, "/outra/raiz"])
+def test_agents_file_finds_the_python_in_any_root(project, root):
     """O arquivo vai para o projeto, e a raiz muda de pessoa para pessoa."""
     (line,) = re.findall(r"`(export SPECKIT_PYTHON_EXECUTABLE=.+)`", project.files()["AGENTS.md"])
-    program = tmp_path / "factory"
-    program.write_text('#!/bin/sh\n[ "$*" = home ] && echo /outra/raiz\n')
-    program.chmod(0o755)
+    env = {"HOME": "/pessoa"} | ({"FACTORY_HOME": root} if root else {})
     shown = subprocess.run(
         ["/bin/sh", "-c", f'{line}; echo "$SPECKIT_PYTHON_EXECUTABLE"'],
-        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        env=env,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert Path(shown.stdout.strip()) == specify_python(Path("/outra/raiz"))
+    assert Path(shown.stdout.strip()) == specify_python(Path(root or "/pessoa/agentic-factory"))
 
 
 def test_agents_link_is_followed_inside_the_repository(project):
@@ -378,7 +377,7 @@ def test_missing_preset_or_specify_is_explained(project, mac):
     with pytest.raises(PermanentError, match="preset"):
         project.plan()
     specify_path(mac.factory).unlink()
-    with pytest.raises(PermanentError, match="factory install"):
+    with pytest.raises(PermanentError, match="Consertar"):
         project.plan()
 
 

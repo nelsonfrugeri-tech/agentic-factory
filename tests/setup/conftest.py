@@ -12,13 +12,14 @@ import os
 import shutil
 import sys
 import tarfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from factory.setup import checks, installer, langfuse, menu, tools
+from factory.setup import checks, langfuse, menu, screen, texts, tools
+from factory.setup.state import load_state
 
 REPOSITORY = Path(__file__).parents[2]
 FACTORY_PROGRAM = b"#!/bin/sh\necho gitleaks\n"
@@ -30,10 +31,10 @@ FAKES = {
     "codex": 'echo "codex-cli 0.175.0"',
     "orca": "exit 0",
     "docker": "exit 1",
-    "uv": r"""
+}
+# O uv que o install.sh baixa. Ele põe o link do comando onde mandarem; sem ordem, no PATH da pessoa, como o de verdade.
+UV = r"""
 case "$*" in
-  "tool dir --bin") echo "$HOME/.local/bin"; exit ;;
-  "tool update-shell") exit ;;
   *specify-cli==*)
     mkdir -p "$UV_TOOL_DIR/specify-cli/bin" "$UV_TOOL_BIN_DIR"
     printf '#!/bin/sh\nexit 0\n' > "$UV_TOOL_DIR/specify-cli/bin/python"
@@ -43,15 +44,17 @@ case "$*" in
 esac
 for source; do :; done  # a origem é o último argumento: aqui, uma pasta site-packages
 tool="$UV_TOOL_DIR/agentic-factory"
+[ ! -f "$tool/links" ] || rm -f "$(cat "$tool/links")/factory"  # o uv tira o link que ele pôs na vez anterior
 rm -rf "$tool"
 mkdir -p "$tool/bin" "$tool/lib/python3.14" "$UV_PYTHON_INSTALL_DIR/cpython-3.14"
 cp -R "$source" "$tool/lib/python3.14/site-packages"
 printf '#!/bin/sh\n' > "$tool/bin/factory"
 chmod 755 "$tool/bin/factory"
-mkdir -p "$HOME/.local/bin"
-ln -sf "$tool/bin/factory" "$HOME/.local/bin/factory"
-""",
-}
+links="${UV_TOOL_BIN_DIR:-$HOME/.local/bin}"
+mkdir -p "$links"
+ln -sf "$tool/bin/factory" "$links/factory"
+echo "$links" > "$tool/links"
+"""
 SPECIFY = f"""#!{sys.executable}
 import datetime, json, pathlib, shutil, sys
 args = sys.argv[1:]
@@ -80,6 +83,7 @@ class Mac:
 
     @property
     def link(self) -> Path:
+        """Onde a v0.1.0-rc.1 punha o comando."""
         return self.home / ".local" / "bin" / "factory"
 
     @property
@@ -103,11 +107,30 @@ class Mac:
         program.write_text(f"#!/bin/sh\n{LOG}{body}\n")
         program.chmod(0o755)
 
-    def install(self, *argv: str) -> int:
-        return installer.install(self.factory, self.assets, argv or ("--yes", "--history"))
+    def open(self, *answers: str, choice: str = texts.UPDATE, harnesses: Sequence[int] | None = None) -> int:
+        """A tela, com as respostas prontas. Depois da última, a pessoa só aperta Enter."""
+        waiting = list(answers)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(screen, "ask", lambda question: waiting.pop(0) if waiting else "")
+            patch.setattr(screen, "choose_one", lambda options: [option.label for option in options].index(choice))
+            patch.setattr(screen, "choose_many", lambda options, marked: marked if harnesses is None else harnesses)
+            return screen.open_screen(self.assets, lambda home: None)
 
-    def uninstall(self, *argv: str) -> int:
-        return installer.uninstall(self.factory, self.assets, argv or ("--yes",))
+    def install(self) -> int:
+        """Instala, ou atualiza o que já existe."""
+        return self.open()
+
+    def repair(self) -> int:
+        return self.open(choice=texts.REPAIR)
+
+    def uninstall(self, *, delete: bool = False) -> int:
+        return self.open("s", "apagar" if delete else "", choice=texts.REMOVE)
+
+    def prepare_history(self) -> None:
+        """Como o deixa quem já tinha o histórico: a instalação não o oferece."""
+        state = load_state(self.factory)
+        assert state is not None
+        langfuse.write_secrets(self.factory, self.assets, state)
 
     def snapshot(self) -> dict[str, tuple[str, object]]:
         """Tudo o que existe em HOME: tipo, conteúdo, destino do link e permissão.
@@ -177,6 +200,11 @@ def mac(tmp_path: Path, official: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     machine = Mac(home, home / "agentic-factory", programs, assets, tmp_path / "calls.txt")
     for name, body in FAKES.items():
         machine.fake(name, body)
+    downloaded = tmp_path / "baixado"
+    downloaded.mkdir()
+    for name in ("uv", "uvx"):
+        (downloaded / name).write_text(f"#!/bin/sh\n{LOG}{UV}")
+        (downloaded / name).chmod(0o755)
 
     for name in list(os.environ):
         if name.startswith(("CLAUDE", "CODEX", "GIT_", "GH_", "UV_", "FACTORY")):
@@ -184,9 +212,10 @@ def mac(tmp_path: Path, official: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", f"{programs}:{home}/.local/bin:/usr/bin:/bin")
     monkeypatch.setenv("FACTORY_SOURCE", str(site))
+    monkeypatch.setenv("FACTORY_UV", str(downloaded / "uv"))
+    monkeypatch.setenv("FACTORY_SYSTEM", "macOS, Apple Silicon")
     monkeypatch.setenv("CALLS", str(machine.calls_file))
     monkeypatch.setenv("FAKE_SPECIFY", str(fake_specify))
-    monkeypatch.setattr(checks.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(checks, "ORCA_APP", tmp_path / "Orca.app")  # o Orca desta máquina não conta
     monkeypatch.setattr(langfuse, "LANGFUSE_URL", "http://127.0.0.1:1")  # ninguém escuta: nunca o Langfuse real
     monkeypatch.setattr(tools.platform, "machine", lambda: "arm64")
@@ -211,7 +240,7 @@ def answers(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
             return waiting.pop(0)
 
         monkeypatch.setattr(menu, "ask", reply)
-        monkeypatch.setattr(installer, "ask", reply)
+        monkeypatch.setattr(screen, "ask", reply)
         return asked
 
     return prepare

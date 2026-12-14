@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 import subprocess
 import tomllib
 from pathlib import Path
@@ -12,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from factory.assets import INSTALL_COMMAND
+from factory.contracts import INSTALL_COMMAND
 from factory.documents import load_factory_config
 
 ROOT = Path(__file__).parents[2]
@@ -26,8 +25,8 @@ def test_factory_yml_is_valid_and_names_what_exists() -> None:
     config = load_factory_config(ROOT / "factory.yml")
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert (ROOT / config.lockfile).is_file()
-    assert config.delivery.smoke.split()[0] in project["scripts"]
-    assert config.delivery.uninstall == ""
+    assert config.health.split()[2] in project["scripts"]
+    assert {config.delivery.install, config.delivery.smoke, config.delivery.uninstall} == {""}
     assert {".github/**", "factory.yml"} <= set(config.protected_paths)
 
 
@@ -60,24 +59,18 @@ def test_every_module_has_a_short_page(module: str) -> None:
     assert f"({module}/README.md)" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
-def test_own_delivery_installs_in_the_root_in_use(tmp_path: Path) -> None:
-    """Roda o comando do factory.yml como o executor, com um `uv` falso."""
-    root, programs, calls = tmp_path / "raiz", tmp_path / "bin", tmp_path / "calls"
-    for folder in (programs, root / "program" / "agentic-factory" / "bin"):
-        folder.mkdir(parents=True)
-    for path in (programs / "uv", root / "program" / "agentic-factory" / "bin" / "factory"):
-        path.write_text('#!/bin/sh\necho "$0 $* [$UV_TOOL_DIR] [$UV_PYTHON_INSTALL_DIR]" >> "$CALLS"\n')
-        path.chmod(0o755)
-    env = {"PATH": f"{programs}:/usr/bin:/bin", "FACTORY_HOME": str(root), "CALLS": str(calls)}
-    command = load_factory_config(ROOT / "factory.yml").delivery.install
-    argv = [part.replace("{ref}", "a" * 40) for part in shlex.split(command)]
-    subprocess.run(argv, env=env, check=True, timeout=30)
-    installed, configured = calls.read_text().splitlines()
-    assert installed.startswith(f"{programs}/uv tool install --force --link-mode copy --managed-python")
-    assert installed.endswith(
-        f"git+https://github.com/nelsonfrugeri-tech/agentic-factory@{'a' * 40} [{root}/program] [{root}/python]"
-    )
-    assert configured == f"{root}/program/agentic-factory/bin/factory install --yes [] []"
+def test_no_text_sends_the_person_to_a_factory_command() -> None:
+    """B-32: o caminho é pedir na conversa ou rodar o `curl` de novo. O que já foi decidido não é reescrito."""
+    command = re.compile(r"\bfactory[\"'`]?\s+[\"'`]?(?:install|uninstall|doctor|home)\b", re.IGNORECASE)
+    assert command.search("rode `factory install`") and command.search("$(factory home)/x")
+    listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True)
+    found = []
+    for name in listed.stdout.splitlines():
+        path = ROOT / name
+        if path.is_file() and not name.startswith(("specs/", "tests/", "docs/decisions.md")):
+            # `\s` inclui a quebra de linha: um comando partido em duas também conta.
+            found += [f"{name}: {match[0]}" for match in command.finditer(path.read_text("utf-8", errors="replace"))]
+    assert found == []
 
 
 # --------------------------------------------------------------------------- endereço do instalador

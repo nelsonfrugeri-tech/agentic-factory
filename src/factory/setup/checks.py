@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import platform
+import os
 import re
 import shutil
-from collections.abc import Sequence
 from pathlib import Path
 
-from factory.assets import kit_fix, kit_problems
+from factory.assets import kit_problems
 from factory.contracts import CLAUDE_MIN_VERSION, CheckItem, FactoryError
 from factory.documents import load_factory_config
 from factory.setup.claude_plugin import plugin_check
 from factory.setup.files import REINSTALL, read, sha256
 from factory.setup.harnesses import CLAUDE, find_program
 from factory.setup.langfuse import ENV_NAME, keys_accepted, langfuse_env, langfuse_running, start_command, ways_out
+from factory.setup.program import uv_path
 from factory.setup.project import CI_PATH, CONFIG_PATH, PRESETS_PATH, repository_root
 from factory.setup.state import load_state
 from factory.setup.tools import GITLEAKS_VERSION, SPECIFY_VERSION, gitleaks_path, specify_ready
@@ -23,13 +23,8 @@ ORCA_APP = Path("/Applications/Orca.app")
 PREPARE = 'Peça na conversa: "prepare este projeto".'
 
 
-def is_macos() -> bool:
-    return platform.system() == "Darwin"
-
-
 def machine_checks(home: Path, assets: Path) -> list[CheckItem]:
     return [
-        _item("macOS", is_macos(), "sistema suportado", "esta entrega só funciona no macOS", "Use um Mac."),
         _kit(assets),
         *_claude_checks(home, assets),
         *_home_checks(home),
@@ -69,9 +64,9 @@ def claude_program() -> CheckItem:
     return CheckItem(name, True, detail, None)
 
 
-def missing_programs() -> list[CheckItem]:
-    """O que a pessoa precisa instalar antes. A factory só explica."""
-    return [item for item in (claude_program(), _orca()) if not item.ok]
+def needed_programs() -> list[CheckItem]:
+    """O que a pessoa precisa ter antes. A factory só explica."""
+    return [claude_program(), _orca()]
 
 
 def _claude_checks(home: Path, assets: Path) -> list[CheckItem]:
@@ -82,7 +77,7 @@ def _claude_checks(home: Path, assets: Path) -> list[CheckItem]:
 def _kit(assets: Path) -> CheckItem:
     problems = kit_problems(assets)
     bad = f"diferente da versão oficial: {', '.join(problems[:3])}; nenhum agente abre assim"
-    return _item("Arquivos da factory", not problems, "íntegros", bad, f"Rode no terminal: {kit_fix(assets)}")
+    return _item("Arquivos da factory", not problems, "íntegros", bad, REINSTALL)
 
 
 def _home_checks(home: Path) -> list[CheckItem]:
@@ -100,6 +95,7 @@ def _home_checks(home: Path) -> list[CheckItem]:
     key = str(gitleaks_path(home).relative_to(home))
     intact = program is not None and state.files.get(key) == sha256(program)
     items.append(_item(f"Gitleaks {GITLEAKS_VERSION}", intact, "íntegro", "ausente ou alterado", REINSTALL))
+    items.append(_item("uv", os.access(uv_path(home), os.X_OK), "pronto", "ausente", REINSTALL))
     ready = specify_ready(home)
     items.append(_item(f"spec-kit {SPECIFY_VERSION}", ready, "pronto", "ausente ou incompleto", REINSTALL))
     return items
@@ -118,7 +114,7 @@ def _langfuse(home: Path, assets: Path) -> CheckItem:
     if not path.exists():
         return CheckItem(name, True, "não preparado; a factory funciona sem ele", None)
     if path.stat().st_mode & 0o077:
-        return CheckItem(name, False, f"outras contas conseguem ler {ENV_NAME}", f"Rode: chmod 600 {path}")
+        return CheckItem(name, False, f"outras contas conseguem ler {ENV_NAME}", REINSTALL)
     start = start_command(home, assets)
     if not langfuse_running():
         return CheckItem(name, True, "preparado, mas parado", f"Para ligar: {start}")
@@ -134,12 +130,3 @@ def _langfuse(home: Path, assets: Path) -> CheckItem:
 
 def _item(name: str, ok: bool, good: str, bad: str, fix: str) -> CheckItem:
     return CheckItem(name, ok, good if ok else bad, None if ok else fix)
-
-
-def render(items: Sequence[CheckItem]) -> str:
-    rows = []
-    for item in items:
-        rows.append(f"{'ok   ' if item.ok else 'falta'} {item.name}: {item.detail}")
-        if item.fix:
-            rows.append(f"      {item.fix}")
-    return "\n".join(rows)

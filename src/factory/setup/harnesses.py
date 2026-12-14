@@ -20,7 +20,7 @@ from factory.contracts import PermanentError
 from factory.setup.commands import run
 
 SERVER: Final = "builder-factory"
-CODEX_NOTE = "# Servidor da agentic-factory. Para remover: factory uninstall"
+CODEX_NOTE = "# Servidor da agentic-factory."
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +57,7 @@ class HarnessConfig(HarnessProgram, Protocol):
         """A entrada `builder-factory` atual. Arquivo ilegível: PermanentError."""
         ...
 
-    def insert(self, text: str, server: Server) -> tuple[str, str]:
-        """Devolve o texto novo e o trecho acrescentado."""
-        ...
+    def insert(self, text: str, server: Server) -> str: ...
 
     def remove(self, text: str) -> str:
         """Tira só a entrada `builder-factory`."""
@@ -92,7 +90,7 @@ class Codex:
         entry = self._servers(self._load(text)).get(SERVER)
         return entry if isinstance(entry, dict) or entry is None else {}
 
-    def insert(self, text: str, server: Server) -> tuple[str, str]:
+    def insert(self, text: str, server: Server) -> str:
         line = "\r\n" if "\r\n" in text else "\n"
         rows = [
             CODEX_NOTE,
@@ -109,7 +107,7 @@ class Codex:
             value["env"] = dict(server.env)
         data = self._load(text)
         self._same(text + added, {**data, "mcp_servers": {**self._servers(data), SERVER: value}})
-        return text + added, added
+        return text + added
 
     def remove(self, text: str) -> str:
         """Tira as tabelas `builder-factory`. Comentário e linha em branco depois da última chave ficam."""

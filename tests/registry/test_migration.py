@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from registry_samples import ROOT, FakeClock, open_world
 
-from factory.contracts import PermanentError
+from factory.contracts import INSTALL_COMMAND, PermanentError
 from factory.registry import database, migration, open_person_registry
 
 V1 = (Path(__file__).parent / "schema_v1.sql").read_text(encoding="utf-8")
@@ -107,8 +107,7 @@ def test_banco_com_run_e_recusado_e_fica_byte_a_byte_igual(tmp_path: Path, state
     assert after == before
     assert not (home / "backups").exists()
     assert "2 runs" in str(refused.value) and str(home / "factory.db") in str(refused.value)
-    source = "git+https://github.com/nelsonfrugeri-tech/agentic-factory@v0.1.0-rc.1"
-    assert f"FACTORY_SOURCE={source} " in str(refused.value)  # sem ela, o instalador antigo não sabe de onde instalar
+    assert INSTALL_COMMAND in str(refused.value) and "digite apagar" in str(refused.value)
 
 
 @pytest.mark.parametrize("version", [3, 99])

@@ -17,13 +17,13 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Final
 
-from factory.assets import INSTALL_COMMAND, is_leftover
+from factory.assets import is_leftover
 from factory.contracts import CheckItem, FactoryError, PermanentError, TransientError
 from factory.setup.commands import Done, run
 from factory.setup.conversation import MARKETPLACE, PLUGIN, plugin_files
 from factory.setup.files import REINSTALL, check_personal, private_dir, read, replace_personal, write
 from factory.setup.harnesses import SERVER
-from factory.setup.state import Plugin, State, save_state
+from factory.setup.state import Plugin, State, save_state, state_path
 
 PLUGIN_ID: Final = f"{PLUGIN}@{MARKETPLACE}"
 INSTALL: Final = ("plugin", "install", PLUGIN_ID, "--scope", "user")
@@ -33,6 +33,8 @@ OLD_PLUGIN_ID: Final = f"factory@{MARKETPLACE}"  # o nome até a v0.1.0-rc.1
 UNINSTALL_OLD: Final = ("plugin", "uninstall", OLD_PLUGIN_ID, "--scope", "user")
 REFRESH: Final = ("plugin", "marketplace", "update", MARKETPLACE)
 FORGET: Final = ("plugin", "marketplace", "remove", MARKETPLACE)
+MARKETS: Final = ("plugin", "marketplace", "list", "--json")
+_FOLDER: Final = "claude-plugin"
 _NAME: Final = "Plugin da conversa"
 
 
@@ -48,7 +50,7 @@ class Status:
 
 
 def folder(home: Path) -> Path:
-    return home / "claude-plugin"
+    return home / _FOLDER
 
 
 def settings_path() -> Path:
@@ -66,8 +68,17 @@ def shown(command: Sequence[str]) -> str:
 # --------------------------------------------------------------------------- instalar
 
 
-def plan_plugin(home: Path, claude: str, files: Mapping[str, bytes], state: State) -> list[str]:
-    """O que falta fazer, em frases para a tela. Vazio: já está como deve. Não grava nada."""
+def registered_root(claude: str) -> Path | None:
+    """A raiz que o Claude Code conhece pelo plugin, se ela ainda existir."""
+    for market in _listed(Path("/"), claude, *MARKETS):
+        path = Path(os.path.realpath(str(market.get("path") or market.get("source"))))
+        if market.get("name") == MARKETPLACE and path.name == _FOLDER and state_path(path.parent).exists():
+            return path.parent
+    return None
+
+
+def needs_connection(home: Path, claude: str, files: Mapping[str, bytes], state: State) -> bool:
+    """Falta algo no plugin? Recusa o que impediria de ligá-lo. Não grava nada."""
     _refuse_old_entry()
     check_personal(settings_path())
     status = read_status(home, claude)
@@ -76,16 +87,11 @@ def plan_plugin(home: Path, claude: str, files: Mapping[str, bytes], state: Stat
             f"O Claude Code já tem um marketplace `{MARKETPLACE}`, em {status.marketplace}. "
             f"Tire-o e rode de novo: {shown(FORGET)}"
         )
-    steps = [f"Rodar: {shown(UNINSTALL_OLD)}"] if status.old else []
-    if _present(home) != files:
-        steps.append(f"Gravar os arquivos do plugin em {folder(home)}")
-    if status.enabled and status.errors and not steps:
+    if status.old or _present(home) != files:
+        return True
+    if status.enabled and status.errors:
         raise PermanentError("O Claude Code não conseguiu carregar o plugin. Veja o motivo com: claude plugin list")
-    if state.plugin is None:
-        path = settings_path()
-        copy = f"Guardar em {home}/backups uma cópia de {path}"
-        steps.append(copy if path.exists() else f"O Claude Code vai criar {path}, que ainda não existe")
-    return steps + [f"Rodar: {shown(command)}" for command in _commands(home, status)]
+    return state.plugin is None or bool(_commands(home, status))
 
 
 def connect(home: Path, claude: str, files: Mapping[str, bytes], state: State) -> None:
@@ -142,11 +148,11 @@ def disconnect(home: Path, state: State) -> tuple[str, bool]:
     """Devolve o que aconteceu e se settings.json ficou como era antes da factory."""
     if state.plugin is None:
         shutil.rmtree(folder(home), ignore_errors=True)
-        return "Claude Code: o plugin não chegou a ser registrado.", True
+        return "A conexão com o Claude Code não chegou a ser feita.", True
     claude = shutil.which("claude")
     if claude is None:
         raise PermanentError(
-            "Não achei o Claude Code, e só ele pode tirar o plugin. Instale-o e rode de novo. "
+            "Não achei o Claude Code, e só ele pode tirar o plugin. Instale-o antes. "
             f"Ele vai rodar:\n  {shown(UNINSTALL)}\n  {shown(FORGET)}"
         )
     status = read_status(home, claude)
@@ -158,15 +164,15 @@ def disconnect(home: Path, state: State) -> tuple[str, bool]:
         _call(home, claude, FORGET)
     status = read_status(home, claude)
     if status.old or status.enabled is not None or status.marketplace is not None:
-        raise PermanentError("O Claude Code ainda mostra o plugin. Rode de novo: factory uninstall")
+        raise PermanentError("O Claude Code ainda mostra o plugin.")
     restored = _restore(home, state.plugin)
     shutil.rmtree(folder(home), ignore_errors=True)
     path = state.plugin.settings
     state.plugin = None
     save_state(home, state)
     if restored:
-        return f"Claude Code: tirei o plugin, e {path} voltou a ser idêntico ao que era.", True
-    return f"Claude Code: tirei o plugin. {path} mudou desde a instalação, e as suas mudanças ficaram.", False
+        return "As configurações do Claude Code voltaram a ser como eram.", True
+    return f"{path} mudou desde a instalação, e as suas mudanças ficaram.", False
 
 
 def _restore(home: Path, plugin: Plugin) -> bool:
@@ -206,7 +212,7 @@ def _without_factory(raw: bytes | None) -> dict[str, object] | None:
 
 
 def plugin_check(home: Path, assets: Path, claude: str) -> CheckItem:
-    """Usa o caminho gravado no plugin: o PATH de quem pergunta pode não ter o comando `factory`."""
+    """O programa é o do caminho gravado no plugin, que é o que o Claude Code abre."""
     present = _present(home)
     server = _json(present.get(f"{PLUGIN}/.mcp.json") or b"null")
     try:
@@ -214,7 +220,7 @@ def plugin_check(home: Path, assets: Path, claude: str) -> CheckItem:
     except KeyError, TypeError:
         return CheckItem(_NAME, False, "ausente ou incompleto", REINSTALL)
     if not os.access(command, os.X_OK):
-        return CheckItem(_NAME, False, "aponta para um programa `factory` ausente", f"Rode: {INSTALL_COMMAND}")
+        return CheckItem(_NAME, False, "aponta para um programa que não está mais lá", REINSTALL)
     try:
         if present != wanted_files(assets, command, home):
             return CheckItem(_NAME, False, "diferente do que o instalador grava", REINSTALL)
@@ -223,7 +229,7 @@ def plugin_check(home: Path, assets: Path, claude: str) -> CheckItem:
     except FactoryError as error:
         return CheckItem(_NAME, False, str(error), REINSTALL)
     if status.old:
-        return CheckItem(_NAME, False, "o plugin com o nome antigo, `factory`, ainda está lá", REINSTALL)
+        return CheckItem(_NAME, False, "o plugin com o nome antigo ainda está lá", REINSTALL)
     if not status.enabled:
         return CheckItem(_NAME, False, "desligado no Claude Code", REINSTALL)
     if status.errors:
@@ -241,7 +247,7 @@ def plugin_check(home: Path, assets: Path, claude: str) -> CheckItem:
 
 def read_status(home: Path, claude: str) -> Status:
     plugins = _listed(home, claude, "plugin", "list", "--json")
-    markets = _listed(home, claude, "plugin", "marketplace", "list", "--json")
+    markets = _listed(home, claude, *MARKETS)
     mine = next((item for item in plugins if item.get("id") == PLUGIN_ID and item.get("scope") == "user"), None)
     market = next((item for item in markets if item.get("name") == MARKETPLACE), None)
     ids = [str(item.get("id")) for item in plugins if item.get("enabled")]
@@ -258,14 +264,14 @@ def _listed(home: Path, claude: str, *command: str) -> list[dict[str, object]]:
     done = _run(home, claude, command)
     items = _json(done.out) if done.ok else None
     if not isinstance(items, list):
-        raise TransientError(f"O Claude Code não respondeu a `{shown(command)}`. Nada foi mudado por esse comando.")
+        raise TransientError(f"O Claude Code não respondeu a `{shown(command)}`. Veja se ele abre normalmente.")
     return [item for item in items if isinstance(item, dict)]
 
 
 def _call(home: Path, claude: str, command: Sequence[str]) -> None:
     done = _run(home, claude, command)
     if not done.ok:
-        raise TransientError(f"O Claude Code não concluiu `{shown(command)}`: {done.error}. Rode de novo.")
+        raise TransientError(f"O Claude Code não concluiu `{shown(command)}`: {done.error}.")
 
 
 def _run(home: Path, claude: str, command: Sequence[str]) -> Done:

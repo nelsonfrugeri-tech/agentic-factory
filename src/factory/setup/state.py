@@ -69,6 +69,12 @@ def save_state(home: Path, state: State) -> None:
     write(state_path(home), (json.dumps(asdict(state), ensure_ascii=False, indent=2) + "\n").encode())
 
 
+def record(home: Path, state: State, path: Path, digest: str) -> None:
+    """Anota o hash de um arquivo da raiz."""
+    state.files[str(path.relative_to(home))] = digest
+    save_state(home, state)
+
+
 def home_names(home: Path) -> set[str]:
     """O que há na pasta, sem a sobra do Finder nem a de uma instalação morta na primeira gravação."""
     return (

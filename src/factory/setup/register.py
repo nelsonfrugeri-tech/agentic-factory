@@ -21,8 +21,6 @@ class Change:
     before: bytes | None
     clean: bytes | None
     after: bytes
-    added: str
-    updates: bool
 
 
 def plan_change(home: Path, config: HarnessConfig, server: Server, state: State | None) -> Change | None:
@@ -43,8 +41,8 @@ def plan_change(home: Path, config: HarnessConfig, server: Server, state: State 
                 "Mude o nome dele e rode de novo."
             )
         clean = without_server(home, config, before or b"", owned)
-    after, added = config.insert(_text(path, clean), server)
-    return Change(config, path, before, clean, after.encode(), added, entry is not None)
+    after = config.insert(_text(path, clean), server)
+    return Change(config, path, before, clean, after.encode())
 
 
 def apply_change(home: Path, change: Change, server: Server, state: State) -> None:

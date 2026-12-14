@@ -126,7 +126,7 @@ O sufixo `-factory` marca quem tem um papel no time. Skills e especialistas fica
 
 - [ ] B-32: a pessoa usa só o `curl` e a conversa. Um só `curl` reconhece o sistema e o processador, baixa o
   que falta com progresso visível e abre a tela interativa no mesmo terminal, sem pergunta antes dela. A tela instala,
-  atualiza, conserta ou tira a factory. Nenhum comando `factory` fica no PATH, e nenhuma mensagem manda a pessoa usar um.
+  atualiza, conserta ou tira a factory. Na instalação, ela só pergunta a pasta e o harness, e pede um único "sim". Nenhum comando `factory` fica no PATH, e nenhuma mensagem manda a pessoa usar um.
 - [ ] B-33: até a pessoa confirmar na tela, tudo fica em uma pasta temporária. Nada muda no harness, no PATH nem na pasta
   dela. Programa de apoio que falte, como o `uv`, fica dentro da pasta da factory. Sistema sem suporte recebe uma
   explicação, e nada muda.
@@ -215,7 +215,7 @@ O que não está na tabela continua valendo como foi aprovado.
 | 003 | M-09: nomes `agent-kit`, `spec-kit` e `project-kit` | pacotes desta spec |
 | 003 | M-08: comandos de diagnosticar e desfazer | a tela do `curl` e a conversa (B-32) |
 | 003 | M-03 e M-13: instalar o `uv` fora da factory, com aviso próprio | B-33 |
-| 003 | M-12: perguntar o login do GitHub | retirado; a pergunta do histórico continua |
+| 003 | M-12: perguntar o login do GitHub | retirado; a pergunta do histórico também sai, e ele é oferecido depois, na conversa |
 
 ### Open questions
 

@@ -21,6 +21,12 @@ VERDICT_SCHEMA: Final = "factory.verdict/2"
 MEASUREMENT_SCHEMA: Final = "factory.measurement/1"
 TEAM_BUILD_SCHEMA: Final = 1
 FACTORY_CONFIG_SCHEMA: Final = 1
+# O único endereço da factory para a pessoa: instala, atualiza, conserta e tira.
+INSTALL_COMMAND: Final = "curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh"
+# Trava da versão de teste (spec 004): o MCP não prepara projeto nem começa feature. Para tirá-la, troque por None.
+TEST_VERSION: Final[str | None] = (
+    "Nesta versão de teste, só a instalação está pronta. Criar projeto e construir feature chegam nas próximas versões."
+)
 CLAUDE_MIN_VERSION: Final = (2, 1, 319)  # denyInsteadOfPrompting; --restricted e onFailure são anteriores
 
 DEFAULT_MAX_ROUNDS: Final = 5

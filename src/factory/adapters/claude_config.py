@@ -214,7 +214,7 @@ def build_settings(task: AgentTask, home: Path, paths: StepPaths, hosts: Sequenc
     if shell:
         own, common = git_dirs(work)
         deny_read.append(common.parent)  # a cópia principal do projeto; só o .git dela é liberado
-        allow_read.append(common)
+        allow_read += [common, safe_path(home / "tools" / "uv")]  # o uv da raiz é o primeiro do PATH
         if task.role is AgentRole.DEVELOPER:  # só ele faz commit
             allow_write.append(common)
             deny_write += [common / name for name in ("hooks", "config", "info")]

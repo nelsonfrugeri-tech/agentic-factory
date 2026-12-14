@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Sequence
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
@@ -20,12 +25,13 @@ import factory.orchestrator
 import factory.setup
 from factory import wiring
 from factory.adapters import SystemClock
-from factory.assets import INSTALL_COMMAND, assets_dir
+from factory.assets import assets_dir
 from factory.cli import main
-from factory.contracts import AgentRole, PermanentError, Step, StepName, StepStatus
+from factory.contracts import INSTALL_COMMAND, AgentRole, PermanentError, Step, StepName, StepStatus
 from factory.guards import TextRedactor
 from factory.registry import open_executor_registry, open_person_registry
 from factory.setup.langfuse import langfuse_env
+from factory.setup.program import uv_path
 
 HELLO = {
     "jsonrpc": "2.0",
@@ -70,18 +76,27 @@ def open_step(home: Path) -> str:
 # --------------------------------------------------------------------------- ajuda e entrada errada
 
 
-def test_help_lists_every_command_without_loading_the_factory() -> None:
+def test_help_answers_without_loading_the_factory_and_says_it_is_internal() -> None:
     code = (
         "import sys\nfrom factory.cli import main\n"
         "try:\n    main(['--help'])\nexcept SystemExit: pass\n"
         "print('HEAVY', [m for m in ('mcp', 'yaml', 'pydantic', 'sqlite3', 'factory.setup') if m in sys.modules])"
     )
     shown = run([sys.executable, "-c", code]).stdout
-    assert all(name in shown for name in ("install", "uninstall", "doctor", "home", "mcp", "mcp-agent", "executor"))
+    assert "Uso interno" in shown
+    assert set(re.findall(r"^    (\S+)  ", shown, re.MULTILINE)) == {"setup", "mcp", "mcp-agent", "executor"}
     assert "HEAVY []" in shown
 
 
-@pytest.mark.parametrize("argv", [[], ["outro"], ["mcp", "sobra"], ["executor"], ["mcp-agent"]])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        *([name] for name in ("outro", "install", "uninstall", "doctor", "home", "executor", "mcp-agent")),
+        ["mcp", "sobra"],
+        ["setup", "--yes"],
+    ],
+)
 def test_wrong_usage_stops_before_doing_anything(argv: list[str], factory_home: Path) -> None:
     with pytest.raises(SystemExit) as stopped:
         main(argv)
@@ -89,57 +104,59 @@ def test_wrong_usage_stops_before_doing_anything(argv: list[str], factory_home: 
     assert not factory_home.exists()
 
 
-# --------------------------------------------------------------------------- comandos da pessoa
+# --------------------------------------------------------------------------- a tela e a raiz
 
 
-def test_install_and_uninstall_receive_the_options_untouched(
+def test_the_screen_opens_without_a_root_and_checks_the_old_data(
     factory_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[object] = []
-    monkeypatch.setattr(factory.setup, "install", lambda *args: seen.append(args) or 7)
-    monkeypatch.setattr(factory.setup, "uninstall", lambda *args: seen.append(args) or 8)
-    assert main(["install", "--yes", "--harness", "codex"]) == 7
-    assert main(["uninstall", "--help"]) == 8
-    assert seen == [
-        (factory_home, assets_dir(), ["--yes", "--harness", "codex"]),
-        (factory_home, assets_dir(), ["--help"]),
-    ]
-
-
-def test_doctor_checks_the_project_only_when_asked(
-    factory_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seen: list[Path | None] = []
-    monkeypatch.setattr(factory.setup, "doctor", lambda home, assets, project: seen.append(project) or 0)
-    monkeypatch.chdir(tmp_path)
-    assert main(["doctor"]) == main(["doctor", "--project"]) == main(["doctor", "--project", "sub"]) == 0
-    assert seen == [None, tmp_path, tmp_path / "sub"]
+    monkeypatch.setenv("FACTORY_HOME", "relativo")  # quem escolhe a pasta é a pessoa, na tela
+    seen: list[Any] = []
+    monkeypatch.setattr(factory.setup, "open_screen", lambda *args: seen.append(args) or 7)
+    assert main(["setup"]) == 7
+    ((assets, check_data),) = seen
+    assert assets == assets_dir()
+    check_data(factory_home)  # sem registro, nada a recusar
+    assert not factory_home.exists()
+    factory_home.mkdir()
+    with closing(sqlite3.connect(factory_home / "factory.db")) as old:
+        old.executescript("CREATE TABLE runs (id); INSERT INTO runs VALUES (1); PRAGMA user_version = 1;")
+    with pytest.raises(PermanentError, match="versão anterior"):
+        check_data(factory_home)
 
 
 def test_the_root_is_the_environment_or_where_the_program_is(
-    factory_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    factory_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = tmp_path / "raiz"
+    root, seen = tmp_path / "raiz", []
+    monkeypatch.setattr(wiring, "serve_conversation", lambda home, assets: seen.append(home))
     monkeypatch.setattr(sys, "prefix", str(root / "program" / "agentic-factory"))
-    assert main(["home"]) == 0
+    assert main(["mcp"]) == 0
     monkeypatch.delenv("FACTORY_HOME")
-    assert main(["home"]) == 0
-    assert capsys.readouterr().out == f"{factory_home}\n{root}\n"
+    assert main(["mcp"]) == 0
+    assert seen == [factory_home, root]
     assert os.environ["FACTORY_HOME"] == str(root)  # o executor herda
 
 
-def test_without_a_root_only_install_goes_on(
+def test_the_uv_of_the_root_comes_first(factory_home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(wiring, "serve_conversation", lambda home, assets: None)
+    for folder in (tmp_path, factory_home / "tools" / "uv"):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "uv").write_text("#!/bin/sh\n")
+        (folder / "uv").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert main(["mcp"]) == 0
+    assert shutil.which("uv") == str(uv_path(factory_home))
+
+
+def test_without_a_root_the_curl_is_shown(
     factory_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("FACTORY_HOME")
-    for command in (["home"], ["doctor"], ["uninstall"], ["mcp"], ["executor", "r-1"]):
+    for command in (["mcp"], ["mcp-agent", "r-1/x"], ["executor", "r-1"]):
         assert main(command) == 1
         out, err = capsys.readouterr()
         assert out == "" and INSTALL_COMMAND in err
-    seen: list[object] = []
-    monkeypatch.setattr(factory.setup, "install", lambda *args: seen.append(args) or 0)
-    assert main(["install"]) == 0
-    assert seen == [(None, assets_dir(), [])]
 
 
 @pytest.mark.parametrize("home", ["relativo/pasta", "/com espaco"])
@@ -160,8 +177,8 @@ def test_expected_error_is_one_line_and_code_1(
     def fail(*_: object) -> int:
         raise error
 
-    monkeypatch.setattr(factory.setup, "doctor", fail)
-    assert main(["doctor"]) == 1
+    monkeypatch.setattr(wiring, "serve_conversation", fail)
+    assert main(["mcp"]) == 1
     out, err = capsys.readouterr()
     assert out == ""
     assert err == f"factory: {error}\n"
@@ -290,7 +307,7 @@ def test_executor_gets_the_real_parts_and_logs_the_failure_without_secrets(
 # --------------------------------------------------------------------------- segredos
 
 
-def test_orca_in_the_path_is_used_as_the_doctor_accepts_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_orca_in_the_path_is_used_as_the_diagnosis_accepts_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     program = tmp_path / "orca"
     program.write_text(
         '#!/bin/sh\necho \'{"ok": true, "result": {"runtime": {"state": "ready", "reachable": true}}}\'\n'

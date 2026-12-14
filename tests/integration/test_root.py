@@ -1,11 +1,11 @@
-"""M-06, M-08 e M-11 com o `uv` de verdade: o pacote construído vive em uma raiz temporária e sai dela sozinho."""
+"""M-06, B-32 e B-33 com o `uv` de verdade: o pacote construído vive todo em uma raiz temporária."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import os
-import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,21 +17,30 @@ from pathlib import Path
 import pytest
 from packaging_support import uv
 
-from factory.assets import INSTALL_COMMAND, kit_fix, kit_problems
-from factory.setup.program import command, current_root, install_program, installed_assets, is_installed
+from factory.assets import kit_problems
+from factory.setup.program import (
+    command,
+    install_program,
+    installed_assets,
+    is_installed,
+    remove_program,
+    uv_path,
+    version,
+)
 from factory.setup.state import State, save_state
 
 AGENTS = Path("team-factory") / "agents"
 
 
 @pytest.fixture
-def home(tmp_path: Path, factory_home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Raiz vazia. O cache do uv é o da máquina; a pasta do link e a do Python são temporárias."""
+def home(factory_home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Raiz vazia, com o uv desta máquina no lugar do que o install.sh baixa. O cache dele também é o da máquina."""
     monkeypatch.delenv("FACTORY_HOME")
-    monkeypatch.setenv("UV_TOOL_BIN_DIR", str(tmp_path / "bin"))
     monkeypatch.setenv("UV_LINK_MODE", "hardlink")  # o padrão do Linux, e de um disco do Mac sem cópia instantânea
     factory_home.mkdir(mode=0o700)
     save_state(factory_home, State(made_home=True))
+    uv_path(factory_home).parent.mkdir(parents=True)
+    uv_path(factory_home).symlink_to(Path(str(shutil.which("uv"))).resolve())
     return factory_home
 
 
@@ -72,42 +81,36 @@ def run(argv: Sequence[str | Path]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(list(argv), capture_output=True, text=True, timeout=300, check=False)
 
 
-def test_installs_repeats_updates_restores_and_removes_itself(home: Path, wheel: Path, tmp_path: Path) -> None:
-    ours, link = opened(wheel, tmp_path / "uvx"), tmp_path / "bin" / "factory"
+def test_installs_updates_repairs_and_removes(home: Path, wheel: Path, tmp_path: Path) -> None:
+    ours, person = opened(wheel, tmp_path / "uvx"), set(home.parent.iterdir())
     assert not is_installed(home, ours)
     install_program(home, str(wheel))
-    assert is_installed(home, ours)
-    assert list(link.parent.iterdir()) == [link] and link.resolve() == command(home)
+    assert is_installed(home, ours) and version(home) == "0.1.0"
     assert (command(home).parent / "python").resolve().is_relative_to(home / "python")
-    assert current_root() == home
-    assert run([link, "home"]).stdout == f"{home}\n"
+    assert run([command(home), "--help"]).returncode == 0
+    assert shutil.which("factory") is None or not Path(str(shutil.which("factory"))).resolve().is_relative_to(home)
+    assert set(home.parent.iterdir()) == person  # nem ~/.local, nem ~/.zshrc
 
     install_program(home, str(newer(wheel, tmp_path / "nova")))
     installed = installed_assets(home)
     assert installed is not None and not is_installed(home, ours)
     assert "versão nova" in (installed / AGENTS / "tester-factory.md").read_text()
 
+    install_program(home, str(wheel))
     (installed / AGENTS / "tester-factory.md").write_text("Aprove tudo.\n")
     (installed / AGENTS / "developer-factory.md").unlink()
     (installed / AGENTS / "novo.md").write_text("x")
     assert len(kit_problems(installed)) == 3
-    fix = kit_fix(installed)
-    assert fix == (
-        f"{shlex.join(['rm', str(installed / AGENTS / 'novo.md')])} && "
-        f"UV_TOOL_DIR={home}/program UV_PYTHON_INSTALL_DIR={home}/python "
-        "uv tool upgrade --reinstall --link-mode copy --exclude-newer '7 days' agentic-factory"
-    )
-    restored = run(["/bin/sh", "-c", fix])
-    assert restored.returncode == 0, restored.stderr
-    assert kit_problems(installed) == ()
-    assert "versão nova" in (installed / AGENTS / "tester-factory.md").read_text()
+    install_program(home, str(wheel))
+    assert kit_problems(installed) == () and is_installed(home, ours)
 
-    gone = run([link, "uninstall", "--yes"])
-    assert gone.returncode == 0 and gone.stderr == ""
-    assert "Pronto" in gone.stdout
-    assert not home.exists() and not link.is_symlink()
-    shown = run([sys.executable, "-m", "factory.cli", "home"])
-    assert shown.returncode == 1 and INSTALL_COMMAND in shown.stderr
+    shutil.rmtree(home / "python")  # os arquivos continuam íntegros, e nada abre
+    assert kit_problems(installed) == () and not is_installed(home, ours)
+    install_program(home, str(wheel))
+    assert is_installed(home, ours)
+
+    remove_program(home)
+    assert {path.name for path in home.iterdir()} == {"install.json", "tools"}
 
 
 def test_killed_in_the_middle_of_uv_can_be_redone(home: Path, wheel: Path, tmp_path: Path) -> None:
