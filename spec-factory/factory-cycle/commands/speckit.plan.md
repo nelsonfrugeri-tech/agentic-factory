@@ -63,12 +63,12 @@ access:
   extra: []
 limits: {max_rounds: 5, max_agent_minutes: 510}
 stages:
-  developer: {harness: claude-code, model: sonnet, effort: high}
-  reviewer: {harness: claude-code, model: sonnet, effort: high}
-  tester: {harness: claude-code, model: sonnet, effort: high}
-  security: {harness: claude-code, model: sonnet, effort: medium}
+  developer-factory: {harness: claude-code, model: sonnet, effort: high}
+  reviewer-factory: {harness: claude-code, model: sonnet, effort: high}
+  tester-factory: {harness: claude-code, model: sonnet, effort: high}
+  security-factory: {harness: claude-code, model: sonnet, effort: medium}
   deployer: {harness: claude-code, model: sonnet, effort: medium}
-  advisor: {harness: claude-code, model: sonnet, effort: high}
+  advisor-factory: {harness: claude-code, model: sonnet, effort: high}
 tasks:
   - {id: T1, agents: [software-engineer], harness: claude-code, model: sonnet, effort: high,
      why: "motivo da escolha, em uma frase", minutes: [5, 15, 40]}
@@ -85,9 +85,9 @@ Acessos extras: nenhum.
      copy a version from an old file or from the example above. If none was given, stop and say so.
    - Take harness, model and effort only from the available list given to you. Never write `session`. If nothing is
      available, stop and tell the person.
-   - Fill the six stages: developer, reviewer, tester, security, deployer, advisor. Start from the last approved team
+   - Fill the six stages: developer-factory, reviewer-factory, tester-factory, security-factory, deployer, advisor-factory. Start from the last approved team
      when one is given, and change only what the work needs.
-   - One task per coherent piece of work. `agents` are the specialists the developer calls for that task. `why` says
+   - One task per coherent piece of work. `agents` are the specialists `developer-factory` calls for that task. `why` says
      why this model and effort. `minutes` are agent minutes: optimistic, likely, pessimistic.
    - `access.extra` lists only access beyond the inherited defaults, each with a reason. Prefer `[]`.
 6. **scenarios.json**: use exactly this format. Each scenario is checkable by a command, with exact expected values.

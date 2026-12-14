@@ -60,6 +60,7 @@ aparecem no relatório final para confirmação.
 | D40 | Uma só lista, com setas, espaço e Enter, feita com `termios`; sem ele, a resposta é por número | biblioteca de terminal; só número | foi o que a pessoa pediu; a biblioteca padrão basta, e o terminal sempre volta ao normal |
 | D41 | A entrega da própria factory chama o uv direto | subcomando `factory update` | voltar atrás não pode depender do programa que quebrou |
 | D42 | O plugin e o servidor da conversa se chamam `agentic-factory`; o comando continua `factory`. O instalador tira o plugin com o nome antigo, e `open_security_report` virou `security_report` | manter `factory` | é o nome do produto e foi pedido pela pessoa; com o prefixo novo, o nome antigo da ferramenta passaria dos 64 caracteres aceitos pela API |
+| D43 | O servidor da conversa se chama `builder-factory`, o que substitui D42 só nesse nome; o produto, a pasta raiz e o plugin continuam `agentic-factory`, e o comando, `factory`. `agent-kit` virou `team-factory`, `spec-kit-preset` virou `spec-factory` e o `discoverer` virou `architect-factory`. Quem tem papel no time leva o sufixo `-factory`, e o valor de `AgentRole` é esse nome; o `deployer` fica como está até sair | nome curto no código e tabela de tradução para o nome da persona | um nome só no arquivo do agente, no `team-build.md`, no registro e nas mensagens; o sufixo separa o `architect-factory`, que conversa, do especialista `architect` (spec 004) |
 
 ## Contradições e critérios que não dão para testar como escritos
 

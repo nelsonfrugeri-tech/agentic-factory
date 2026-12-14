@@ -1,6 +1,6 @@
 ---
 name: software-engineer
-description: Specialist for code. Implements a slice, fixes a bug or checks feasibility inside the caller's work tree, with checks first. Use when the developer or the discoverer needs implementation depth. Do not use to redesign boundaries, push, or approve.
+description: Specialist for code. Implements a slice, fixes a bug or checks feasibility inside the caller's work tree, with checks first. Use when `developer-factory` or `architect-factory` needs implementation depth. Do not use to redesign boundaries, push, or approve.
 tools:
   - read
   - search

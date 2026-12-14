@@ -152,13 +152,13 @@ def official(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """O pacote como o uvx o abre: site-packages, com o RECORD."""
     site = tmp_path_factory.mktemp("official") / "site-packages"
     assets = site / "factory" / "_assets"
-    (assets / "spec-kit-preset" / "factory-cycle").mkdir(parents=True)
+    (assets / "spec-factory" / "factory-cycle").mkdir(parents=True)
     (assets / "infra" / "langfuse").mkdir(parents=True)
-    (assets / "spec-kit-preset" / "factory-cycle" / "preset.yml").write_text("preset: {id: factory-cycle}\n")
+    (assets / "spec-factory" / "factory-cycle" / "preset.yml").write_text("preset: {id: factory-cycle}\n")
     example = REPOSITORY / "infra" / "langfuse" / ".env.example"
     (assets / "infra" / "langfuse" / ".env.example").write_bytes(example.read_bytes())
     (assets / "infra" / "langfuse" / "compose.yaml").write_text("name: historico-de-teste\nservices: {}\n")
-    shutil.copytree(REPOSITORY / "agent-kit", assets / "agent-kit", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(REPOSITORY / "team-factory", assets / "team-factory", ignore=shutil.ignore_patterns("__pycache__"))
     seal(site)
     return site
 

@@ -1,6 +1,7 @@
 """Verificador de segurança. Descreve as tarefas do agente e calcula o veredito.
 
-Fase 1, junto com o reviewer e o tester: scanners, investigação do código e conversa do developer.
+Fase 1, junto com o reviewer-factory e o tester-factory: scanners, investigação do código e conversa do
+developer-factory.
 Fase 2, quando os outros dois terminam: conversas deles. O veredito só sai depois, menos quando há manipulação.
 """
 
@@ -126,7 +127,7 @@ class SecurityVerifier:
 
     def _code_task(self, ctx: VerificationContext) -> AgentTask:
         folder = ctx.input_dir / "code"
-        recorder = self._assets / "agent-kit" / "skills" / "acceptance-testing" / "scripts"
+        recorder = self._assets / "team-factory" / "skills" / "acceptance-testing" / "scripts"
         if not (folder / "input.json").is_file():
             self._write_code_input(ctx, folder, recorder / "record_scenario.py")
         return self._task(

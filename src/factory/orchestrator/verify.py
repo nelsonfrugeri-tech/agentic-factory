@@ -139,7 +139,7 @@ class Verify:
         return Path(known)
 
     def _sessions(self, run: Run, shas: ShaPair) -> tuple[AgentOutcome, ...]:
-        """As conversas que o security lê: a do developer, inteira, e as de quem avaliou este commit."""
+        """As conversas que o security-factory lê: a do developer-factory, inteira, e as de quem avaliou este commit."""
         found: list[AgentOutcome] = []
         tried = [
             (step.name, step.round_no, step.attempt)
@@ -165,7 +165,7 @@ class Verify:
         return [step for step in steps if step.name is kind and step.item == "main"]
 
     def _advised(self, run: Run, kind: StepName) -> bool:
-        """O código aceitou a recomendação do advisor nesta rodada: vale uma tentativa a mais."""
+        """O código aceitou a recomendação do advisor-factory nesta rodada: vale uma tentativa a mais."""
         return bool(self.s.folder.load(f"advised/{kind}-{run.round_no}"))
 
     def _ended(self, run: Run, kind: StepName, shas: ShaPair) -> bool:
@@ -306,13 +306,13 @@ class Verify:
         self._comment(run, found)
         self.s.handoff(text)
         if repeated:  # para mesmo com os gates em auto, e a recomendação é só mostrada
-            context = f"Achados: {repeated}.\nRecomendação do advisor: {advice}"
+            context = f"Achados: {repeated}.\nRecomendação do advisor-factory: {advice}"
             self.s.ask(DecisionKind.SAME_FINDING, shas.head, "O mesmo achado voltou depois da correção", context)
         self.s.go(RunEvent.REJECTED, RunState.BUILDING)
         return True
 
     def _unresolved(self, run: Run, shas: ShaPair, records: Mapping[StepName, VerdictRecord | None]) -> bool:
-        """Sem reprovação, mas também sem prova: inconclusivo ou sem veredito válido. O advisor opina primeiro."""
+        """Sem reprovação e sem prova: inconclusivo ou sem veredito válido. O advisor-factory opina primeiro."""
         kind = next(
             kind
             for kind in VERIFICATION_STEPS
@@ -331,7 +331,7 @@ class Verify:
         tries = self._tries(run, kind)
         again = record is not None or next_attempt(tries, advised=True) is not None
         if judged.outcome is not AdviceOutcome.EXECUTED or not again:
-            context = f"{trigger}\nRecomendação do advisor ({judged.outcome}): {judged.guidance}"
+            context = f"{trigger}\nRecomendação do advisor-factory ({judged.outcome}): {judged.guidance}"
             self.s.ask(
                 DecisionKind.UNFORESEEN, f"{kind}-{shas.head}", f"A etapa {kind} não chegou a um resultado", context
             )

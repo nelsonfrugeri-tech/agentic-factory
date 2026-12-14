@@ -1,4 +1,4 @@
-"""`building`: prepara o worktree, conduz o developer e confere que ele entregou um commit novo."""
+"""`building`: prepara o worktree, conduz o developer-factory e confere que ele entregou um commit novo."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class Build:
     # ----------------------------------------------------------------------- preparação
 
     def worktree(self, run: Run) -> Path:
-        """Uma vez por run. Tudo o que vem da base é copiado antes de o developer poder escrever."""
+        """Uma vez por run. Tudo o que vem da base é copiado antes de o developer-factory poder escrever."""
         plan = run.plan
         if plan is None:
             raise PermanentError("o run não tem plano aprovado")
@@ -110,14 +110,16 @@ class Build:
         attempt = next_attempt(builds, advised=False)
         guidance, fresh = "", False
         if attempt is None or (reason or {}).get("blocked") or advised:
-            trigger = (reason or {}).get("text") or "duas tentativas do developer falharam"
+            trigger = (reason or {}).get("text") or "duas tentativas do developer-factory falharam"
             judged = self.consult.advise(run, StepName.BUILD, builds[0].sha, trigger, self._logs(builds), FOR_DEVELOPER)
             if judged is None:
                 return False
             attempt = next_attempt(builds, advised=True)
             if judged.outcome is not AdviceOutcome.EXECUTED or attempt is None:
-                text = f"{trigger}\nRecomendação do advisor ({judged.outcome}): {judged.guidance}"
-                self.s.ask(DecisionKind.UNFORESEEN, builds[-1].step_id, "O developer não conseguiu concluir", text)
+                text = f"{trigger}\nRecomendação do advisor-factory ({judged.outcome}): {judged.guidance}"
+                self.s.ask(
+                    DecisionKind.UNFORESEEN, builds[-1].step_id, "O developer-factory não conseguiu concluir", text
+                )
             elif judged.execute is AdvisorAction.PAUSE and self.consult.pause_once(run, StepName.BUILD):
                 return True
             guidance, fresh = judged.guidance, judged.execute is AdvisorAction.RESTART_WITH_HANDOFF
@@ -138,7 +140,7 @@ class Build:
         parts += [f"# Correção pedida\n\n{handoff['text']}" if handoff["text"] else ""]
         parts += [f"A pessoa escreveu: {handoff['comment']}" if handoff["comment"] else ""]
         parts += [f"A tentativa anterior não valeu: {reason['text']}" if reason else ""]
-        parts += [f"Orientação do advisor: {guidance}" if guidance else ""]
+        parts += [f"Orientação do advisor-factory: {guidance}" if guidance else ""]
         parts += [f"Rodada {run.round_no}, tentativa {attempt}. Encerre com a ferramenta finish_step."]
         return AgentTask(
             step_id=step_id,
@@ -157,7 +159,7 @@ class Build:
         )
 
     def _last_session(self, run: Run) -> str | None:
-        """A conversa do developer é uma só no run, se ela chegou a existir."""
+        """A conversa do developer-factory é uma só no run, se ela chegou a existir."""
         builds = [step for step in self.s.registry.steps(run.run_id) if step.name is StepName.BUILD]
         for step in reversed(builds):
             for outcome in self.s.registry.outcomes(run.run_id, StepName.BUILD, step.round_no, step.attempt):
@@ -189,7 +191,9 @@ class Build:
             self.s.go(RunEvent.DEPENDENCY_DOWN, RunState.PAUSED, QUOTA_REASON)
             return True
         if seen.life is Life.IDLE and self.agents.waiting_access(step):
-            self.s.go(RunEvent.PERSON_NEEDED, RunState.WAITING_PERSON, "person:access O developer espera um acesso.")
+            self.s.go(
+                RunEvent.PERSON_NEEDED, RunState.WAITING_PERSON, "person:access O developer-factory espera um acesso."
+            )
             return True
         return False
 
@@ -199,16 +203,16 @@ class Build:
         if finish is None:
             return self._fail(step, "o agente parou, ou passou do tempo, sem chamar finish_step")
         if finish["outcome"] == AgentFinish.CRITICAL_POINT:
-            title = "O developer encontrou um ponto crítico fora do plano"
+            title = "O developer-factory encontrou um ponto crítico fora do plano"
             self.s.ask(DecisionKind.CRITICAL_POINT, step.step_id, title, str(finish["summary"]))
         if finish["outcome"] == AgentFinish.BLOCKED:
-            return self._fail(step, f"o developer disse que está bloqueado: {finish['summary']}", blocked=True)
+            return self._fail(step, f"o developer-factory disse que está bloqueado: {finish['summary']}", blocked=True)
         loose = self.s.ports.workspace.uncommitted(worktree)
         if loose:
             files = texts.excerpt(loose)
             return self._fail(step, f"há mudança sem commit em: {files}. Faça o commit ou desfaça, e encerre de novo")
         if head == step.sha:
-            return self._fail(step, "o developer encerrou sem nenhum commit novo")
+            return self._fail(step, "o developer-factory encerrou sem nenhum commit novo")
         self.s.go(RunEvent.DEVELOPER_DONE, RunState.PUBLISHING)
         return True
 

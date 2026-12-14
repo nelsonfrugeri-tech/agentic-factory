@@ -8,12 +8,12 @@ access:
   extra: []
 limits: {max_rounds: 5, max_agent_minutes: 510}
 stages:
-  developer: {harness: claude-code, model: sonnet, effort: high}
-  reviewer: {harness: claude-code, model: sonnet, effort: high}
-  tester: {harness: claude-code, model: sonnet, effort: high}
-  security: {harness: claude-code, model: sonnet, effort: high}
+  developer-factory: {harness: claude-code, model: sonnet, effort: high}
+  reviewer-factory: {harness: claude-code, model: sonnet, effort: high}
+  tester-factory: {harness: claude-code, model: sonnet, effort: high}
+  security-factory: {harness: claude-code, model: sonnet, effort: high}
   deployer: {harness: claude-code, model: sonnet, effort: high}
-  advisor: {harness: claude-code, model: sonnet, effort: high}
+  advisor-factory: {harness: claude-code, model: sonnet, effort: high}
 tasks:
 - id: T1
   agents: [software-engineer]

@@ -124,7 +124,7 @@ class FactorySetup:
     def _spec_kit(self) -> dict[str, str]:
         """Gera os arquivos do spec-kit em uma pasta vazia da factory, sem rede."""
         specify = specify_path(self._home)
-        preset = self._assets / "spec-kit-preset" / "factory-cycle"
+        preset = self._assets / "spec-factory" / "factory-cycle"
         if not specify.exists():
             raise PermanentError("Falta o spec-kit da factory. Rode no terminal: factory install")
         if not (preset / "preset.yml").is_file():

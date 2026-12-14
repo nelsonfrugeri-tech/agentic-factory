@@ -57,8 +57,8 @@ for line in sys.stdin:
 @pytest.fixture
 def harness(lab: Lab) -> ClaudeCodeHarness:
     """Usa os agentes, as skills e a política de verdade da factory, e mais uma skill de teste."""
-    for folder in ("agent-kit/agents", "defaults", "agent-kit/skills"):
-        if folder != "agent-kit/skills":
+    for folder in ("team-factory/agents", "defaults", "team-factory/skills"):
+        if folder != "team-factory/skills":
             shutil.rmtree(lab.assets / folder)
         shutil.copytree(ROOT / folder, lab.assets / folder, dirs_exist_ok=True)
     server = script(lab.root / "mcp-falso", MCP_SERVER)
@@ -174,7 +174,7 @@ def test_headless_with_skill_specialist_denial_and_question(lab: Lab, harness: C
     assert outcome.transcript_path is not None
     (specialist_log,) = (outcome.transcript_path.with_suffix("") / "subagents").glob("agent-*.jsonl")
     skill_title = next(
-        line for line in (ROOT / "agent-kit/skills/implement/SKILL.md").read_text().splitlines() if line[:2] == "# "
+        line for line in (ROOT / "team-factory/skills/implement/SKILL.md").read_text().splitlines() if line[:2] == "# "
     )
     assert skill_title in specialist_log.read_text()  # recebeu o conteúdo da skill, e não só o nome
 
@@ -260,7 +260,7 @@ def test_agent_installs_and_tests_a_packaged_project(lab: Lab, harness: ClaudeCo
         assert LocalGit().is_clean(worktree, ())
     else:
         assert "1 passed" in (worktree / ".factory-out/pytest.txt").read_text()
-        assert git(worktree, "rev-parse", "HEAD") == sha  # o tester não consegue fazer commit
+        assert git(worktree, "rev-parse", "HEAD") == sha  # o tester-factory não consegue fazer commit
         assert LocalGit().is_clean(worktree, (".factory-out",))  # a mesma conferência do TestVerifier
 
     report = harness.verify_isolation(task, prepare(lab, harness, task))

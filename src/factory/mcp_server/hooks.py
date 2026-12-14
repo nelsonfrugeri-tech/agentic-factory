@@ -19,10 +19,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-SERVER_NAME: Final = "agentic-factory"
+SERVER_NAME: Final = "builder-factory"
 # O servidor vem de um plugin, e o Claude Code o chama de plugin:<plugin>:<servidor>. A documentação não diz qual dos
 # dois nomes um hook de Elicitation recebe, então os dois contam, no matcher e no pedido de mentira.
-PLUGIN_SERVER_NAME: Final = "plugin:agentic-factory:agentic-factory"
+PLUGIN_SERVER_NAME: Final = "plugin:agentic-factory:builder-factory"
 SERVER_NAMES: Final = (PLUGIN_SERVER_NAME, SERVER_NAME)
 TIMEOUT_S: Final = 5.0
 EVENTS: Final = ("Elicitation", "ElicitationResult")

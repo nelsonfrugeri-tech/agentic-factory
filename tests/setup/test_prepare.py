@@ -146,8 +146,8 @@ def test_plan_has_everything_and_writes_nothing(project):
 
 
 def test_the_pr_brings_the_two_kits_and_nothing_of_the_agents(project, mac):
-    """M-05 e M-07, com o preset e o agent-kit de verdade."""
-    preset = Path("spec-kit-preset") / "factory-cycle"
+    """M-05 e M-07, com o preset e o team-factory de verdade."""
+    preset = Path("spec-factory") / "factory-cycle"
     shutil.copytree(REPOSITORY / preset, mac.assets / preset, dirs_exist_ok=True)
     files = project.files()
     assert {"factory.yml", "AGENTS.md", ".github/workflows/factory.yml"} <= files.keys()
@@ -155,7 +155,8 @@ def test_the_pr_brings_the_two_kits_and_nothing_of_the_agents(project, mac):
 
     inside = [path for path in files if path.startswith(".claude/")]
     assert inside and all(path.startswith(".claude/skills/speckit-") for path in inside)
-    kit = [path for path in (REPOSITORY / "agent-kit").rglob("*") if path.is_file() and "__pycache__" not in path.parts]
+    team = (REPOSITORY / "team-factory").rglob("*")
+    kit = [path for path in team if path.is_file() and "__pycache__" not in path.parts]
     assert not {path.read_bytes() for path in kit} & {content.encode() for content in files.values()}
 
 
@@ -384,7 +385,7 @@ def test_new_factory_version_updates_only_untouched_files(project, mac):
     project.merge()
     edited = ".claude/skills/speckit-plan/SKILL.md"
     project.commit({edited: "plano da pessoa\n", "AGENTS.md": (project.root / "AGENTS.md").read_text() + "\nFim.\n"})
-    (mac.assets / "spec-kit-preset" / "factory-cycle" / "preset.yml").write_text(
+    (mac.assets / "spec-factory" / "factory-cycle" / "preset.yml").write_text(
         "preset: {id: factory-cycle, version: 2}\n"
     )
     plan = project.plan()
@@ -424,7 +425,7 @@ def test_missing_workflow_scope_stops_before_push(project, mac):
 
 
 def test_missing_preset_or_specify_is_explained(project, mac):
-    (mac.assets / "spec-kit-preset" / "factory-cycle" / "preset.yml").unlink()
+    (mac.assets / "spec-factory" / "factory-cycle" / "preset.yml").unlink()
     with pytest.raises(PermanentError, match="preset"):
         project.plan()
     specify_path(mac.factory).unlink()

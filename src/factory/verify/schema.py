@@ -1,4 +1,4 @@
-"""Schema da saída do reviewer, versão 2, e o validador mínimo que o confere.
+"""Schema da saída do reviewer-factory, versão 2, e o validador mínimo que o confere.
 
 Mudanças sobre a versão 1 (docs/contracts.md, seção 3.2): `criterion` obrigatório, `AC-NN` ou `none`, e
 `request_changes` vira `reject`. A decisão é conferida por código; o campo existe só para o agente declarar o que

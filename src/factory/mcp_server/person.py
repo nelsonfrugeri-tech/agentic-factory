@@ -382,9 +382,9 @@ def _add_agent_tools(server: PersonServer, desk: Desk) -> None:
     ) -> Data:
         """Leva uma pergunta ou um recado da pessoa a um agente do run.
 
-        Use para "pergunte ao reviewer por que recusou" ou "avise o developer que o nome é outro". Agente encerrado
-        responde com a memória do trabalho dele. Agente ativo recebe o recado quando parar de escrever. Nada que ele
-        responda muda um veredito.
+        Use para "pergunte ao reviewer-factory por que recusou" ou "avise o developer-factory que o nome é outro".
+        Agente encerrado responde com a memória do trabalho dele. Agente ativo recebe o recado quando parar de
+        escrever. Nada que ele responda muda um veredito.
         """
         step = next((item for item in desk.registry.steps(desk.run(run_id).run_id) if item.step_id == step_id), None)
         if step is None or step.role is None:

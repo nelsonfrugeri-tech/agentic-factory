@@ -38,7 +38,7 @@ def test_doctor_finds_altered_tool_and_open_secret(mac, capsys):
 
 
 def edit_plugin(mac):
-    (mac.plugin / "agentic-factory" / "agents" / "discoverer.md").write_text("trocado")
+    (mac.plugin / "agentic-factory" / "agents" / "architect-factory.md").write_text("trocado")
 
 
 def extra_file(mac):
@@ -72,8 +72,8 @@ def same_name(mac):
         (lambda mac: mac.settings.unlink(), "desligado no Claude Code"),
         (same_name, "claude plugin disable agentic-factory@loja"),
         (
-            lambda mac: (mac.home / ".claude.json").write_text('{"mcpServers": {"agentic-factory": {}}}'),
-            "claude mcp remove --scope user agentic-factory",
+            lambda mac: (mac.home / ".claude.json").write_text('{"mcpServers": {"builder-factory": {}}}'),
+            "claude mcp remove --scope user builder-factory",
         ),
     ],
 )

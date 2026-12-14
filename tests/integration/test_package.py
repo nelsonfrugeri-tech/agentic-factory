@@ -13,15 +13,15 @@ from packaging_support import uv
 
 ROOT = Path(__file__).parents[2]
 ASSETS = (
-    "agent-kit/agents/developer.md",
+    "team-factory/agents/developer-factory.md",
     "defaults/access.yml",
     "defaults/gitleaks.toml",
     "infra/langfuse/compose.yaml",
     "infra/langfuse/.env.example",
     "project-kit/factory-ci.yml",
-    "spec-kit-preset/factory-cycle/preset.yml",
-    "agent-kit/skills/acceptance-testing/scripts/record_scenario.py",
-    "agent-kit/skills/discovery/SKILL.md",
+    "spec-factory/factory-cycle/preset.yml",
+    "team-factory/skills/acceptance-testing/scripts/record_scenario.py",
+    "team-factory/skills/discovery/SKILL.md",
 )
 
 

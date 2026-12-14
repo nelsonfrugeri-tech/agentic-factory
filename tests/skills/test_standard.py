@@ -8,14 +8,14 @@ import pytest
 from skill_standard import check_agent, check_skill, privacy_problems
 
 REPO = Path(__file__).resolve().parents[2]
-SKILLS = REPO / "agent-kit" / "skills"
-AGENTS = REPO / "agent-kit" / "agents"
+SKILLS = REPO / "team-factory" / "skills"
+AGENTS = REPO / "team-factory" / "agents"
 OURS = {
-    "developer",
-    "tester",
+    "developer-factory",
+    "tester-factory",
     "deployer",
-    "advisor",
-    "discoverer",
+    "advisor-factory",
+    "architect-factory",
     "architect",
     "software-engineer",
     "ai-engineer",
@@ -47,7 +47,7 @@ def _scannable(path: Path) -> bool:
 
 def test_no_personal_path_or_secret_in_the_files_of_the_delivery() -> None:
     found: list[str] = []
-    roots = [SKILLS, AGENTS, REPO / "spec-kit-preset", REPO / "project-kit"]
+    roots = [SKILLS, AGENTS, REPO / "spec-factory", REPO / "project-kit"]
     for root in roots:
         for path in sorted(root.rglob("*")):
             if _scannable(path):
@@ -60,6 +60,6 @@ def test_discovery_skill_is_loaded_by_name_and_does_not_depend_on_a_returned_gui
     assert "names this skill in its answer" in text and "guide" not in text.lower()
 
 
-def test_discoverer_can_work_without_specialists() -> None:
-    text = (AGENTS / "discoverer.md").read_text(encoding="utf-8")
+def test_conversation_agent_can_work_without_specialists() -> None:
+    text = (AGENTS / "architect-factory.md").read_text(encoding="utf-8")
     assert "can call a specialist" in text and "do the critique yourself and say so" in text

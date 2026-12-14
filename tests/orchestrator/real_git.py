@@ -16,7 +16,7 @@ from tests.orchestrator.fakes import CONFIG, FakeCommands, FakeGuards, FakeOrca,
 
 
 class RealOrca(FakeOrca):
-    """Abre worktrees de verdade, e o developer faz commits de verdade."""
+    """Abre worktrees de verdade, e o developer-factory faz commits de verdade."""
 
     def ensure_worktree(self, repo: Path, branch: str, sha: str, name: str) -> Path:
         path = self.disk.root / "worktrees" / name
@@ -26,7 +26,7 @@ class RealOrca(FakeOrca):
         return path
 
     def _interactive(self, task: AgentTask, act: str) -> None:
-        if task.role != "developer":
+        if task.role != "developer-factory":
             super()._interactive(task, act)
             return
         tree = task.work_dir

@@ -1,4 +1,4 @@
-"""Tester: descreve a tarefa interativa e confere o que ele deixou em `.factory-out/`.
+"""tester-factory: descreve a tarefa interativa e confere o que ele deixou em `.factory-out/`.
 
 Só cenários `acceptance` entram. A decisão sai dos status conferidos: todos `passed` aprova, algum `failed` reprova e
 o resto é inconclusivo. Qualquer divergência na evidência vira INVALID, e INVALID nunca aprova.
@@ -72,7 +72,7 @@ class TestVerifier:
         step_id = step_id_of(ctx, StepName.TEST)
         if any(o.step_id == step_id for o in done):
             return NextTasks(tasks=())
-        if not (self._assets / "agent-kit" / "skills" / SKILL / "SKILL.md").is_file():
+        if not (self._assets / "team-factory" / "skills" / SKILL / "SKILL.md").is_file():
             raise PermanentError(f"a skill {SKILL} não está nos assets")
         scenarios = ctx.frozen_dir / "scenarios.json"
         prompt = PROMPT.format(sha=ctx.shas.head, skill=SKILL, scenarios=scenarios, out=OUT_DIR)

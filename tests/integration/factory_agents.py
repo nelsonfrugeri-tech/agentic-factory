@@ -16,7 +16,7 @@ from github_samples import git
 
 from factory.assets import assets_dir
 
-RECORDER = assets_dir() / "agent-kit" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
+RECORDER = assets_dir() / "team-factory" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
 
 GOOD_APP = """#!/usr/bin/env python3
 import sys
@@ -40,7 +40,9 @@ BAD_SMOKE_APP = GOOD_APP.replace("sys.exit(0)", "sys.exit(3)")
 class Cast:
     """Cada teste troca só o papel que interessa."""
 
-    apps: list[str] = field(default_factory=lambda: [GOOD_APP])  # uma versão do programa por trabalho do developer
+    apps: list[str] = field(
+        default_factory=lambda: [GOOD_APP]
+    )  # uma versão do programa por trabalho do developer-factory
     review: Callable[[int, str], dict[str, Any]] = lambda pr, sha: approval(pr, sha)
     advice: str = "retry_step"
     leftovers: tuple[str, ...] = ()  # o que instalar e testar deixa no worktree, sem o projeto ignorar

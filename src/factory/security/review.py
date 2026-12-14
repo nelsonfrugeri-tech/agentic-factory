@@ -69,7 +69,7 @@ def check_review(output: Mapping[str, object] | None, ctx: VerificationContext, 
 
 
 def failed_scenarios(criteria: Sequence[CriterionEvidence]) -> tuple[Finding, ...]:
-    """Um achado grave por teste que falhou, com a impressão digital igual entre rodadas, como no tester.
+    """Um achado grave por teste que falhou, com a impressão digital igual entre rodadas, como no tester-factory.
 
     É o que permite ver que a mesma falha voltou. O relatório não lista estes achados: ele já mostra o teste.
     """

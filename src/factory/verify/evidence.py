@@ -1,4 +1,4 @@
-"""Confere `.factory-out/` do tester e monta a evidência por critério.
+"""Confere `.factory-out/` do tester-factory e monta a evidência por critério.
 
 O código copia a pasta, recalcula todos os hashes na cópia e só confia no que a cópia prova. O que a conferência
 não prova: que o comando de fato rodou. Um registro forjado com hashes coerentes passaria; a repetição do cenário

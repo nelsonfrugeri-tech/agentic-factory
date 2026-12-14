@@ -1,4 +1,4 @@
-"""Os arquivos do plugin da conversa: o MCP da factory, o discoverer e as skills que ele lista.
+"""Os arquivos do plugin da conversa: o MCP da factory, o architect-factory e as skills que ele lista.
 
 Só monta o conteúdo. Quem grava, registra e confere é o instalador.
 """
@@ -13,9 +13,12 @@ from typing import Final
 import yaml
 
 from factory.contracts import PermanentError
+from factory.setup.harnesses import SERVER
 
 MARKETPLACE: Final = "agentic-factory"
-PLUGIN: Final = "agentic-factory"  # o plugin e o servidor MCP: mcp__plugin_<PLUGIN>_<PLUGIN>__<tool>
+PLUGIN: Final = "agentic-factory"  # as tools ficam mcp__plugin_<PLUGIN>_<SERVER>__<tool>
+AGENT: Final = "architect-factory"  # a persona da conversa; `architect`, sem sufixo, é um especialista
+AGENT_FILE: Final = f"team-factory/agents/{AGENT}.md"
 SCOPE_PREFIX: Final = "Only during a factory discovery. "
 MAX_DESCRIPTION: Final = 1024  # limite do padrão Agent Skills, o mesmo que tests/skills confere no kit
 OWN_SKILL: Final = "discovery"  # a skill da conversa não leva o prefixo
@@ -30,8 +33,8 @@ def plugin_files(assets: Path, command: str, home: Path, version: str) -> dict[s
         raise PermanentError("o plugin da conversa precisa do caminho completo do programa factory e de FACTORY_HOME")
     if not version.strip():
         raise PermanentError("o plugin da conversa precisa da versão do pacote")
-    header, body = _split(_read(assets / "agent-kit" / "agents" / "discoverer.md"), "agent-kit/agents/discoverer.md")
-    fields = _fields(header, "agent-kit/agents/discoverer.md")
+    header, body = _split(_read(assets / AGENT_FILE), AGENT_FILE)
+    fields = _fields(header, AGENT_FILE)
     skills = _skill_names(fields.get("skills"))
     files = {
         ".claude-plugin/marketplace.json": _json(
@@ -46,9 +49,9 @@ def plugin_files(assets: Path, command: str, home: Path, version: str) -> dict[s
             {"name": PLUGIN, "version": version, "description": "Conversa com a agentic-factory"}
         ),
         f"{PLUGIN}/.mcp.json": _json(
-            {"mcpServers": {PLUGIN: {"command": command, "args": ["mcp"], "env": {"FACTORY_HOME": str(home)}}}}
+            {"mcpServers": {SERVER: {"command": command, "args": ["mcp"], "env": {"FACTORY_HOME": str(home)}}}}
         ),
-        f"{PLUGIN}/agents/discoverer.md": _agent(fields, body),
+        f"{PLUGIN}/agents/{AGENT}.md": _agent(fields, body),
     }
     for skill in skills:
         files |= _skill_files(assets, skill)
@@ -62,8 +65,8 @@ def _agent(fields: dict[str, object], body: str) -> bytes:
 
 
 def _skill_files(assets: Path, skill: str) -> dict[str, bytes]:
-    source = assets / "agent-kit" / "skills" / skill
-    label = f"agent-kit/skills/{skill}"
+    source = assets / "team-factory" / "skills" / skill
+    label = f"team-factory/skills/{skill}"
     text = _read(source / "SKILL.md", f"{label}/SKILL.md")
     files = {
         f"{PLUGIN}/skills/{skill}/{relative.as_posix()}": path.read_bytes()
@@ -110,7 +113,7 @@ def _scoped(text: str, label: str) -> str:
 def _skill_names(value: object) -> list[str]:
     names = value if isinstance(value, list) else []
     if not names or not all(isinstance(name, str) and _SKILL_NAME.fullmatch(name) for name in names):
-        raise PermanentError("agent-kit/agents/discoverer.md: `skills` deve listar nomes de skill; reinstale a factory")
+        raise PermanentError(f"{AGENT_FILE}: `skills` deve listar nomes de skill; reinstale a factory")
     return [str(name) for name in dict.fromkeys(names)]
 
 
@@ -118,7 +121,7 @@ def _read(path: Path, label: str | None = None) -> str:
     try:
         return path.read_text(encoding="utf-8")
     except (OSError, ValueError) as error:
-        name = label or f"agent-kit/agents/{path.name}"
+        name = label or f"team-factory/agents/{path.name}"
         raise PermanentError(f"falta {name} ou ele está ilegível; reinstale a factory") from error
 
 

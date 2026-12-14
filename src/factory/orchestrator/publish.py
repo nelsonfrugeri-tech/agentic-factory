@@ -110,7 +110,7 @@ class Publish:
         )
 
     def _join(self, run: Run, worktree: Path, base_branch: str) -> ShaPair | None:
-        """Junta ao worktree a base e o que estiver no PR. Conflito volta ao developer."""
+        """Junta ao worktree a base e o que estiver no PR. Conflito volta ao developer-factory."""
         github, workspace = self.s.ports.github, self.s.ports.workspace
         base = github.branch_head(run.project_id, base_branch)
         if base is None:
@@ -230,7 +230,7 @@ class Publish:
         return True
 
     def _finish(self, run: Run) -> dict[str, object]:
-        """A evidência da última vez em que o developer encerrou com `done`."""
+        """A evidência da última vez em que o developer-factory encerrou com `done`."""
         for step in reversed(self.s.registry.steps(run.run_id)):
             finish = self.agents.finish(step) if step.name is StepName.BUILD else None
             if finish and finish["outcome"] == "done":
@@ -268,8 +268,8 @@ class Publish:
         return False
 
     def _ask_about_outside(self, shas: ShaPair, result: CiResult) -> None:
-        """O developer não tem o relatório dessas ferramentas, e muitas leem todos os commits do PR: um commit novo
-        não as corrige. Sem esta parada, a correção não teria fim, porque CI com falha não gasta rodada."""
+        """O developer-factory não tem o relatório dessas ferramentas, e muitas leem todos os commits do PR: um
+        commit novo não as corrige. Sem esta parada, a correção não teria fim, porque CI com falha não gasta rodada."""
         self.s.ask(
             DecisionKind.UNFORESEEN,
             f"ci-external-{shas.head}",

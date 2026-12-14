@@ -69,7 +69,7 @@ def test_install_only_adds_what_was_shown(configured, capsys):
     shown = capsys.readouterr().out
 
     codex = configured.codex.read_text()
-    assert tomllib.loads(codex)["mcp_servers"]["agentic-factory"] == {
+    assert tomllib.loads(codex)["mcp_servers"]["builder-factory"] == {
         "command": str(configured.factory / "program" / "agentic-factory" / "bin" / "factory"),
         "args": ["mcp"],
         "env": {"FACTORY_HOME": str(configured.factory)},
@@ -105,7 +105,7 @@ def test_codex_formats(mac, text):
     mac.codex.write_bytes(text.encode())
     assert mac.install() == 0
     assert mac.codex.read_bytes().startswith(text.encode())
-    assert "agentic-factory" in tomllib.loads(mac.codex.read_bytes().decode())["mcp_servers"]
+    assert "builder-factory" in tomllib.loads(mac.codex.read_bytes().decode())["mcp_servers"]
     assert mac.uninstall() == 0
     assert mac.codex.read_bytes() == text.encode()
 
@@ -138,7 +138,7 @@ def test_uninstall_keeps_later_edits(configured, capsys):
 def test_uninstall_handles_rewritten_codex_table(configured):
     configured.install()
     text = (
-        configured.codex.read_text() + 'startup_timeout_sec = 20\n\n[mcp_servers.agentic-factory.tools.x]\nmode = "a"\n'
+        configured.codex.read_text() + 'startup_timeout_sec = 20\n\n[mcp_servers.builder-factory.tools.x]\nmode = "a"\n'
     )
     configured.codex.write_text(text + "\n# da pessoa\n[ultimo]\nb = 2\n")
     assert configured.uninstall() == 0
@@ -161,10 +161,10 @@ def test_new_command_path_updates_entry_and_still_undoes(configured, monkeypatch
     monkeypatch.setattr(installer, "command", lambda home: other)
     assert configured.install() == 0
     server = json.loads((configured.plugin / "agentic-factory" / ".mcp.json").read_text())["mcpServers"][
-        "agentic-factory"
+        "builder-factory"
     ]
     assert server["command"] == str(other)
-    assert configured.codex.read_text().count("[mcp_servers.agentic-factory]") == 1
+    assert configured.codex.read_text().count("[mcp_servers.builder-factory]") == 1
     assert configured.uninstall() == 0
     assert configured.snapshot() == start
 
@@ -174,7 +174,7 @@ def test_new_command_path_updates_entry_and_still_undoes(configured, monkeypatch
     [
         "a = [1",
         'mcp_servers = { x = { command = "y" } }\n',
-        '[mcp_servers.agentic-factory]\ncommand = "da-pessoa"\n',
+        '[mcp_servers.builder-factory]\ncommand = "da-pessoa"\n',
     ],
 )
 def test_unsafe_config_is_refused_before_any_change(mac, codex, capsys):
@@ -203,7 +203,7 @@ def test_dry_run_changes_nothing(configured, capsys):
     assert configured.snapshot() == start
     out = capsys.readouterr().out
     assert (
-        "[mcp_servers.agentic-factory]" in out
+        "[mcp_servers.builder-factory]" in out
         and "claude plugin install agentic-factory@agentic-factory --scope user" in out
     )
     configured.install()
@@ -215,14 +215,14 @@ def test_dry_run_changes_nothing(configured, capsys):
 def test_harness_option_limits_the_change(configured):
     assert configured.install("--yes", "--harness", "codex") == 0
     assert configured.settings.read_text() == SETTINGS
-    assert "mcp_servers.agentic-factory" in configured.codex.read_text()
+    assert "mcp_servers.builder-factory" in configured.codex.read_text()
 
 
 def test_only_the_marked_harness_changes(configured, answers: Callable[..., list[str]]):
     answers("1", "", "", "")
     assert installer.install(configured.factory, configured.assets, []) == 0
     assert configured.settings.read_text() == SETTINGS
-    assert "mcp_servers.agentic-factory" in configured.codex.read_text()
+    assert "mcp_servers.builder-factory" in configured.codex.read_text()
     assert not (configured.factory / "secrets").exists()
 
 

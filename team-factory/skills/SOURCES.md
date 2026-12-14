@@ -35,10 +35,10 @@ origem. `discovery` traz duas, com a origem no próprio texto.
 
 | Skill de `skills.md` | Motivo |
 |---|---|
-| `speckit-specify`, `-plan`, `-tasks`, `-analyze` | não são skills nossas: o preset em `spec-kit-preset/factory-cycle/` troca os comandos do spec-kit 1.4.9, e o spec-kit os instala no projeto |
+| `speckit-specify`, `-plan`, `-tasks`, `-analyze` | não são skills nossas: o preset em `spec-factory/factory-cycle/` troca os comandos do spec-kit 1.4.9, e o spec-kit os instala no projeto |
 | `speckit-clarify` | o comando original do spec-kit serve; a discovery o chama só quando a spec tem pergunta aberta |
-| `review` | dona: T7 (`agent-kit/skills/review/`) |
-| `security` | dona: T10 (`agent-kit/skills/security-review/` e `agent-kit/skills/security-session-read/`) |
+| `review` | dona: T7 (`team-factory/skills/review/`) |
+| `security` | dona: T10 (`team-factory/skills/security-review/` e `team-factory/skills/security-session-read/`) |
 | `ci-cd` | nenhum agente desta entrega a usa: o CI sai do instalador (T5), e o deployer só explica falha com `environment` |
 | `release` | o código faz a entrega e a volta atrás (D12); o deployer só explica a falha, sem executar |
 | `retrospective` | depende do relatório final e dos aprendizados, que são da entrega 3 (AC-18 a AC-20) |

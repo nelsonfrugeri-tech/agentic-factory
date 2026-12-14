@@ -1,4 +1,4 @@
-"""Reviewer: monta a entrada, descreve a tarefa sem interação e valida a saída.
+"""reviewer-factory: monta a entrada, descreve a tarefa sem interação e valida a saída.
 
 O agente só lê. O código confere a saída contra o run, o PR e o SHA, calcula a decisão e o `fingerprint`.
 Qualquer dúvida vira INVALID, e INVALID nunca aprova.
@@ -69,7 +69,7 @@ class ReviewVerifier:
         step_id = step_id_of(ctx, StepName.REVIEW)
         if any(o.step_id == step_id for o in done):
             return NextTasks(tasks=())
-        if not (self._assets / "agent-kit" / "skills" / SKILL / "SKILL.md").is_file():
+        if not (self._assets / "team-factory" / "skills" / SKILL / "SKILL.md").is_file():
             raise PermanentError("a skill review não está nos assets")
         if ctx.run.pr is None:
             raise PermanentError("o run ainda não tem PR")

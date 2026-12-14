@@ -14,7 +14,7 @@ from factory.documents.check import PLAN_HEADINGS, SPEC_HEADINGS, TASKS_HEADINGS
 
 Edit = Callable[[Path, str, str], None]
 FILES = ("spec.md", "plan.md", "tasks.md", "team-build.md", "scenarios.json")
-PRESET_TEMPLATES = Path("spec-kit-preset") / "factory-cycle" / "templates"
+PRESET_TEMPLATES = Path("spec-factory") / "factory-cycle" / "templates"
 FIXTURES = Path(__file__).parent / "fixtures" / "templates"
 
 

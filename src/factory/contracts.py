@@ -93,12 +93,14 @@ VERIFICATION_STEPS: Final = (StepName.REVIEW, StepName.TEST, StepName.SECURITY)
 
 
 class AgentRole(StrEnum):
-    DEVELOPER = "developer"
-    REVIEWER = "reviewer"
-    TESTER = "tester"
-    SECURITY = "security"
+    """O valor é o nome da persona: o arquivo do agente é team-factory/agents/<valor>.md."""
+
+    DEVELOPER = "developer-factory"
+    REVIEWER = "reviewer-factory"
+    TESTER = "tester-factory"
+    SECURITY = "security-factory"
     DEPLOYER = "deployer"
-    ADVISOR = "advisor"
+    ADVISOR = "advisor-factory"
 
 
 class StepStatus(StrEnum):
@@ -248,8 +250,8 @@ class AdviceOutcome(StrEnum):
 
 
 class LaunchMode(StrEnum):
-    INTERACTIVE = "interactive"  # developer, tester: a pessoa pode escrever durante o trabalho
-    HEADLESS = "headless"  # reviewer, security, deployer, advisor: saída por JSON Schema
+    INTERACTIVE = "interactive"  # developer-factory, tester-factory: a pessoa pode escrever durante o trabalho
+    HEADLESS = "headless"  # reviewer-factory, security-factory, deployer, advisor-factory: saída por JSON Schema
 
 
 class AgentFinish(StrEnum):
@@ -424,9 +426,9 @@ class Step:
     name: StepName
     role: AgentRole | None  # None quando a etapa é só código
     round_no: int
-    sha: str  # em BUILD, o SHA de onde o developer parte
+    sha: str  # em BUILD, o SHA de onde o developer-factory parte
     attempt: int  # começa em 1
-    item: str  # "main"; no security, o nome de cada tarefa
+    item: str  # "main"; no security-factory, o nome de cada tarefa
     status: StepStatus
     session_id: str | None
     terminal_id: str | None
@@ -498,7 +500,7 @@ class EvidenceRecord:
 @dataclass(frozen=True, slots=True)
 class CriterionEvidence:
     criterion: str
-    scenario_id: str | None  # None na evidência do developer
+    scenario_id: str | None  # None na evidência do developer-factory
     producer: AgentRole
     status: ScenarioStatus
     expected: str
@@ -540,7 +542,7 @@ class Verdict:
     summary: str
     findings: tuple[Finding, ...]
     criteria: tuple[CriterionEvidence, ...]
-    sessions: tuple[SessionReading, ...]  # vazio fora do security
+    sessions: tuple[SessionReading, ...]  # vazio fora do security-factory
     not_verified: tuple[str, ...]
 
 
@@ -593,7 +595,7 @@ class StepMeasurement:
     cost_microusd: int | None  # custo equivalente informado pelo harness
 
 
-# --------------------------------------------------------------------------- advisor, acesso e pessoa
+# --------------------------------------------------------------------------- advisor-factory, acesso e pessoa
 
 
 @dataclass(frozen=True, slots=True)
@@ -602,7 +604,7 @@ class Advice:
     run_id: str
     step_id: str
     trigger: str
-    action: str  # texto do advisor, sem confiar; o código compara com AdvisorAction
+    action: str  # texto do advisor-factory, sem confiar; o código compara com AdvisorAction
     guidance: str
     evidence: tuple[str, ...]
     outcome: AdviceOutcome
@@ -895,7 +897,7 @@ class ExternalCheck:
 class CiResult:
     sha: str
     state: CiState
-    failed_checks: tuple[str, ...]  # só do GitHub Actions: o developer corrige
+    failed_checks: tuple[str, ...]  # só do GitHub Actions: o developer-factory corrige
     log_paths: tuple[Path, ...]
     external_failures: tuple[ExternalCheck, ...]  # FAILED só com estes: REQUIRED_CHECK passou, e a pessoa resolve
 
@@ -1176,7 +1178,10 @@ class NextTasks:
 
 
 class Verifier(Protocol):
-    """Reviewer, tester e security. O orquestrador abre os agentes; o verificador só descreve e valida."""
+    """reviewer-factory, tester-factory e security-factory.
+
+    O orquestrador abre os agentes; o verificador só descreve e valida.
+    """
 
     @property
     def kind(self) -> StepName: ...

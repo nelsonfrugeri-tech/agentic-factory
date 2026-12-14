@@ -143,9 +143,17 @@ def test_plugin_has_the_skill_without_its_answers(lab: Lab, claude: str) -> None
     assert (plugin / "agents/software-engineer.md").is_file()
     assert not (plugin / "skills/hello/evals").exists()
     assert (plugin / "skills/code/SKILL.md").is_file()  # a skill do especialista
-    assert not (plugin / "agents/developer.md").exists()  # papel principal não é especialista
+    assert not (plugin / "agents/developer-factory.md").exists()  # papel principal não é especialista
     reviewer = prepare(lab, claude, lab.reviewer()).config_dir / "plugin"  # mesma pasta: some o que não é mais do papel
     assert not [p for p in reviewer.rglob("*") if p.is_file() and p.suffix == ".md"]
+
+
+def test_the_architect_goes_as_a_specialist_and_the_conversation_agent_does_not(lab: Lab, claude: str) -> None:
+    agents = lab.assets / "team-factory" / "agents"
+    for name in ("architect", "architect-factory", *AgentRole):
+        (agents / f"{name}.md").write_text(f"---\nname: {name}\ntools: [read]\n---\nTrabalhe.\n")
+    plugin = prepare(lab, claude, lab.developer()).config_dir / "plugin"
+    assert sorted(path.name for path in (plugin / "agents").iterdir()) == ["architect.md", "software-engineer.md"]
 
 
 def test_specialist_gets_real_tool_names_and_never_more_than_the_developer(lab: Lab, claude: str) -> None:
@@ -156,7 +164,7 @@ def test_specialist_gets_real_tool_names_and_never_more_than_the_developer(lab: 
         lab.developer()
     )
     assert "tools:\n- Read\n" in header(lab.task(AgentRole.DEVELOPER, ("read",)))
-    (lab.assets / "agent-kit/agents/software-engineer.md").write_text("sem cabeçalho")
+    (lab.assets / "team-factory/agents/software-engineer.md").write_text("sem cabeçalho")
     with pytest.raises(PermanentError):
         prepare(lab, claude, lab.developer())
 

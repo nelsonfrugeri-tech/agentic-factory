@@ -19,7 +19,7 @@ Make = Callable[..., World]
 
 REPEATABLE = (ActionKind.DEPLOY, ActionKind.ROLLBACK)  # o contrato deixa repetir o comando; vale o que ficou instalado
 SCENARIOS: dict[ActionKind, dict[str, object]] = {
-    ActionKind.AGENT_MESSAGE: {"script": {"developer": ["silent", "work"]}},
+    ActionKind.AGENT_MESSAGE: {"script": {"developer-factory": ["silent", "work"]}},
     ActionKind.ROLLBACK: {"bad_deliveries": 1, "answers": {"delivery_failed": [["encerrar", {}]]}},
     ActionKind.REVERT_PR: {"bad_deliveries": 1, "answers": {"delivery_failed": [["encerrar", {}]]}},
 }
@@ -138,7 +138,7 @@ def test_falha_resolvida_antes_da_retomada_nao_deixa_pergunta_velha(make: Make) 
 
 @pytest.mark.parametrize("calls", [71, 97])
 def test_contadores_e_rodadas_sobrevivem_a_muitas_quedas(make: Make, calls: int) -> None:
-    script = {"reviewer": ["reject"], "developer": ["work", "noop", "work"]}
+    script = {"reviewer-factory": ["reject"], "developer-factory": ["work", "noop", "work"]}
     world = make(max_rounds=2, script=script)
     used = 0
     while spawn(world, "every", str(calls)) != 0:
@@ -175,7 +175,7 @@ def test_com_a_trava_tomada_o_segundo_sai_sem_fazer_nada(make: Make) -> None:
 
 def test_executor_que_perdeu_a_trava_para_sem_escrever(make: Make) -> None:
     """A época muda por baixo dele, como se outro tivesse assumido: a próxima escrita é recusada, e ele sai."""
-    world = make(script={"developer": ["hang"]})
+    world = make(script={"developer-factory": ["hang"]})
 
     def steal() -> None:
         if world.sleeps == 3:
@@ -201,7 +201,7 @@ def test_mortes_seguidas_em_acoes_diferentes(make: Make) -> None:
 
 
 def test_agente_que_morreu_com_o_executor_retoma_a_mesma_conversa(make: Make, tmp_path: Path) -> None:
-    world = make(script={"developer": ["die", "work"]})
+    world = make(script={"developer-factory": ["die", "work"]})
     assert spawn(world, ActionKind.AGENT_START, CrashPoint.AFTER_EFFECT) == -signal.SIGKILL
     assert spawn(world) == 0
     assert world.run.state is RunState.DELIVERED

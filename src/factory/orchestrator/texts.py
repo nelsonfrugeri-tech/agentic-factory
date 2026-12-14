@@ -1,4 +1,4 @@
-"""Textos que saem da factory: corpo do PR, comentário de veredito, pedidos ao developer. Funções puras.
+"""Textos que saem da factory: corpo do PR, comentário de veredito, pedidos ao developer-factory. Funções puras.
 
 O que veio de um agente passa por `clean` antes de ir ao GitHub: sem HTML, menção, link ou marcador falso.
 """
@@ -81,7 +81,7 @@ def pr_draft(run: Run) -> str:
 
 
 def pr_body(run: Run, shas: ShaPair, finish: Mapping[str, Any]) -> str:
-    """A prova que o developer deu para cada critério. Quem avalia são os outros agentes, não este texto."""
+    """A prova que o developer-factory deu para cada critério. Quem avalia são os outros agentes, não este texto."""
     lines = [
         f"Feature `{run.feature}`, feita pela agentic-factory. Spec e plano: `specs/{run.feature}/`.",
         "",
@@ -91,7 +91,7 @@ def pr_body(run: Run, shas: ShaPair, finish: Mapping[str, Any]) -> str:
         "",
         clean(finish.get("summary") or "não informado", 4000),
         "",
-        "## Evidência do developer por critério",
+        "## Evidência do developer-factory por critério",
         "",
     ]
     evidence = finish.get("evidence") or []
@@ -103,7 +103,7 @@ def pr_body(run: Run, shas: ShaPair, finish: Mapping[str, Any]) -> str:
         cells = [clean(item["criterion"]), item["status"], clean(item["expected"], 300), seen]
         lines.append("| " + " | ".join([*cells, clean("; ".join(commands) or "não informado", 300)]) + " |")
     if not evidence:
-        lines.append("O developer não informou evidência por critério.")
+        lines.append("O developer-factory não informou evidência por critério.")
     return _cut("\n".join(lines))
 
 
@@ -111,7 +111,7 @@ def _cut(text: str) -> str:
     return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n\n_(texto cortado)_"
 
 
-# --------------------------------------------------------------------------- pedidos ao developer
+# --------------------------------------------------------------------------- pedidos ao developer-factory
 
 
 def developer_task(run: Run, team: TeamBuild, config: FactoryConfig, plan_dir: object) -> str:

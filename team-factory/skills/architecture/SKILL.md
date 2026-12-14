@@ -36,7 +36,7 @@ A decision is useful when someone can test it and undo it.
 6. Write the falsifier and the events that reopen the decision.
 7. Mark each claim as fact, hypothesis or unknown. Do not hide a trade-off behind a diagram.
 
-Hand the decision to the person or the developer. Do not implement it.
+Hand the decision to the person or `developer-factory`. Do not implement it.
 
 ## Gotchas
 

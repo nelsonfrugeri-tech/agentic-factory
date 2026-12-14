@@ -57,7 +57,7 @@ class ReportDetails:
 
 _ANSWERS: Final = {
     Decision.APPROVE: ("good", "Sim", "Nada. O trabalho pode seguir para a próxima etapa."),
-    Decision.REJECT: ("bad", "Não", "Nada agora. O developer recebe os problemas abaixo e corrige."),
+    Decision.REJECT: ("bad", "Não", "Nada agora. O developer-factory recebe os problemas abaixo e corrige."),
     Decision.INCONCLUSIVE: (
         "wait",
         "Ainda não",

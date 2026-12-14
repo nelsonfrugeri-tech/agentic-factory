@@ -1,4 +1,4 @@
-"""O lockfile que o `LockfileGuard` conferiu antes do push não vai ao reviewer.
+"""O lockfile que o `LockfileGuard` conferiu antes do push não vai ao reviewer-factory.
 
 A isenção vale só para o caminho exato do `factory.yml` da base (`ctx.lockfile`). Qualquer outro lockfile é arquivo
 comum, com o mesmo limite de tamanho. Mandar o conteúdo conferido só gastaria contexto e travaria a revisão quando o
@@ -20,7 +20,7 @@ def is_lockfile(path: str, lockfile: str) -> bool:
 
 def checked_by_code(paths: Sequence[str], lockfile: str) -> tuple[str, ...]:
     if lockfile and lockfile in paths:
-        return (f"conteúdo de {lockfile}: conferido por código, não pelo reviewer",)
+        return (f"conteúdo de {lockfile}: conferido por código, não pelo reviewer-factory",)
     return ()
 
 

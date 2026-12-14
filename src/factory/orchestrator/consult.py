@@ -1,4 +1,4 @@
-"""Agentes que só leem e opinam: o advisor, diante do imprevisto, e o deployer, quando a entrega falha."""
+"""Agentes que só leem e opinam: o advisor-factory, diante do imprevisto, e o deployer, quando a entrega falha."""
 
 from __future__ import annotations
 
@@ -50,9 +50,11 @@ class Consult:
         files: Mapping[str, str],
         executable: frozenset[AdvisorAction],
     ) -> Judged | None:
-        """None enquanto o advisor trabalha. Uma consulta por etapa e rodada, e uma só por commit."""
+        """None enquanto o advisor-factory trabalha. Uma consulta por etapa e rodada, e uma só por commit."""
         if self.consulted_before(run, about, sha):
-            return Judged(AdviceOutcome.SHOWN_TO_PERSON, "", "O advisor já foi ouvido sobre este mesmo commit.", ())
+            return Judged(
+                AdviceOutcome.SHOWN_TO_PERSON, "", "O advisor-factory já foi ouvido sobre este mesmo commit.", ()
+            )
         step_id = f"{run.run_id}/{StepName.ADVISE}/{run.round_no}/1/{about}"
         summary = f"Etapa: {about}\nRodada: {run.round_no}\nCommit: {sha}\nO que aconteceu: {trigger}\n"
         outcome = self._ask(run, step_id, AgentRole.ADVISOR, sha, ADVICE_SCHEMA, {"summary.md": summary, **files})
@@ -81,12 +83,12 @@ class Consult:
         )
 
     def pause_once(self, run: Run, about: StepName) -> bool:
-        """A pausa pedida pelo advisor acontece uma vez. Depois que a pessoa retoma, a etapa é refeita."""
+        """A pausa pedida pelo advisor-factory acontece uma vez. Depois que a pessoa retoma, a etapa é refeita."""
         note = f"advisor-pause/{about}-{run.round_no}"
         if self.s.folder.load(note):
             return False
         self.s.folder.save(note, True)
-        self.s.go(RunEvent.PAUSE_REQUESTED, RunState.PAUSED, "advisor O advisor recomendou uma pausa.")
+        self.s.go(RunEvent.PAUSE_REQUESTED, RunState.PAUSED, "advisor O advisor-factory recomendou uma pausa.")
         return True
 
     def explain_delivery(self, run: Run, attempt: int, sha: str, files: Mapping[str, str]) -> str | None:

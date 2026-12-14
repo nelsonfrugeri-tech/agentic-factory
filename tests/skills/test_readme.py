@@ -1,4 +1,4 @@
-"""M-09 para o agent-kit: a página curta existe e nenhum agente ou skill a toma."""
+"""M-09 para o team-factory: a página curta existe e nenhum agente ou skill a toma."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from skill_standard import check_skill, privacy_problems
 
-KIT = Path(__file__).resolve().parents[2] / "agent-kit"
+KIT = Path(__file__).resolve().parents[2] / "team-factory"
 README = KIT / "README.md"
 
 

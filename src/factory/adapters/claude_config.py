@@ -38,7 +38,8 @@ TOOLS: Final[Mapping[str, tuple[str, ...]]] = {
     "factory": (),  # vem do servidor MCP, e não de --tools
 }
 _READ_ONLY: Final = frozenset({"read", "search"})
-_MAIN_AGENTS: Final = frozenset({"discoverer", *AgentRole})  # o resto de agent-kit/agents/ são os especialistas
+# O resto de team-factory/agents/ são os especialistas. `architect` é um deles; `architect-factory`, não.
+_MAIN_AGENTS: Final = frozenset({"architect-factory", *AgentRole})
 TOOLS_BY_ROLE: Final[Mapping[AgentRole, frozenset[str]]] = {
     AgentRole.DEVELOPER: frozenset(TOOLS),
     AgentRole.TESTER: frozenset(TOOLS) - {"web"},
@@ -296,8 +297,8 @@ def base_env() -> dict[str, str]:
 
 
 def build_env(task: AgentTask) -> dict[str, str]:
-    identity = f"factory-{task.role}"
-    email = f"{task.role}@factory.local"
+    identity = task.role.value
+    email = f"{identity}@factory.local"
     env = base_env() | {
         "XDG_CONFIG_HOME": "/var/empty",  # sem isto o git avisa, a cada comando, que não lê a pasta da pessoa
         "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -321,11 +322,11 @@ def build_env(task: AgentTask) -> dict[str, str]:
 
 
 def _asset_files(assets: Path, task: AgentTask) -> dict[str, bytes]:
-    """Plugin da etapa. Só o developer chama especialistas, e as skills de cada um vão junto."""
+    """Plugin da etapa. Só o developer-factory chama especialistas, e as skills de cada um vão junto."""
     files: dict[str, bytes] = {}
     skills = dict.fromkeys(task.skills)
     if task.role is AgentRole.DEVELOPER:
-        for file in sorted((assets / "agent-kit" / "agents").glob("*.md")):
+        for file in sorted((assets / "team-factory" / "agents").glob("*.md")):
             if file.stem not in _MAIN_AGENTS:
                 files[f"plugin/agents/{file.name}"], needed = _specialist(file, task)
                 skills |= dict.fromkeys(needed)
@@ -335,7 +336,7 @@ def _asset_files(assets: Path, task: AgentTask) -> dict[str, bytes]:
 
 
 def _skill_files(assets: Path, skill: str) -> dict[str, bytes]:
-    source = assets / "agent-kit" / "skills" / skill
+    source = assets / "team-factory" / "skills" / skill
     if not _NAME.fullmatch(skill) or not (source / "SKILL.md").is_file():
         raise PermanentError(f"skill não encontrada: {skill[:80]}")
     return {
@@ -348,7 +349,7 @@ def _skill_files(assets: Path, skill: str) -> dict[str, bytes]:
 
 
 def _specialist(file: Path, task: AgentTask) -> tuple[bytes, list[str]]:
-    """Troca os nomes neutros de ferramentas pelos do Claude Code. O especialista nunca pode mais que o developer."""
+    """Troca os nomes neutros de ferramentas pelos do Claude Code. O especialista nunca pode mais que quem o chama."""
     try:
         _, header, body = file.read_text("utf-8").split("---\n", 2)
         fields = yaml.safe_load(header)

@@ -41,7 +41,7 @@ def plugin_dir(root: Path) -> Path:
     plugin = root / "plugin"
     shutil.rmtree(plugin, ignore_errors=True)
     shutil.copytree(
-        assets_dir() / "agent-kit" / "skills" / "review",
+        assets_dir() / "team-factory" / "skills" / "review",
         plugin / "skills" / "review",
         ignore=shutil.ignore_patterns("SOURCES.md"),
     )

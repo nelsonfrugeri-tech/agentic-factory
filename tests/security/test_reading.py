@@ -15,7 +15,7 @@ from factory.security.secrets import Secrets
 
 
 def facts_of(session: samples.Session, tmp_path: Path, accepted: int = 0) -> Facts:
-    return extract(session.save(tmp_path), "developer", Secrets(PlainRedactor()), accepted)
+    return extract(session.save(tmp_path), "developer-factory", Secrets(PlainRedactor()), accepted)
 
 
 def answer(facts: Facts, classification: str, *reasons: tuple[int, str], **changes: object) -> dict[str, object]:

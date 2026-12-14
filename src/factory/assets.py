@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import Final
 
 INSTALL_COMMAND: Final = "curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh"
-KIT: Final = "factory/_assets/agent-kit"
+KIT: Final = "factory/_assets/team-factory"
 
 
 def assets_dir() -> Path:
-    """Pasta com agent-kit/, spec-kit-preset/, project-kit/, defaults/ e infra/."""
+    """Pasta com team-factory/, spec-factory/, project-kit/, defaults/ e infra/."""
     here = Path(__file__).resolve().parent
     packaged = here / "_assets"
     return packaged if packaged.is_dir() else here.parents[1]
@@ -70,7 +70,7 @@ def kit_warning(assets: Path) -> str | None:
 
 
 def _compare(assets: Path) -> tuple[set[str], set[str]]:
-    """(mudados ou ausentes, a mais no agent-kit), a partir do RECORD, que o build gera com o hash de cada arquivo."""
+    """(mudados ou ausentes, a mais no team-factory), pelo RECORD, em que o build grava o hash de cada arquivo."""
     if assets.name != "_assets":
         return set(), set()
     site = assets.parents[1]
@@ -82,7 +82,7 @@ def _compare(assets: Path) -> tuple[set[str], set[str]]:
     except (OSError, ValueError) as error:
         return {f"registro da instalação ({type(error).__name__})"}, set()
     if not any(path.startswith(f"{KIT}/") for path in official):
-        return {"registro da instalação (sem o agent-kit)"}, set()
+        return {"registro da instalação (sem o team-factory)"}, set()
     changed = {
         path for path, digest in official.items() if not is_leftover(Path(path)) and _digest(site, path) != digest
     }

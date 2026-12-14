@@ -48,7 +48,7 @@ def make_run(home: Path) -> str:
 
 
 def open_step(home: Path) -> str:
-    """Um run com a etapa do developer aberta, como o executor deixa antes de abrir o agente."""
+    """Um run com a etapa do developer-factory aberta, como o executor deixa antes de abrir o agente."""
     run_id = make_run(home)
     step_id = f"{run_id}/build/1/1/main"
     registry = open_executor_registry(home, SystemClock())

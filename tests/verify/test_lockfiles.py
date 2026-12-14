@@ -1,4 +1,4 @@
-"""Só o lockfile que o código conferiu (`ctx.lockfile`, da base) fica fora do reviewer; os outros são comuns."""
+"""Só o lockfile que o código conferiu (`ctx.lockfile`, da base) fica fora do reviewer-factory; os outros são comuns."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from factory.contracts import PermanentError, StepName, VerdictStatus, Verificat
 from factory.verify import ReviewVerifier
 from factory.verify.lockfiles import is_lockfile, strip_lockfiles
 
-LOCK_NOTE = "conteúdo de uv.lock: conferido por código, não pelo reviewer"
+LOCK_NOTE = "conteúdo de uv.lock: conferido por código, não pelo reviewer-factory"
 APP = (
     "diff --git a/src/app/runs.py b/src/app/runs.py\n--- a/src/app/runs.py\n+++ b/src/app/runs.py\n"
     "@@ -1,2 +1,2 @@\n def runs():\n-    return []\n+    return [1]\n"

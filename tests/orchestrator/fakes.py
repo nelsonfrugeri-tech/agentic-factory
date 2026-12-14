@@ -196,7 +196,7 @@ class FakeWorkspace:
         return (worktree / ".fakehead").read_text()
 
     def is_clean(self, worktree: Path, ignore: Sequence[str]) -> bool:
-        raise AssertionError("quem confere a pasta do tester é o verificador")
+        raise AssertionError("quem confere a pasta do tester-factory é o verificador")
 
     def uncommitted(self, worktree: Path) -> Sequence[str]:
         files = self.disk.read()["commits"][self.head(worktree)]["files"]
@@ -938,10 +938,10 @@ def _access_rule(kind: AccessKind, target: str, extra: Sequence[ExtraAccess]) ->
 def create(root: Path, gates: str = "auto", max_rounds: int = 5, **state: object) -> World:
     """Projeto preparado, plano aprovado e nenhum executor ainda."""
     disk = Disk(root)
-    for folder in (disk.sim, disk.home, root / "assets" / "agent-kit" / "agents"):
+    for folder in (disk.sim, disk.home, root / "assets" / "team-factory" / "agents"):
         folder.mkdir(parents=True)
     for role in AgentRole:
-        (root / "assets" / "agent-kit" / "agents" / f"{role}.md").write_text(
+        (root / "assets" / "team-factory" / "agents" / f"{role}.md").write_text(
             f"---\nname: {role}\nskills:\n  - test\n---\nVocê é {role}.\n"
         )
     source = root / "repo" / "specs" / FEATURE

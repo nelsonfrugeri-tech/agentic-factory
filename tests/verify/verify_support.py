@@ -206,7 +206,7 @@ def result(sid: str, status: str, expected: str, records: list[str], **changes: 
 
 
 class OutWorld:
-    """Worktree do tester com `.factory-out/` completo e aprovado: S-01 e S-02 passaram."""
+    """Worktree do tester-factory com `.factory-out/` completo e aprovado: S-01 e S-02 passaram."""
 
     def __init__(self, world: World, sha: str = HEAD) -> None:
         self.world = world

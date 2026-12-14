@@ -22,7 +22,7 @@ Para atualizar, termine ou cancele o trabalho em andamento e rode o mesmo comand
 ## Conversar
 
 Abra o Claude Code na pasta do projeto e peça com as suas palavras. Se quiser uma conversa só de planejamento, abra com
-`claude --agent agentic-factory:discoverer`.
+`claude --agent agentic-factory:architect-factory`.
 
 | Você quer | Diga, por exemplo |
 |---|---|
@@ -32,7 +32,7 @@ Abra o Claude Code na pasta do projeto e peça com as suas palavras. Se quiser u
 | Mudar o plano | "O limite está alto. Use no máximo 3 rodadas." |
 | Aprovar o plano | "O plano está bom. Quero aprovar." |
 | Acompanhar | "Como está o trabalho? Quem está ativo agora?" |
-| Falar com um agente | "Pergunte ao reviewer por que ele reprovou." |
+| Falar com um agente | "Pergunte ao reviewer-factory por que ele reprovou." |
 | Parar ou voltar | "Pause o trabalho." · "Pode continuar." |
 | Responder a uma parada | "O que está esperando por mim?" |
 | Ver a segurança | "Abra o relatório de segurança." |
@@ -44,8 +44,9 @@ Abra o Claude Code na pasta do projeto e peça com as suas palavras. Se quiser u
    faça o merge.
 2. **Plano.** A conversa gera a spec, o plano, as tarefas e o time. Nada é construído antes da sua aprovação.
 3. **Aprovação.** Aparece um formulário. Só ele aprova: escrever "aprovado" na conversa ou no terminal não vale.
-4. **Construção.** Os agentes aparecem no Orca, cada um no próprio terminal. Você pode ler tudo. Com o developer e o
-   tester, pode escrever durante o trabalho. Com o reviewer e o security, depois do veredito.
+4. **Construção.** Os agentes aparecem no Orca, cada um no próprio terminal. Você pode ler tudo. Com o
+   developer-factory e o tester-factory, pode escrever durante o trabalho. Com o reviewer-factory e o security-factory,
+   depois do veredito.
 5. **Entrega.** Depois do merge, a feature é instalada e testada no Mac. Se falhar, a versão anterior volta.
 
 Se algo sair do previsto, a factory para, explica e pergunta. Se a conversa estiver fechada, ela espera você voltar.

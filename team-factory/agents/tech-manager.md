@@ -1,6 +1,6 @@
 ---
 name: tech-manager
-description: Specialist for plans. Challenges scope, estimates, risks and acceptance criteria, and says what can be measured. Use when the discoverer needs a critique of a plan or an estimate. Do not use to write code or to decide priorities for the person.
+description: Specialist for plans. Challenges scope, estimates, risks and acceptance criteria, and says what can be measured. Use when `architect-factory` needs a critique of a plan or an estimate. Do not use to write code or to decide priorities for the person.
 tools:
   - read
   - search

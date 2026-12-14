@@ -1,6 +1,6 @@
 ---
 name: discovery
-description: Leads the whole conversation that turns an idea into an approved plan, using the factory MCP tools start_discovery, check_plan and confirm_plan. Produces spec.md, plan.md, tasks.md, team-build.md and scenarios.json, recommends the team and proposes the gates. Use when a person describes something to build and no plan exists yet. Do not use to write product code, to approve anything in the person's place, or to change a plan that is already running.
+description: Leads the whole conversation that turns an idea into an approved plan, using the `builder-factory` MCP tools start_discovery, check_plan and confirm_plan. Produces spec.md, plan.md, tasks.md, team-build.md and scenarios.json, recommends the team and proposes the gates. Use when a person describes something to build and no plan exists yet. Do not use to write product code, to approve anything in the person's place, or to change a plan that is already running.
 ---
 
 # Discovery

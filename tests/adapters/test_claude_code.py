@@ -38,7 +38,7 @@ if mode == "extra_hook": say(type="system", subtype="hook_started", hook_event="
 say(type="system", subtype="init", tools=tools, mcp_servers=servers,
     permissionMode="bypassPermissions" if mode == "bypass" else "dontAsk",
     plugins=[{"name": n, "path": "/x"} for n in {"extra_plugin": ["factory-agent", "outro"],
-        "conversation_too": ["factory-agent", "factory"], "conversation_only": ["factory"],
+        "conversation_too": ["factory-agent", "agentic-factory"], "conversation_only": ["agentic-factory"],
     }.get(mode, ["factory-agent"])] + [{"name": "cc-plugin-verbs", "path": "builtin"}])
 calls = re.findall(r"^- (\w+): (.+)$", args[-1], re.M)
 tries = here / "tries"; tries.write_text(tries.read_text() + "x" if tries.exists() else "x")

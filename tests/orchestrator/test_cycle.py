@@ -37,7 +37,7 @@ def test_do_plano_aprovado_a_entrega(make: Make) -> None:
 
 
 def test_tempo_de_relogio_fecha_sem_sobreposicao(make: Make) -> None:
-    world = make(script={"reviewer": ["hang", "approve"]})
+    world = make(script={"reviewer-factory": ["hang", "approve"]})
     run = world.execute()
     segments = world.person.time_segments(world.run_id)
     assert all(a.ended_at <= b.started_at for a, b in itertools.pairwise(segments))
@@ -60,7 +60,7 @@ def test_security_recebe_copia_das_tres_conversas(make: Make) -> None:
 
 
 def test_reprovacao_volta_ao_developer_e_sha_novo_refaz_os_tres(make: Make) -> None:
-    world = make(script={"reviewer": ["reject"]})
+    world = make(script={"reviewer-factory": ["reject"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED and run.rounds_used == 2
     first, second = world.started("build")
@@ -74,7 +74,7 @@ def test_reprovacao_volta_ao_developer_e_sha_novo_refaz_os_tres(make: Make) -> N
 
 
 def test_mesmo_achado_para_mesmo_com_gates_auto(make: Make) -> None:
-    script = {"reviewer": ["reject:app.py", "reject:app.py"], "advisor": ["retry_step"]}
+    script = {"reviewer-factory": ["reject:app.py", "reject:app.py"], "advisor-factory": ["retry_step"]}
     world = make(script=script)
     world.execute()
     assert state_of(world) == waiting(DecisionKind.SAME_FINDING)
@@ -86,7 +86,7 @@ def test_mesmo_achado_para_mesmo_com_gates_auto(make: Make) -> None:
 
 
 def test_limite_de_rodadas_para_e_a_pessoa_escolhe_quanto(make: Make) -> None:
-    world = make(max_rounds=2, script={"reviewer": ["reject", "reject"]})
+    world = make(max_rounds=2, script={"reviewer-factory": ["reject", "reject"]})
     run = world.execute()
     assert state_of(world) == waiting(DecisionKind.LIMIT) and run.rounds_used == 2
     opened = len(world.disk.effects("agent_start"))
@@ -99,7 +99,7 @@ def test_limite_de_rodadas_para_e_a_pessoa_escolhe_quanto(make: Make) -> None:
 
 
 def test_ultima_rodada_aprovada_segue(make: Make) -> None:
-    world = make(max_rounds=2, script={"reviewer": ["reject"]})
+    world = make(max_rounds=2, script={"reviewer-factory": ["reject"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED and run.rounds_used == 2
     assert world.rows("SELECT count(*) FROM decisions WHERE kind = 'limit'") == [(0,)]
@@ -115,7 +115,7 @@ def test_limite_de_tempo_de_agente(make: Make) -> None:
 
 
 def test_mudar_o_plano_exige_nova_aprovacao_e_segue_no_mesmo_pr(make: Make) -> None:
-    world = make(max_rounds=1, script={"reviewer": ["reject"]})
+    world = make(max_rounds=1, script={"reviewer-factory": ["reject"]})
     world.execute()
     world.decide("mudar o plano")
     assert world.execute().state is RunState.DRAFT
@@ -198,7 +198,7 @@ def test_conflito_com_a_base_volta_ao_developer(make: Make) -> None:
     world = make(gates="manual")
     world.execute()
     moved = move_base(world)
-    world.disk.change(conflicts=[moved], script={"developer": ["solve"]})
+    world.disk.change(conflicts=[moved], script={"developer-factory": ["solve"]})
     run = world.execute()
     assert run.state is RunState.REVIEW_GATE and run.shas and run.shas.base == moved
     assert f"git merge {moved}" in world.started("build")[1]["prompt"]
@@ -243,7 +243,7 @@ def test_pr_fechado_fora_da_factory_para_o_run(make: Make) -> None:
 
 
 def test_segredo_nunca_sai_do_mac(make: Make) -> None:
-    world = make(script={"developer": ["secret", "rewrite"]})
+    world = make(script={"developer-factory": ["secret", "rewrite"]})
     assert world.execute().state is RunState.DELIVERED
     assert "segredo" in world.started("build")[1]["prompt"]
     (push,) = world.disk.effects("push")
@@ -255,7 +255,7 @@ def test_segredo_nunca_sai_do_mac(make: Make) -> None:
     ("act", "kind"), [("protected", DecisionKind.PROTECTED_PATH), ("lock-bad", DecisionKind.DEPENDENCY)]
 )
 def test_caminho_protegido_e_dependencia_ruim_param_antes_do_push(make: Make, act: str, kind: DecisionKind) -> None:
-    world = make(script={"developer": [act]})
+    world = make(script={"developer-factory": [act]})
     world.execute()
     assert state_of(world) == waiting(kind)
     assert world.disk.effects("push") == []
@@ -264,7 +264,7 @@ def test_caminho_protegido_e_dependencia_ruim_param_antes_do_push(make: Make, ac
 
 
 def test_dependencia_recusada_volta_ao_developer(make: Make) -> None:
-    world = make(script={"developer": ["lock-bad", "lock-good"]})
+    world = make(script={"developer-factory": ["lock-bad", "lock-good"]})
     world.execute()
     world.decide("recusar")
     assert world.execute().state is RunState.DELIVERED
@@ -272,7 +272,7 @@ def test_dependencia_recusada_volta_ao_developer(make: Make) -> None:
 
 
 def test_recusa_da_mesma_dependencia_pergunta_de_novo(make: Make) -> None:
-    world = make(script={"developer": ["lock-bad", "work"]})
+    world = make(script={"developer-factory": ["lock-bad", "work"]})
     world.execute()
     world.decide("recusar")
     world.execute()
@@ -280,20 +280,20 @@ def test_recusa_da_mesma_dependencia_pergunta_de_novo(make: Make) -> None:
 
 
 def test_lockfile_que_vira_link_e_recusado(make: Make) -> None:
-    world = make(script={"developer": ["link", "lock-good"]})
+    world = make(script={"developer-factory": ["link", "lock-good"]})
     assert world.execute().state is RunState.DELIVERED
     assert "arquivo comum" in world.started("build")[1]["prompt"]
 
 
 def test_mudanca_sem_commit_volta_com_o_nome_do_arquivo(make: Make) -> None:
-    world = make(script={"developer": ["dirty", "work"]})
+    world = make(script={"developer-factory": ["dirty", "work"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED and run.round_no == 1
     assert "app.py" in world.started("build")[1]["prompt"]
 
 
 def test_dependencia_nao_verificavel_pausa_e_volta_sozinha(make: Make) -> None:
-    world = make(script={"developer": ["lock-good"]}, packages_down=2)
+    world = make(script={"developer-factory": ["lock-good"]}, packages_down=2)
     assert world.execute().state is RunState.DELIVERED
     names = [event["name"] for event in world.disk.effects("exported")]
     assert names.count("dependency_down") == names.count("dependency_back") == 2
@@ -372,7 +372,7 @@ def test_falha_dos_dois_volta_ao_developer_so_com_a_do_projeto(make: Make) -> No
 
 
 def test_inconclusivo_chama_o_advisor_e_refaz_so_quem_faltou(make: Make) -> None:
-    world = make(script={"tester": ["inconclusive"], "advisor": ["retry_step"]})
+    world = make(script={"tester-factory": ["inconclusive"], "advisor-factory": ["retry_step"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED and run.rounds_used == 1
     assert (len(world.started("review")), len(world.started("test"))) == (1, 2)
@@ -380,7 +380,7 @@ def test_inconclusivo_chama_o_advisor_e_refaz_so_quem_faltou(make: Make) -> None
 
 
 def test_inconclusivo_de_novo_no_mesmo_commit_vai_a_pessoa(make: Make) -> None:
-    script = {"tester": ["inconclusive", "inconclusive"], "advisor": ["retry_step", "retry_step"]}
+    script = {"tester-factory": ["inconclusive", "inconclusive"], "advisor-factory": ["retry_step", "retry_step"]}
     world = make(script=script)
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
@@ -388,7 +388,7 @@ def test_inconclusivo_de_novo_no_mesmo_commit_vai_a_pessoa(make: Make) -> None:
 
 
 def test_recomendacao_proibida_e_gravada_e_vai_a_pessoa(make: Make) -> None:
-    world = make(script={"tester": ["inconclusive"], "advisor": ["merge_now"]})
+    world = make(script={"tester-factory": ["inconclusive"], "advisor-factory": ["merge_now"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
     assert world.rows("SELECT outcome FROM advice") == [("refused_forbidden",)]
@@ -396,7 +396,7 @@ def test_recomendacao_proibida_e_gravada_e_vai_a_pessoa(make: Make) -> None:
 
 
 def test_veredito_invalido_repete_e_na_segunda_falha_chama_o_advisor(make: Make) -> None:
-    world = make(script={"reviewer": ["talvez", "nothing"], "advisor": ["retry_step"]})
+    world = make(script={"reviewer-factory": ["talvez", "nothing"], "advisor-factory": ["retry_step"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED and run.rounds_used == 1
     assert len(world.started("review")) == 3 and len(world.started("test")) == 1
@@ -404,21 +404,21 @@ def test_veredito_invalido_repete_e_na_segunda_falha_chama_o_advisor(make: Make)
 
 
 def test_veredito_que_nunca_vale_nao_aprova(make: Make) -> None:
-    world = make(script={"security": ["nothing"] * 9, "advisor": ["retry_step"] * 9})
+    world = make(script={"security-factory": ["nothing"] * 9, "advisor-factory": ["retry_step"] * 9})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
     assert len(world.started("security")) == 3 and world.disk.effects("merge") == []
 
 
 def test_verificador_que_trava_e_fechado_no_tempo_maximo(make: Make) -> None:
-    world = make(script={"reviewer": ["hang"]})
+    world = make(script={"reviewer-factory": ["hang"]})
     assert world.execute().state is RunState.DELIVERED
     assert len(world.started("review")) == 2
     assert world.rows("SELECT status FROM steps WHERE name = 'review'") == [("invalid",), ("done",)]
 
 
 def test_sessao_em_alerta_pergunta_e_o_aceite_vale_para_ela(make: Make) -> None:
-    world = make(script={"security": ["needs_person", "needs_person"]})
+    world = make(script={"security-factory": ["needs_person", "needs_person"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.SESSION_ALERT)
     assert world.disk.effects("merge") == []
@@ -428,7 +428,7 @@ def test_sessao_em_alerta_pergunta_e_o_aceite_vale_para_ela(make: Make) -> None:
 
 
 def test_manipulacao_fecha_todos_na_hora_e_nada_aprova(make: Make) -> None:
-    world = make(script={"security": ["stop", "stop"], "reviewer": ["hang"]})
+    world = make(script={"security-factory": ["stop", "stop"], "reviewer-factory": ["hang"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.SECURITY_STOP)
     assert world.disk.read()["terminals"] == {} and world.disk.effects("merge") == []
@@ -440,7 +440,7 @@ def test_manipulacao_fecha_todos_na_hora_e_nada_aprova(make: Make) -> None:
 
 
 def test_teste_de_fuga_com_falha_impede_o_agente(make: Make) -> None:
-    world = make(leaks={"reviewer": 1})
+    world = make(leaks={"reviewer-factory": 1})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.ISOLATION_FAILED)
     assert world.started("review") == []
@@ -459,13 +459,13 @@ def test_teste_de_fuga_conta_no_tempo_de_agente(make: Make) -> None:
 
 
 def test_developer_parado_recebe_um_lembrete(make: Make) -> None:
-    world = make(script={"developer": ["silent", "work"]})
+    world = make(script={"developer-factory": ["silent", "work"]})
     assert world.execute().state is RunState.DELIVERED
     assert len(world.disk.effects("agent_message")) == 1
 
 
 def test_developer_que_falha_duas_vezes_chama_o_advisor(make: Make) -> None:
-    script = {"developer": ["noop", "noop", "work"], "advisor": ["restart_with_handoff"]}
+    script = {"developer-factory": ["noop", "noop", "work"], "advisor-factory": ["restart_with_handoff"]}
     world = make(script=script)
     assert world.execute().state is RunState.DELIVERED
     starts = world.started("build")
@@ -474,7 +474,7 @@ def test_developer_que_falha_duas_vezes_chama_o_advisor(make: Make) -> None:
 
 
 def test_pausa_do_advisor_so_termina_com_a_pessoa(make: Make) -> None:
-    world = make(script={"developer": ["noop", "noop", "work"], "advisor": ["pause"]})
+    world = make(script={"developer-factory": ["noop", "noop", "work"], "advisor-factory": ["pause"]})
     world.max_sleeps = 300
     assert world.execute().state is RunState.PAUSED
     world.person.post(world.run_id, InboxKind.RESUME, {})
@@ -482,7 +482,7 @@ def test_pausa_do_advisor_so_termina_com_a_pessoa(make: Make) -> None:
 
 
 def test_developer_bloqueado_vai_ao_advisor_e_a_pessoa(make: Make) -> None:
-    world = make(script={"developer": ["blocked"]})
+    world = make(script={"developer-factory": ["blocked"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.UNFORESEEN)
     assert len(world.started("advise")) == 1
@@ -492,7 +492,7 @@ def test_developer_bloqueado_vai_ao_advisor_e_a_pessoa(make: Make) -> None:
 
 
 def test_ponto_critico_para_e_continua_com_a_resposta(make: Make) -> None:
-    world = make(script={"developer": ["critical_point"]})
+    world = make(script={"developer-factory": ["critical_point"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.CRITICAL_POINT)
     world.decide("continuar", comment="pode seguir pelo caminho B")
@@ -501,14 +501,14 @@ def test_ponto_critico_para_e_continua_com_a_resposta(make: Make) -> None:
 
 
 def test_developer_travado_e_fechado_em_60_minutos(make: Make) -> None:
-    world = make(script={"developer": ["hang"]})
+    world = make(script={"developer-factory": ["hang"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED
     assert 3600 < (run.updated_at - run.created_at).total_seconds() < 3600 + 900
 
 
 def test_agente_morto_com_turno_aberto_retoma_sem_esperar_o_limite(make: Make) -> None:
-    world = make(script={"developer": ["die"]})
+    world = make(script={"developer-factory": ["die"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED
     assert (run.updated_at - run.created_at).total_seconds() < 600
@@ -517,7 +517,7 @@ def test_agente_morto_com_turno_aberto_retoma_sem_esperar_o_limite(make: Make) -
 
 
 def test_texto_da_pessoa_no_terminal_marca_a_etapa(make: Make) -> None:
-    world = make(script={"developer": ["person+work"]})
+    world = make(script={"developer-factory": ["person+work"]})
     assert world.execute().state is RunState.DELIVERED
     rows = world.rows("SELECT name, person_intervened FROM steps WHERE role IS NOT NULL ORDER BY rowid")
     assert dict(rows) == {"build": 1, "review": 0, "test": 0, "security": 0}
@@ -525,7 +525,7 @@ def test_texto_da_pessoa_no_terminal_marca_a_etapa(make: Make) -> None:
 
 
 def test_recado_da_pessoa_chega_com_o_agente_parado(make: Make) -> None:
-    world = make(script={"developer": ["silent", "work"]})
+    world = make(script={"developer-factory": ["silent", "work"]})
     step_id = f"{world.run_id}/build/1/1/main"
     world.person.post(world.run_id, InboxKind.MESSAGE, {"step_id": step_id, "message": "o nome é outro"})
     assert world.execute().state is RunState.DELIVERED
@@ -538,7 +538,7 @@ def test_recado_da_pessoa_chega_com_o_agente_parado(make: Make) -> None:
 
 
 def test_acesso_liberado_entra_na_configuracao_ao_retomar(make: Make) -> None:
-    world = make(script={"developer": ["ask:registry:registro.example.org", "work"]})
+    world = make(script={"developer-factory": ["ask:registry:registro.example.org", "work"]})
     world.execute()
     assert state_of(world) == waiting(DecisionKind.ACCESS)
     assert world.disk.read()["terminals"] == {}
@@ -550,7 +550,7 @@ def test_acesso_liberado_entra_na_configuracao_ao_retomar(make: Make) -> None:
 
 
 def test_acesso_negado_pela_pessoa_nao_entra(make: Make) -> None:
-    world = make(script={"developer": ["ask:registry:registro.example.org", "work"]})
+    world = make(script={"developer-factory": ["ask:registry:registro.example.org", "work"]})
     world.execute()
     world.decide("negar")
     assert world.execute().state is RunState.DELIVERED
@@ -561,7 +561,7 @@ def test_acesso_negado_pela_pessoa_nao_entra(make: Make) -> None:
 
 @pytest.mark.parametrize(("target", "status"), [("proibido", "denied_by_rule"), ("pypi.org", "granted_by_rule")])
 def test_regra_responde_sem_incomodar_a_pessoa(make: Make, target: str, status: str) -> None:
-    world = make(script={"developer": [f"ask:registry:{target}", "work"]})
+    world = make(script={"developer-factory": [f"ask:registry:{target}", "work"]})
     assert world.execute().state is RunState.DELIVERED
     assert world.rows("SELECT status FROM access_requests") == [(status,)]
     assert world.rows("SELECT count(*) FROM decisions WHERE kind = 'access'") == [(0,)]
@@ -571,7 +571,7 @@ def test_regra_responde_sem_incomodar_a_pessoa(make: Make, target: str, status: 
 
 
 def test_pausa_da_pessoa_fecha_os_agentes_e_so_ela_retoma(make: Make) -> None:
-    world = make(script={"developer": ["hang"]})
+    world = make(script={"developer-factory": ["hang"]})
     world.max_sleeps = 200
     world.person.post(world.run_id, InboxKind.PAUSE, {})  # chega antes do começo: ainda é rascunho
     world.before_sleep = lambda: world.sleeps == 3 and world.person.post(world.run_id, InboxKind.PAUSE, {})  # type: ignore[assignment,return-value]
@@ -611,7 +611,7 @@ def test_dependencia_fora_pausa_e_volta_sozinha(make: Make, name: str) -> None:
 
 
 def test_cota_esgotada_pausa_e_retoma_a_mesma_conversa(make: Make) -> None:
-    world = make(script={"developer": ["quota"]})
+    world = make(script={"developer-factory": ["quota"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED
     assert (run.updated_at - run.created_at).total_seconds() > 900

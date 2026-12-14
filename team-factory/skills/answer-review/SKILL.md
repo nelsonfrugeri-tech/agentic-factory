@@ -1,6 +1,6 @@
 ---
 name: answer-review
-description: Handles findings from independent reviewers, testers and security checks on a change you wrote. Judges each finding on its merits, fixes the real ones with a test, and states a disagreement with evidence. Use when the task includes findings from an earlier round. Do not use to write the first version of a change, to edit the checks, scenarios or protected files so the finding disappears, or to decide that the change is approved.
+description: Handles findings from `reviewer-factory`, `tester-factory` and `security-factory` on a change you wrote. Judges each finding on its merits, fixes the real ones with a test, and states a disagreement with evidence. Use when the task includes findings from an earlier round. Do not use to write the first version of a change, to edit the checks, scenarios or protected files so the finding disappears, or to decide that the change is approved.
 ---
 
 # Answer the review
@@ -18,8 +18,8 @@ You wrote the change, so you do not decide that it is good. Findings are evidenc
 
 | If you are thinking | Do this instead |
 |---|---|
-| "The reviewer is probably right, I will just apply it." | Reproduce the proof first. A finding that does not reproduce is a disagreement. |
-| "The reviewer is wrong, I will ignore it." | Answer it in the summary with evidence. Silence counts as agreement. |
+| "`reviewer-factory` is probably right, I will just apply it." | Reproduce the proof first. A finding that does not reproduce is a disagreement. |
+| "`reviewer-factory` is wrong, I will ignore it." | Answer it in the summary with evidence. Silence counts as agreement. |
 | "I will loosen the test so it passes." | Report the failing test as it is. You change code, not the checks. |
 | "The finding asks for more than the spec." | Do not widen the scope. Say that the spec does not ask for it. |
 | "It is the same finding again, so I will try the same fix." | Say so in the summary. The run stops at the person on a repeated finding. |

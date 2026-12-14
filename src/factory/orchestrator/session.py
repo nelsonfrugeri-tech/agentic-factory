@@ -67,7 +67,7 @@ class Session:
         return load_team_build(self.frozen(run) / "team-build.md")
 
     def config(self) -> FactoryConfig:
-        """O `factory.yml` da base, copiado antes de o developer abrir."""
+        """O `factory.yml` da base, copiado antes de o developer-factory abrir."""
         return load_factory_config(self.folder.root / "base" / "factory.yml")
 
     def due(self, name: str, seconds: int) -> bool:
@@ -144,7 +144,7 @@ class Session:
         self.ask(DecisionKind.LIMIT, reached, f"O run atingiu o limite de {what}", used)
 
     def handoff(self, text: str, fresh: bool = False, comment: str = "") -> None:
-        """O próximo pedido ao developer. Fica em disco antes da transição, para não se perder em uma queda."""
+        """O próximo pedido ao developer-factory. Fica em disco antes da transição, para não se perder em uma queda."""
         redact = self.ports.redactor.redact
         self.folder.save("handoff", {"text": redact(text), "fresh": fresh, "comment": redact(comment)})
 

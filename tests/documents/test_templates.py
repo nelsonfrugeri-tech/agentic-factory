@@ -9,7 +9,7 @@ import yaml
 from factory.documents import load_scenarios, load_team_build
 
 FIXTURES = Path(__file__).parent / "fixtures" / "templates"
-PRESET = Path("spec-kit-preset") / "factory-cycle"
+PRESET = Path("spec-factory") / "factory-cycle"
 
 
 def test_example_team_build_and_scenarios_load(repo: Path) -> None:

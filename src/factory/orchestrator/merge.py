@@ -47,7 +47,7 @@ class Merge:
             self.s.go(RunEvent.GATE_ACCEPTED, NEXT_OF_GATE[kind])
             return True
         if not any(decision.kind is kind for decision in self.s.registry.open_decisions(run.run_id)):
-            context = f"PR {run.pr}, commit {run.shas.head}. Recusar devolve ao developer, com o seu comentário."
+            context = f"PR {run.pr}, commit {run.shas.head}. Recusar devolve ao developer-factory com o seu comentário."
             self.s.open_gate(kind, run, _TITLES[kind], context)
         return False
 

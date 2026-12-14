@@ -1,8 +1,8 @@
-"""Confere o worktree do tester com git local, sem rede e sem credencial.
+"""Confere o worktree do tester-factory com git local, sem rede e sem credencial.
 
-O tester escreve nesse worktree, então a configuração dele não é confiável: os comandos abaixo ignoram a configuração
-global e do sistema e desligam `fsmonitor` e hooks. Resta um risco: um filtro `clean` gravado na configuração do
-repositório roda no `git status`. Quem puder, injeta o `Workspace` do módulo github, que a T3 mantém.
+O tester-factory escreve nesse worktree, então a configuração dele não é confiável: os comandos abaixo ignoram a
+configuração global e do sistema e desligam `fsmonitor` e hooks. Resta um risco: um filtro `clean` gravado na
+configuração do repositório roda no `git status`. Quem puder, injeta o `Workspace` do módulo github, que a T3 mantém.
 """
 
 from __future__ import annotations

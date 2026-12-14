@@ -179,7 +179,7 @@ class Executor:
         self.s.go(RunEvent.DEPENDENCY_DOWN, RunState.PAUSED, reason)
 
     def _back(self, run: Run) -> bool:
-        """Só a dependência volta sozinha. Pausa da pessoa ou do advisor espera a pessoa."""
+        """Só a dependência volta sozinha. Pausa da pessoa ou do advisor-factory espera a pessoa."""
         cause = (run.state_reason or "").split(" ", 1)[0]
         if not cause.startswith("dependency:") or not self.s.due("back", BACK_CHECK_S):
             return False

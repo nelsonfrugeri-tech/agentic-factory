@@ -44,10 +44,11 @@ from factory.contracts import (
 from factory.documents import render_team_build
 from factory.mcp_server import desk as desk_module
 from factory.mcp_server.desk import Desk
-from factory.mcp_server.hooks import HookSettings
+from factory.mcp_server.hooks import PLUGIN_SERVER_NAME, SERVER_NAME, HookSettings
 from factory.mcp_server.person import build_person_server
 from factory.registry import open_executor_registry, open_person_registry
 from factory.setup.conversation import PLUGIN
+from factory.setup.harnesses import SERVER as SERVER_IN_SETUP
 
 NOW = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 SHA = "a" * 40
@@ -260,7 +261,15 @@ def test_no_tool_takes_the_answer_of_the_person(room: Room) -> None:
         "search_history": {"query", "run_id", "limit"},
         "security_report": {"run_id", "round_no"},
     }
-    assert all(len(f"mcp__plugin_{PLUGIN}_{PLUGIN}__{name}") <= 64 for name in tools)  # limite da API do Claude
+    prefix = f"mcp__plugin_{PLUGIN}_{SERVER_NAME}__"
+    assert prefix == "mcp__plugin_agentic-factory_builder-factory__"
+    assert all(len(prefix + name) <= 64 for name in tools)  # limite da API do Claude
+
+
+def test_the_plugin_registers_the_server_under_the_name_the_hook_check_uses() -> None:
+    """Os módulos não se importam. Com nomes diferentes, a conferência dos hooks testaria outro servidor."""
+    assert SERVER_IN_SETUP == SERVER_NAME
+    assert f"plugin:{PLUGIN}:{SERVER_NAME}" == PLUGIN_SERVER_NAME
 
 
 # --------------------------------------------------------------------------- confirmar o plano
@@ -296,7 +305,7 @@ def test_form_shows_the_team_and_starts_unapproved(room: Room) -> None:
         "review_gate": "manual",
         "uat_gate": "manual",
     }
-    assert "developer: claude-code, opus" in form.message and "T1 (software-engineer)" in form.message
+    assert "- developer-factory: claude-code, opus" in form.message and "T1 (software-engineer)" in form.message
 
 
 @pytest.mark.parametrize(
@@ -567,7 +576,7 @@ def test_discovery_names_the_skill_and_hands_over_no_text(room: Room) -> None:
 
 
 def test_discovery_needs_no_skill_file_on_disk(room: Room) -> None:
-    assert not (room.home.parent / "assets" / "agent-kit").exists()
+    assert not (room.home.parent / "assets" / "team-factory").exists()
     assert room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["ok"]
 
 
@@ -592,7 +601,7 @@ def test_discovery_waits_for_the_active_run_and_then_reuses_its_team(room: Room)
     assert room.call("control_run", {"run_id": run_id, "action": "cancel"}, accept(encerrar=True))["ok"]
     room.executor.transition(room.lease, RunState.BUILDING, RunEvent.CANCEL_CONFIRMED, RunState.CANCELLED, None)
     team = room.call("start_discovery", arguments)["data"]["last_approved_team"]
-    assert team["stages"]["developer"]["model"] == "opus"
+    assert team["stages"]["developer-factory"]["model"] == "opus"
 
 
 # --------------------------------------------------------------------------- consultar

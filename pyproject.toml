@@ -30,12 +30,12 @@ build-backend = "hatchling.build"
 packages = ["src/factory"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"agent-kit" = "factory/_assets/agent-kit"
+"team-factory" = "factory/_assets/team-factory"
 "defaults" = "factory/_assets/defaults"
 "infra/langfuse/compose.yaml" = "factory/_assets/infra/langfuse/compose.yaml"
 "infra/langfuse/.env.example" = "factory/_assets/infra/langfuse/.env.example"
 "project-kit" = "factory/_assets/project-kit"
-"spec-kit-preset" = "factory/_assets/spec-kit-preset"
+"spec-factory" = "factory/_assets/spec-factory"
 
 [tool.mypy]
 strict = true
@@ -53,7 +53,7 @@ ignore = ["RUF001", "RUF002", "RUF003", "S603", "S607"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "S108"]
-"agent-kit/skills/**" = ["S101"]
+"team-factory/skills/**" = ["S101"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

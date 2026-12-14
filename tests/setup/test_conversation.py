@@ -1,4 +1,4 @@
-"""M-04: o conteúdo exato do plugin da conversa, gerado do agent-kit, sem gravar nada."""
+"""M-04: o conteúdo exato do plugin da conversa, gerado do team-factory, sem gravar nada."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from factory.assets import assets_dir
-from factory.contracts import PermanentError
+from factory.contracts import AgentRole, PermanentError
 from factory.setup.conversation import MAX_DESCRIPTION, SCOPE_PREFIX, plugin_files
 
 COMMAND = "/opt/factory/bin/factory"
@@ -29,7 +29,7 @@ def front(text: str) -> tuple[dict[str, object], str]:
 
 
 def kit_agent() -> tuple[dict[str, object], str]:
-    return front((KIT / "agent-kit" / "agents" / "discoverer.md").read_text(encoding="utf-8"))
+    return front((KIT / "team-factory" / "agents" / "architect-factory.md").read_text(encoding="utf-8"))
 
 
 def listed_skills() -> list[str]:
@@ -46,7 +46,7 @@ def test_the_plugin_has_one_agent_the_listed_skills_and_the_mcp() -> None:
     skills = {parts[2] for key in files if (parts := key.split("/"))[:2] == ["agentic-factory", "skills"]}
     assert skills == set(listed_skills()) == {"discovery", "evidence", "research", "architecture"}
     assert [key for key in files if key.startswith("agentic-factory/agents/")] == [
-        "agentic-factory/agents/discoverer.md"
+        "agentic-factory/agents/architect-factory.md"
     ]
     others = {key for key in files if not key.startswith(("agentic-factory/agents/", "agentic-factory/skills/"))}
     assert others == {
@@ -60,13 +60,13 @@ def test_no_agent_or_skill_of_the_run_reaches_the_conversation() -> None:
     files = generated()
     shipped_skills = {key.split("/")[2] for key in files if key.startswith("agentic-factory/skills/")}
     assert not shipped_skills & {"review", "implement", "test", "security-review", "environment", "python"}
-    assert not any(f"agents/{name}.md" in key for key in files for name in ("developer", "reviewer", "security"))
+    assert not any(f"agents/{name}.md" in key for key in files for name in (*AgentRole, "architect"))
 
 
 def test_every_skill_file_of_the_listed_skills_is_shipped_unchanged_except_the_description() -> None:
     files = generated()
     for skill in listed_skills():
-        source = KIT / "agent-kit" / "skills" / skill
+        source = KIT / "team-factory" / "skills" / skill
         for path in source.rglob("*"):
             relative = path.relative_to(source)
             if not path.is_file() or relative.parts[0] == "evals" or "__pycache__" in relative.parts:
@@ -93,7 +93,7 @@ def test_marketplace_plugin_and_mcp_are_exact() -> None:
         "description": "Conversa com a agentic-factory",
     }
     assert json.loads(files["agentic-factory/.mcp.json"]) == {
-        "mcpServers": {"agentic-factory": {"command": COMMAND, "args": ["mcp"], "env": {"FACTORY_HOME": str(HOME)}}}
+        "mcpServers": {"builder-factory": {"command": COMMAND, "args": ["mcp"], "env": {"FACTORY_HOME": str(HOME)}}}
     }
 
 
@@ -102,19 +102,19 @@ def test_the_version_comes_from_the_caller() -> None:
     assert json.loads(files["agentic-factory/.claude-plugin/plugin.json"])["version"] == "7.8.9"
 
 
-# --------------------------------------------------------------------------- o discoverer
+# --------------------------------------------------------------------------- o architect-factory
 
 
-def test_discoverer_has_no_tools_and_keeps_the_rest() -> None:
+def test_conversation_agent_has_no_tools_and_keeps_the_rest() -> None:
     kit_fields, kit_body = kit_agent()
-    fields, body = front(generated()["agentic-factory/agents/discoverer.md"].decode())
+    fields, body = front(generated()["agentic-factory/agents/architect-factory.md"].decode())
     assert "tools" in kit_fields and "tools" not in fields
     assert fields == {name: value for name, value in kit_fields.items() if name != "tools"}
     assert body == kit_body
 
 
-def test_discoverer_text_works_where_there_are_no_specialists() -> None:
-    text = (KIT / "agent-kit" / "agents" / "discoverer.md").read_text(encoding="utf-8")
+def test_conversation_agent_text_works_where_there_are_no_specialists() -> None:
+    text = (KIT / "team-factory" / "agents" / "architect-factory.md").read_text(encoding="utf-8")
     assert "can call a specialist" in text and "do the critique yourself and say so" in text
     assert not re.search(r"^- Call `architect`", text, re.MULTILINE)
     description = str(kit_agent()[0]["description"])
@@ -126,7 +126,7 @@ def test_discoverer_text_works_where_there_are_no_specialists() -> None:
 
 @pytest.mark.parametrize("skill", ["evidence", "research", "architecture"])
 def test_support_skills_only_act_during_a_discovery(skill: str) -> None:
-    source = (KIT / "agent-kit" / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    source = (KIT / "team-factory" / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
     kit_fields, kit_body = front(source)
     text = generated()[f"agentic-factory/skills/{skill}/SKILL.md"].decode()
     fields, body = front(text)
@@ -141,7 +141,7 @@ def test_support_skills_only_act_during_a_discovery(skill: str) -> None:
 
 
 def test_the_own_skill_is_shipped_byte_for_byte() -> None:
-    source = KIT / "agent-kit" / "skills" / "discovery" / "SKILL.md"
+    source = KIT / "team-factory" / "skills" / "discovery" / "SKILL.md"
     assert generated()["agentic-factory/skills/discovery/SKILL.md"] == source.read_bytes()
 
 
@@ -161,16 +161,17 @@ def test_output_is_deterministic_and_has_no_hidden_or_cache_files() -> None:
 
 def kit(tmp_path: Path, skills: dict[str, str] | None = None, listed: str = "[evidence, discovery]") -> Path:
     assets = tmp_path / "assets"
-    agents = assets / "agent-kit" / "agents"
+    agents = assets / "team-factory" / "agents"
     agents.mkdir(parents=True)
-    (agents / "discoverer.md").write_text(
-        f"---\nname: discoverer\ndescription: Leads. Use when x.\ntools:\n  - read\nskills: {listed}\n---\n\n# D\n",
+    (agents / "architect-factory.md").write_text(
+        "---\nname: architect-factory\ndescription: Leads. Use when x.\ntools:\n  - read\n"
+        f"skills: {listed}\n---\n\n# D\n",
         encoding="utf-8",
     )
     for name, description in (
         skills or {"evidence": "Keeps claims. Use when x.", "discovery": "Leads. Use when y."}
     ).items():
-        folder = assets / "agent-kit" / "skills" / name
+        folder = assets / "team-factory" / "skills" / name
         (folder / "references").mkdir(parents=True)
         (folder / "SKILL.md").write_text(
             f"---\nname: {name}\ndescription: {description}\n---\n\n# S\n", encoding="utf-8"
@@ -181,7 +182,7 @@ def kit(tmp_path: Path, skills: dict[str, str] | None = None, listed: str = "[ev
 
 def test_only_shipped_files_of_a_skill_are_copied(tmp_path: Path) -> None:
     assets = kit(tmp_path)
-    folder = assets / "agent-kit" / "skills" / "evidence"
+    folder = assets / "team-factory" / "skills" / "evidence"
     for hidden in (".DS_Store", ".gitkeep", "__pycache__/x.pyc", "evals/e.json", "references/.hidden", "tool.pyc"):
         (folder / hidden).parent.mkdir(exist_ok=True)
         (folder / hidden).write_text("x", encoding="utf-8")
@@ -225,16 +226,16 @@ def test_description_at_the_limit_passes_and_one_over_fails(tmp_path: Path) -> N
         generated(over)
 
 
-def test_missing_discoverer(tmp_path: Path) -> None:
+def test_missing_conversation_agent(tmp_path: Path) -> None:
     assets = kit(tmp_path)
-    (assets / "agent-kit" / "agents" / "discoverer.md").unlink()
-    with pytest.raises(PermanentError, match=r"discoverer\.md.*reinstale a factory"):
+    (assets / "team-factory" / "agents" / "architect-factory.md").unlink()
+    with pytest.raises(PermanentError, match=r"architect-factory\.md.*reinstale a factory"):
         generated(assets)
 
 
 def test_missing_skill_names_the_skill(tmp_path: Path) -> None:
     assets = kit(tmp_path, listed="[evidence, discovery, research]")
-    with pytest.raises(PermanentError, match=r"agent-kit/skills/research/SKILL\.md.*reinstale a factory"):
+    with pytest.raises(PermanentError, match=r"team-factory/skills/research/SKILL\.md.*reinstale a factory"):
         generated(assets)
 
 
@@ -245,17 +246,17 @@ def test_bad_skill_list(tmp_path: Path, listed: str) -> None:
 
 
 @pytest.mark.parametrize("content", ["sem cabecalho", "---\nname: [\n---\n", "---\n- a\n---\n", "---\nname: x\n"])
-def test_unreadable_discoverer(tmp_path: Path, content: str) -> None:
+def test_unreadable_conversation_agent(tmp_path: Path, content: str) -> None:
     assets = kit(tmp_path)
-    (assets / "agent-kit" / "agents" / "discoverer.md").write_text(content, encoding="utf-8")
-    with pytest.raises(PermanentError, match=r"discoverer\.md"):
+    (assets / "team-factory" / "agents" / "architect-factory.md").write_text(content, encoding="utf-8")
+    with pytest.raises(PermanentError, match=r"architect-factory\.md"):
         generated(assets)
 
 
 @pytest.mark.parametrize("header", ["name: evidence", "name: evidence\ndescription:", "name: [", "- a"])
 def test_skill_without_a_usable_description(tmp_path: Path, header: str) -> None:
     assets = kit(tmp_path)
-    (assets / "agent-kit" / "skills" / "evidence" / "SKILL.md").write_text(
+    (assets / "team-factory" / "skills" / "evidence" / "SKILL.md").write_text(
         f"---\n{header}\n---\n\n# S\n", encoding="utf-8"
     )
     with pytest.raises(PermanentError, match=r"evidence/SKILL\.md"):
@@ -264,7 +265,7 @@ def test_skill_without_a_usable_description(tmp_path: Path, header: str) -> None
 
 def test_skill_file_that_is_not_text(tmp_path: Path) -> None:
     assets = kit(tmp_path)
-    (assets / "agent-kit" / "skills" / "evidence" / "SKILL.md").write_bytes(b"\xff\xfe")
+    (assets / "team-factory" / "skills" / "evidence" / "SKILL.md").write_bytes(b"\xff\xfe")
     with pytest.raises(PermanentError, match=r"evidence/SKILL\.md"):
         generated(assets)
 

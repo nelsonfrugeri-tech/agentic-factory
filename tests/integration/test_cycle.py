@@ -78,12 +78,12 @@ def test_rejection_goes_back_to_the_developer_and_the_fix_is_verified_again(worl
     assert len(set(heads)) == 2
     assert heads[-1] == run.shas.head
     (fix,) = [text for step, text in world.claude.prompts.items() if "/build/2/" in step]
-    assert "Aceita caminho com .." in fix  # o achado do reviewer
+    assert "Aceita caminho com .." in fix  # o achado do reviewer-factory
     assert len(world.hub.effects("pr_open")) == 1
 
 
 def test_developer_is_told_which_security_test_failed(world: World) -> None:
-    """Só a segurança reprova. Sem o nome do teste, o developer não tem o que corrigir."""
+    """Só a segurança reprova. Sem o nome do teste, o developer-factory não tem o que corrigir."""
     world.cast.apps = [OPEN_APP, GOOD_APP]
     world.confirm()
     world.work()
@@ -100,14 +100,14 @@ def test_leftovers_of_install_and_tests_keep_the_security_verdict_valid(world: W
 
 
 def test_invalid_verdict_never_approves(world: World) -> None:
-    """O reviewer diz que aprova e, na mesma resposta, aponta uma falha grave. Nem com os gates em auto isso passa."""
+    """O reviewer-factory diz que aprova e, na mesma resposta, aponta falha grave. Nem com os gates em auto passa."""
     world.cast.review = lambda pr, sha: _rejection(pr, sha) | {"decision": "approve"}
     world.confirm(review_gate="auto", uat_gate="auto")
     run = world.work()
 
     assert run.state is RunState.WAITING_PERSON
     reviews = world.verdicts()["review"]
-    assert len(reviews) == 3  # duas tentativas e mais uma, que o advisor pediu
+    assert len(reviews) == 3  # duas tentativas e mais uma, que o advisor-factory pediu
     assert {decision for decision, _ in reviews} == {"invalid"}
     assert all(reason and "contradiz" in reason for _, reason in reviews)
     assert [item.kind for item in world.person.open_decisions(run.run_id)] == [DecisionKind.UNFORESEEN]

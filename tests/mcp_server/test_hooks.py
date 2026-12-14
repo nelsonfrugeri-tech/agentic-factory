@@ -96,21 +96,22 @@ def test_hook_that_reacts_only_to_the_real_form_blocks(settings: HookSettings) -
     [
         ("", True),
         ("*", True),
-        ("agentic-factory", True),
-        ("outro|agentic-factory", True),
-        ("outro, agentic-factory", True),
-        ("agentic.*", True),
-        ("plugin:agentic-factory:agentic-factory", True),
-        ("outro|plugin:agentic-factory:agentic-factory", True),
+        ("builder-factory", True),
+        ("outro|builder-factory", True),
+        ("outro, builder-factory", True),
+        ("builder.*", True),
+        ("plugin:agentic-factory:builder-factory", True),
+        ("outro|plugin:agentic-factory:builder-factory", True),
         ("plugin:.*", True),
-        ("^agentic-factory$", True),
-        ("^plugin:agentic-factory:agentic-factory$", True),
+        ("^builder-factory$", True),
+        ("^plugin:agentic-factory:builder-factory$", True),
         ("plugin:agentic-factory:outro", False),
         ("^plugin:outro", False),
         ("[", True),
         ("outro", False),
         ("factory-agent", False),
         ("factory", False),
+        ("agentic-factory", False),
         ("^outro$", False),
     ],
 )
@@ -120,7 +121,7 @@ def test_matcher(settings: HookSettings, matcher: str, blocked: bool) -> None:
 
 
 @pytest.mark.parametrize("event", ["Elicitation", "ElicitationResult"])
-@pytest.mark.parametrize("name", ["plugin:agentic-factory:agentic-factory", "agentic-factory"])
+@pytest.mark.parametrize("name", ["plugin:agentic-factory:builder-factory", "builder-factory"])
 def test_hook_that_answers_only_for_one_of_the_two_server_names_blocks(
     settings: HookSettings, event: str, name: str
 ) -> None:
@@ -131,7 +132,7 @@ def test_hook_that_answers_only_for_one_of_the_two_server_names_blocks(
 
 def test_hook_for_the_other_server_names_does_not_block(settings: HookSettings) -> None:
     declare(
-        settings.user_dir / "settings.json", command("exit 2"), matcher="plugin:agentic-factory:agentic-factory-agent"
+        settings.user_dir / "settings.json", command("exit 2"), matcher="plugin:agentic-factory:builder-factory-agent"
     )
     assert settings.deciding_hook(REQUEST) is None
 
@@ -144,7 +145,7 @@ def test_every_probe_is_sent_for_both_names(settings: HookSettings, tmp_path: Pa
     sent = [json.loads(file.read_text(encoding="utf-8")) for file in log.iterdir()]
     assert sorted((item["mcp_server_name"], item["action"]) for item in sent) == sorted(
         (name, action)
-        for name in ("plugin:agentic-factory:agentic-factory", "agentic-factory")
+        for name in ("plugin:agentic-factory:builder-factory", "builder-factory")
         for action in ("accept", "decline", "cancel")
     )
 

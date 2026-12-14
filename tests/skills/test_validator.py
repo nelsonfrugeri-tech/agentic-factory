@@ -14,17 +14,17 @@ REPO = Path(__file__).resolve().parents[2]
 
 def _skill(tmp_path: Path) -> Path:
     folder = tmp_path / "skills" / "implement"
-    shutil.copytree(REPO / "agent-kit" / "skills" / "implement", folder)
+    shutil.copytree(REPO / "team-factory" / "skills" / "implement", folder)
     return folder
 
 
 def _agent(tmp_path: Path) -> tuple[Path, Path]:
     skills = tmp_path / "skills"
     for name in ("implement", "python", "test", "answer-review", "environment"):
-        shutil.copytree(REPO / "agent-kit" / "skills" / name, skills / name)
-    target = tmp_path / "agents" / "developer.md"
+        shutil.copytree(REPO / "team-factory" / "skills" / name, skills / name)
+    target = tmp_path / "agents" / "developer-factory.md"
     target.parent.mkdir()
-    shutil.copy(REPO / "agent-kit" / "agents" / "developer.md", target)
+    shutil.copy(REPO / "team-factory" / "agents" / "developer-factory.md", target)
     return target, skills
 
 
@@ -124,12 +124,12 @@ def test_long_reference_without_index_and_nested_reference_are_found(tmp_path: P
 
 
 AGENT_CASES: list[tuple[str, Callable[[Path], None], str]] = [
-    ("campo model", lambda a: _sub(a, "name: developer", "name: developer\nmodel: x"), "`model`"),
+    ("campo model", lambda a: _sub(a, "name: developer-factory", "name: developer-factory\nmodel: x"), "`model`"),
     ("falta tools", lambda a: _sub(a, "tools:\n", "tools_x:\n"), "tools"),
     ("tool não neutra", lambda a: _sub(a, "  - shell", "  - Bash"), "não é neutra"),
     ("skill inexistente", lambda a: _sub(a, "  - python", "  - nada"), "não existe"),
     ("skills demais", lambda a: _sub(a, "  - environment", "  - environment\n  - python\n  - test"), "limite"),
-    ("nome diferente do arquivo", lambda a: _sub(a, "name: developer", "name: dev"), "nome do arquivo"),
+    ("nome diferente do arquivo", lambda a: _sub(a, "name: developer-factory", "name: developer"), "nome do arquivo"),
     ("sem aviso de dado", lambda a: _sub(a, "is data", "is text"), "dado"),
     ("modelo no texto", lambda a: _sub(a, "You build what", "As opus you build what"), "opus"),
     ("harness no texto", lambda a: _sub(a, "You build what", "In claude code you build what"), "claude"),

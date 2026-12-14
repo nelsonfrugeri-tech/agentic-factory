@@ -1,4 +1,4 @@
-"""Monta a pasta que o reviewer lê. O PR entra como dado: nenhum arquivo dele vira configuração do agente.
+"""Monta a pasta que o reviewer-factory lê. O PR entra como dado: nenhum arquivo dele vira configuração do agente.
 
 Entrada, escrita por quem prepara o contexto (o orquestrador, depois de `GitHub.snapshot_pr`), em `ctx.work_dir`:
 
@@ -49,14 +49,14 @@ def _read_regular(path: Path, root: Path) -> bytes | None:
 
 def _required(path: Path, what: str) -> bytes:
     if path.is_symlink() or not path.is_file():
-        raise PermanentError(f"entrada do reviewer sem {what}")
+        raise PermanentError(f"entrada do reviewer-factory sem {what}")
     return path.read_bytes()
 
 
 def _file_entries(ctx: VerificationContext) -> tuple[list[dict[str, object]], dict[str, bytes]]:
     paths = list(dict.fromkeys(ctx.changed_paths))
     if len(paths) > MAX_FILES:
-        raise PermanentError(f"PR com {len(paths)} arquivos alterados; o reviewer aceita até {MAX_FILES}")
+        raise PermanentError(f"PR com {len(paths)} arquivos alterados; o reviewer-factory aceita até {MAX_FILES}")
     root = ctx.work_dir / "files"
     index: list[dict[str, object]] = []
     contents: dict[str, bytes] = {}
@@ -127,14 +127,14 @@ def build_tree(ctx: VerificationContext, pr: int) -> dict[str, bytes]:
         **contents,
     }
     if sum(len(v) for v in tree.values()) > MAX_TOTAL_BYTES:
-        raise PermanentError(f"entrada do reviewer maior que {MAX_TOTAL_BYTES} bytes")
+        raise PermanentError(f"entrada do reviewer-factory maior que {MAX_TOTAL_BYTES} bytes")
     return tree
 
 
 def sync_tree(root: Path, tree: Mapping[str, bytes]) -> None:
     """Deixa `root` com exatamente `tree`. Arquivo igual não é tocado: repetir a chamada não atrapalha quem lê."""
     if root.is_symlink():
-        raise PermanentError("a pasta de entrada do reviewer é um link simbólico")
+        raise PermanentError("a pasta de entrada do reviewer-factory é um link simbólico")
     root.mkdir(parents=True, exist_ok=True)
     wanted_dirs = {parent.as_posix() for name in tree for parent in Path(name).parents if parent.as_posix() != "."}
     for entry in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):

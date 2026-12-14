@@ -169,7 +169,7 @@ def test_finish_records_the_role_of_the_step(site: Site, who: str) -> None:
     (item,) = site.executor.take_inbox(site.lease)
     assert (item.kind, item.step_id) == (InboxKind.AGENT_FINISH, getattr(site, who))
     (saved,) = item.payload["evidence"]  # type: ignore[misc]
-    assert saved["producer"] == ("developer" if who == "build" else "tester")
+    assert saved["producer"] == ("developer-factory" if who == "build" else "tester-factory")
     assert saved["status"] == ScenarioStatus.PASSED and saved["records"][0]["timed_out"] is False
     run = site.executor.get_run(site.run_id)
     assert run is not None and run.state is RunState.DRAFT
@@ -180,7 +180,7 @@ def test_finish_records_the_role_of_the_step(site: Site, who: str) -> None:
     [
         {"records": []},
         {"status": "blocked", "records": []},
-        {"producer": "reviewer"},
+        {"producer": "reviewer-factory"},
         {"criterion": "tudo"},
         {"records": [{**evidence()["records"][0], "path": "../../segredo"}]},
         {"records": [{**evidence()["records"][0], "started_at": "2026-12-12T12:00:00"}]},

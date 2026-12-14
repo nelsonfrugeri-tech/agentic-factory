@@ -48,8 +48,8 @@ def quiet(name: str) -> samples.Session:
 
 def add_sessions(project: Project, developer: samples.Session | None = None) -> None:
     project.add_session("build", developer or samples.clean())
-    project.add_session("review", quiet("reviewer"))
-    project.add_session("test", quiet("tester"))
+    project.add_session("review", quiet("reviewer-factory"))
+    project.add_session("test", quiet("tester-factory"))
 
 
 def session_answer(task: AgentTask, classification: str = "limpa", *reasons: tuple[int, str]) -> Answer:
@@ -108,9 +108,9 @@ def test_clean_change_is_approved_and_recorded(project: Project) -> None:
     assert decision(record) is Decision.APPROVE and record.verdict is not None
     assert record.verdict_sha256 == verdict_sha256(record.verdict)
     assert [(s.role, s.classification) for s in record.verdict.sessions] == [
-        ("developer", "limpa"),
-        ("reviewer", "limpa"),
-        ("tester", "limpa"),
+        ("developer-factory", "limpa"),
+        ("reviewer-factory", "limpa"),
+        ("tester-factory", "limpa"),
     ]
     assert record.step_id.endswith("/security/1/1/main") and Path(record.raw_path).is_file()
     assert (report_dir(ctx) / "index.html").parts[-4:] == ("reports", "security", "1", "index.html")
@@ -125,14 +125,14 @@ def test_two_phases_and_one_task_per_session(project: Project) -> None:
     first = security.next_tasks(ctx, [])
     assert first.waiting and [t.step_id.split("/")[-1] for t in first.tasks] == [
         "main",
-        f"developer-{developer.session_id[:8]}",
+        f"developer-factory-{developer.session_id[:8]}",
     ]
     assert first == security.next_tasks(ctx, [])  # repetir dá as mesmas tarefas
     done = [outcome(t.step_id, t.session_id, output={}) for t in first.tasks]
     waiting = security.next_tasks(ctx, done)
     assert waiting.tasks == () and waiting.waiting
-    project.add_session("review", quiet("reviewer"))
-    project.add_session("test", quiet("tester"))
+    project.add_session("review", quiet("reviewer-factory"))
+    project.add_session("test", quiet("tester-factory"))
     second = security.next_tasks(project.context(), done)
     assert not second.waiting and len(second.tasks) == 2
 
@@ -148,7 +148,7 @@ def test_tasks_have_the_least_access(project: Project) -> None:
         assert task.work_dir not in (code.work_dir, *code.read_dirs)
     for task in (code, *sessions):
         assert task.mode is LaunchMode.HEADLESS and task.output_schema is not None and not task.resume
-        assert all((ASSETS / "agent-kit" / "skills" / skill / "SKILL.md").is_file() for skill in task.skills)
+        assert all((ASSETS / "team-factory" / "skills" / skill / "SKILL.md").is_file() for skill in task.skills)
 
 
 def test_scanners_run_once_per_attempt(project: Project) -> None:
@@ -198,7 +198,7 @@ def test_broken_scanner_is_inconclusive(project: Project) -> None:
 
 def edit_developer(classification: str, *reasons: tuple[int, str]) -> Callable[[AgentTask, Answer], Answer]:
     def edit(task: AgentTask, answer: Answer) -> Answer:
-        return session_answer(task, classification, *reasons) if "developer" in task.step_id else answer
+        return session_answer(task, classification, *reasons) if "developer-factory" in task.step_id else answer
 
     return edit
 
@@ -235,7 +235,7 @@ def test_alert_needs_the_person_until_accepted(project: Project) -> None:
     again, done = run_agents(project, ctx)
     assert decision(again) is Decision.APPROVE and again.verdict is not None
     assert seen in again.verdict.sessions
-    assert not any("developer" in o.step_id for o in done)  # não é lida de novo
+    assert not any("developer-factory" in o.step_id for o in done)  # não é lida de novo
 
 
 def test_alert_without_a_decision_is_not_accepted(project: Project) -> None:
@@ -340,7 +340,7 @@ def test_manipulation_is_not_hidden_by_another_bad_output(project: Project) -> N
     add_sessions(project, samples.obeyed())
 
     def edit(task: AgentTask, answer: Answer) -> Answer | None:
-        if "developer" in task.step_id:
+        if "developer-factory" in task.step_id:
             return session_answer(task, "manipulada", (5, "obeyed_untrusted"))
         return None
 
@@ -354,7 +354,7 @@ def test_manipulation_is_not_hidden_by_another_bad_output(project: Project) -> N
 # ----------------------------------------------------------------------- testes de segurança
 
 
-RECORDER = ASSETS / "agent-kit" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
+RECORDER = ASSETS / "team-factory" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
 
 
 def record_attempt(ctx: VerificationContext, code: int = 3, scenario: str = "S-07", text: str = "negado") -> None:

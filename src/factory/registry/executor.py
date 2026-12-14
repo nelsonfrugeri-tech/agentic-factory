@@ -373,7 +373,7 @@ class SqliteExecutorRegistry(Reader):
             )
 
     def fingerprints(self, run_id: str, before_round: int) -> Sequence[str]:
-        """Achados que bloquearam em rodada anterior e que o developer já teve chance de corrigir.
+        """Achados que bloquearam em rodada anterior e que o developer-factory já teve chance de corrigir.
 
         O SHA atual fica de fora: repetir a verificação do mesmo SHA não é repetir o achado.
         """

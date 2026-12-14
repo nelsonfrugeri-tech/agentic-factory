@@ -61,11 +61,11 @@ def test_limits_default_when_absent(feature: Path, edit: Edit) -> None:
         ("status: draft", "status: done", "status"),
         ("if_unavailable: stop_and_ask", "if_unavailable: go_on", "if_unavailable"),
         ("inherits: factory-defaults@3", "inherits: defaults", "access.inherits"),
-        ("  advisor: {harness: claude-code, model: sonnet, effort: high}\n", "", "stages.advisor"),
+        ("  advisor-factory: {harness: claude-code, model: sonnet, effort: high}\n", "", "stages.advisor-factory"),
         (
             "model: sonnet, effort: high}\n  reviewer",
             "model: session, effort: high}\n  reviewer",
-            "stages.developer.model",
+            "stages.developer-factory.model",
         ),
         ("minutes: [5, 15, 40]", "minutes: [5, 15]", "tasks[T1].minutes"),
         ("minutes: [5, 15, 40]", "minutes: [40, 15, 5]", "tasks[T1].minutes"),

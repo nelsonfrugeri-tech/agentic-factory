@@ -13,7 +13,7 @@ from tests.orchestrator.test_kill import SCENARIOS, spawn
 
 
 def test_ciclo_completo_com_git_real(tmp_path: Path) -> None:
-    world = create_real(tmp_path / "mundo", script={"reviewer": ["reject"]})
+    world = create_real(tmp_path / "mundo", script={"reviewer-factory": ["reject"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED, run.state_reason
     assert run.rounds_used == 2 and run.shas is not None
@@ -25,7 +25,7 @@ def test_ciclo_completo_com_git_real(tmp_path: Path) -> None:
 
 def test_arquivo_gerado_e_solto_nao_impede_a_entrega(tmp_path: Path) -> None:
     """Vale o lockfile do commit. O que o git não rastreia não vai no push e não é motivo de recusa."""
-    world = create_real(tmp_path / "mundo", script={"developer": ["generated"]})
+    world = create_real(tmp_path / "mundo", script={"developer-factory": ["generated"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED, run.state_reason
     assert run.round_no == 1 and len(world.started("build")) == 1
@@ -35,7 +35,7 @@ def test_arquivo_gerado_e_solto_nao_impede_a_entrega(tmp_path: Path) -> None:
 
 
 def test_mudanca_rastreada_sem_commit_volta_com_o_nome(tmp_path: Path) -> None:
-    world = create_real(tmp_path / "mundo", script={"developer": ["loose-lock", "commit-lock"]})
+    world = create_real(tmp_path / "mundo", script={"developer-factory": ["loose-lock", "commit-lock"]})
     run = world.execute()
     assert run.state is RunState.DELIVERED, run.state_reason
     _, second = world.started("build")

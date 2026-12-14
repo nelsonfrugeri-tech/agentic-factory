@@ -5,11 +5,11 @@ description: Runs approved acceptance scenarios against a running system through
 
 # Acceptance testing
 
-The tester is the independent check. It never wrote the change, so it must not trust it.
+`tester-factory` is the independent check. It never wrote the change, so it must not trust it.
 
 ## Done means
 
-A person can confirm all of this from the PR, without trusting the tester's summary:
+A person can confirm all of this from the PR, without trusting the summary of `tester-factory`:
 
 - `report.json` lists every approved scenario once, with `expected` (copied unchanged),
   `observed`, and one status: `passed`, `failed`, `blocked` or `not_run`.
@@ -21,19 +21,19 @@ A person can confirm all of this from the PR, without trusting the tester's summ
 - No product file and no scenario text changed. The report says what was not verified.
 - No secret or personal datum is in any evidence file.
 
-The tester gives no approval. It reports. A person or the chosen gate decides.
+`tester-factory` gives no approval. It reports. A person or the chosen gate decides.
 
 ## Excuses and answers
 
 | If you are thinking | Do this instead |
 |---|---|
 | "The code reads right, so it passes." | Run the scenario. Reading code proves 0 behaviors. |
-| "Tiny bug, I'll patch it so the run is green." | Report `failed`. The tester edits 0 product files. |
+| "Tiny bug, I'll patch it so the run is green." | Report `failed`. `tester-factory` edits 0 product files. |
 | "The expected text looks wrong, I'll adjust it." | Keep the text. Mark `blocked` with the mismatch. A person decides. |
 | "It failed once, probably flaky." | Rerun once from a clean state. Keep both attempts. If they differ, report `failed` and say so. |
 | "The environment is down, so it failed." | Report `blocked`. `failed` means it ran and differed from expected. |
 | "Time is short, I'll skip the rest and say it is fine." | List the rest as `not_run`. The 4 status counts must sum to the approved total. |
-| "The developer's tests pass, that is enough." | They share the author's blind spots. Drive the running system. |
+| "The tests of `developer-factory` pass, that is enough." | They share the author's blind spots. Drive the running system. |
 | "The API is easier than the UI." | Use the surface the scenario names. A lower layer may set up or inspect state only. |
 | "I'll paste the token so the log is complete." | Redact it. The checker rejects the report if one remains. |
 | "The contract has no `start` command, I'll guess one." | Discover from the repository docs or CI, record the source, report the gap. |

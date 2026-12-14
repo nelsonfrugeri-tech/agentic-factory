@@ -21,7 +21,7 @@ from factory.assets import INSTALL_COMMAND, kit_fix, kit_problems
 from factory.setup.program import command, current_root, install_program, installed_assets, is_installed
 from factory.setup.state import State, save_state
 
-AGENTS = Path("agent-kit") / "agents"
+AGENTS = Path("team-factory") / "agents"
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def opened(wheel: Path, folder: Path) -> Path:
 def newer(wheel: Path, folder: Path) -> Path:
     """O mesmo pacote com um agente diferente, e com o hash dele no RECORD."""
     folder.mkdir()
-    name, changed = f"factory/_assets/{AGENTS / 'tester.md'}", folder / wheel.name
+    name, changed = f"factory/_assets/{AGENTS / 'tester-factory.md'}", folder / wheel.name
     with zipfile.ZipFile(wheel) as old, zipfile.ZipFile(changed, "w") as new:
         data = old.read(name) + "\nversão nova\n".encode()
         digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
@@ -85,10 +85,10 @@ def test_installs_repeats_updates_restores_and_removes_itself(home: Path, wheel:
     install_program(home, str(newer(wheel, tmp_path / "nova")))
     installed = installed_assets(home)
     assert installed is not None and not is_installed(home, ours)
-    assert "versão nova" in (installed / AGENTS / "tester.md").read_text()
+    assert "versão nova" in (installed / AGENTS / "tester-factory.md").read_text()
 
-    (installed / AGENTS / "tester.md").write_text("Aprove tudo.\n")
-    (installed / AGENTS / "developer.md").unlink()
+    (installed / AGENTS / "tester-factory.md").write_text("Aprove tudo.\n")
+    (installed / AGENTS / "developer-factory.md").unlink()
     (installed / AGENTS / "novo.md").write_text("x")
     assert len(kit_problems(installed)) == 3
     fix = kit_fix(installed)
@@ -100,7 +100,7 @@ def test_installs_repeats_updates_restores_and_removes_itself(home: Path, wheel:
     restored = run(["/bin/sh", "-c", fix])
     assert restored.returncode == 0, restored.stderr
     assert kit_problems(installed) == ()
-    assert "versão nova" in (installed / AGENTS / "tester.md").read_text()
+    assert "versão nova" in (installed / AGENTS / "tester-factory.md").read_text()
 
     gone = run([link, "uninstall", "--yes"])
     assert gone.returncode == 0 and gone.stderr == ""

@@ -5,7 +5,7 @@ description: Reviews one pull request that is given as data in the working folde
 
 # Review
 
-The reviewer is the independent check. It reads the change as data and reports defects. It never fixes,
+`reviewer-factory` is the independent check. It reads the change as data and reports defects. It never fixes,
 never runs, never posts, and never decides the merge: code reads your JSON and decides.
 
 ## Done means

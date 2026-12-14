@@ -22,6 +22,7 @@ from factory.contracts import CheckItem, FactoryError, PermanentError, Transient
 from factory.setup.commands import Done, run
 from factory.setup.conversation import MARKETPLACE, PLUGIN, plugin_files
 from factory.setup.files import REINSTALL, check_personal, private_dir, read, replace_personal, write
+from factory.setup.harnesses import SERVER
 from factory.setup.state import Plugin, State, save_state
 
 PLUGIN_ID: Final = f"{PLUGIN}@{MARKETPLACE}"
@@ -127,10 +128,10 @@ def _refuse_old_entry() -> None:
     if not isinstance(data, dict):
         raise PermanentError(f"{path} não é um JSON que eu consiga ler. Não mexi nele.")
     servers = data.get("mcpServers")
-    if isinstance(servers, dict) and PLUGIN in servers:
+    if isinstance(servers, dict) and SERVER in servers:
         raise PermanentError(
-            f"O Claude Code já tem um servidor `{PLUGIN}`, e ele esconderia o novo. "
-            f"Tire-o e rode de novo: {shown(('mcp', 'remove', '--scope', 'user', PLUGIN))}"
+            f"O Claude Code já tem um servidor `{SERVER}`, e ele esconderia o novo. "
+            f"Tire-o e rode de novo: {shown(('mcp', 'remove', '--scope', 'user', SERVER))}"
         )
 
 
@@ -209,7 +210,7 @@ def plugin_check(home: Path, assets: Path, claude: str) -> CheckItem:
     present = _present(home)
     server = _json(present.get(f"{PLUGIN}/.mcp.json") or b"null")
     try:
-        command = str(server["mcpServers"][PLUGIN]["command"])  # type: ignore[index]
+        command = str(server["mcpServers"][SERVER]["command"])  # type: ignore[index]
     except KeyError, TypeError:
         return CheckItem(_NAME, False, "ausente ou incompleto", REINSTALL)
     if not os.access(command, os.X_OK):

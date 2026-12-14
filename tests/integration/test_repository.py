@@ -52,7 +52,7 @@ def test_ci_runs_every_check_of_factory_yml() -> None:
     assert all(command in text for command in (config.install, *config.checks))
 
 
-@pytest.mark.parametrize("module", ["installer", "agent-kit", "spec-kit-preset", "project-kit", "src/factory"])
+@pytest.mark.parametrize("module", ["installer", "team-factory", "spec-factory", "project-kit", "src/factory"])
 def test_every_module_has_a_short_page(module: str) -> None:
     text = (ROOT / module / "README.md").read_text(encoding="utf-8")
     assert re.findall(r"^## (.+)$", text, re.MULTILINE) == ["O que é", "Onde fica", "Quem muda"]

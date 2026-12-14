@@ -50,13 +50,13 @@ def test_install_registers_the_plugin_in_order_and_shows_it_before(person, capsy
 
     settings = json.loads(person.settings.read_text())
     assert settings["enabledPlugins"] == {"meu@loja": True, PLUGIN_ID: True}
-    server = json.loads((person.plugin / "agentic-factory" / ".mcp.json").read_text())["mcpServers"]["agentic-factory"]
+    server = json.loads((person.plugin / "agentic-factory" / ".mcp.json").read_text())["mcpServers"]["builder-factory"]
     assert server == {
         "command": str(person.factory / "program" / "agentic-factory" / "bin" / "factory"),
         "args": ["mcp"],
         "env": {"FACTORY_HOME": str(person.factory)},
     }
-    assert [path.name for path in (person.plugin / "agentic-factory" / "agents").iterdir()] == ["discoverer.md"]
+    assert [path.name for path in (person.plugin / "agentic-factory" / "agents").iterdir()] == ["architect-factory.md"]
     assert not (person.home / ".claude.json").exists()
 
 
@@ -92,10 +92,10 @@ def test_update_only_rewrites_the_files(person):
 
 
 def test_refuses_what_would_hide_the_plugin(person, capsys):
-    (person.home / ".claude.json").write_text('{"mcpServers": {"agentic-factory": {"command": "antigo"}}}')
+    (person.home / ".claude.json").write_text('{"mcpServers": {"builder-factory": {"command": "antigo"}}}')
     start = person.snapshot()
     assert person.install() == 1
-    assert "claude mcp remove --scope user agentic-factory" in capsys.readouterr().err
+    assert "claude mcp remove --scope user builder-factory" in capsys.readouterr().err
     assert person.snapshot() == start
 
 
@@ -317,7 +317,7 @@ def test_github_without_login_and_without_person_only_warns(mac, capsys):
 
 
 def test_an_altered_factory_is_not_installed(mac, monkeypatch, capsys):
-    monkeypatch.setattr(installer, "kit_problems", lambda assets: ("agent-kit/agents/tester.md",))
+    monkeypatch.setattr(installer, "kit_problems", lambda assets: ("team-factory/agents/tester-factory.md",))
     start = mac.snapshot()
     assert mac.install() == 1
     assert INSTALL_COMMAND in capsys.readouterr().err

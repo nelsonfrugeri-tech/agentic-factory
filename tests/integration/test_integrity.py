@@ -16,8 +16,8 @@ from factory.contracts import DecisionKind, RunState
 from tests.orchestrator import fakes
 from tests.orchestrator.fakes import Stuck, World
 
-KIT = Path("agent-kit")
-TESTER = KIT / "agents" / "tester.md"
+KIT = Path("team-factory")
+TESTER = KIT / "agents" / "tester-factory.md"
 
 
 @pytest.fixture
@@ -38,11 +38,11 @@ def append(name: Path) -> Callable[[Path], None]:
 
 
 CHANGES: list[tuple[str, Callable[[Path], None]]] = [
-    ("agent-kit/agents/tester.md", append(TESTER)),
-    ("agent-kit/agents/tester.md", lambda assets: (assets / TESTER).unlink()),
-    ("agent-kit/agents/novo.md", append(KIT / "agents" / "novo.md")),
-    ("agent-kit/skills/review/extra.md", append(KIT / "skills" / "review" / "extra.md")),
-    ("agent-kit/agents/link.md", lambda assets: (assets / KIT / "agents" / "link.md").symlink_to("/nada")),
+    ("team-factory/agents/tester-factory.md", append(TESTER)),
+    ("team-factory/agents/tester-factory.md", lambda assets: (assets / TESTER).unlink()),
+    ("team-factory/agents/novo.md", append(KIT / "agents" / "novo.md")),
+    ("team-factory/skills/review/extra.md", append(KIT / "skills" / "review" / "extra.md")),
+    ("team-factory/agents/link.md", lambda assets: (assets / KIT / "agents" / "link.md").symlink_to("/nada")),
     ("defaults/access.yml", append(Path("defaults/access.yml"))),
     ("factory/guards/webfetch_gate.py", append(Path("../guards/webfetch_gate.py"))),
 ]
@@ -124,8 +124,8 @@ def test_start_does_not_open_and_restoring_resumes(
 
 
 def running_developer(root: Path, assets: Path) -> World:
-    """O executor saiu com o developer trabalhando, e outro processo vai assumir."""
-    world = create(root, assets, script={"developer": ["silent", "work"]})
+    """O executor saiu com o developer-factory trabalhando, e outro processo vai assumir."""
+    world = create(root, assets, script={"developer-factory": ["silent", "work"]})
 
     def leave() -> None:
         if world.started("build"):
@@ -144,7 +144,7 @@ def test_resume_does_not_open_and_closes_the_agent(tmp_path: Path, assets: Path)
     opened = len(world.disk.effects("agent_start"))
     append(TESTER)(assets)
     assert world.execute().state is RunState.WAITING_PERSON
-    assert refused(world, "agent-kit/agents/tester.md")
+    assert refused(world, "team-factory/agents/tester-factory.md")
     assert len(world.disk.effects("agent_start")) == opened
     assert world.disk.read()["terminals"] == {}
 

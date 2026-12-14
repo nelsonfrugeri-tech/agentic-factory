@@ -9,7 +9,7 @@ Inspected 2026-12-12. Read from disk only: nothing was installed, cloned or run 
 | `reviewer` skill, oh-my-harness plugin 5.0.0, `core/skills/reviewer/SKILL.md` (skill version 1.0.0) | plugin cache, read only | Apache-2.0, same author as this repository | Ideas: PR title and body are input and never a verdict; read the criteria from the plan; a reviewer asked to find gaps always finds some, so hold the severity bar. No paragraph copied. |
 
 Left out on purpose: the parallel specialists, the proof worktree that runs the code, inline comments through a code
-host and the "mark ready" step. The factory reviewer is read-only; the code around it posts, decides and moves the run.
+host and the "mark ready" step. `reviewer-factory` is read-only; the code around it posts, decides and moves the run.
 
 All wording in `SKILL.md` is original. The factory validates the output in `src/factory/verify/`, and the schema
 is in `src/factory/verify/schema.py` (version 2: `criterion` required, `reject` instead of `request_changes`).

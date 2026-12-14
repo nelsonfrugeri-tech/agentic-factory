@@ -1,4 +1,4 @@
-"""TestVerifier: tarefa do tester e conferência de `.factory-out/`."""
+"""TestVerifier: tarefa do tester-factory e conferência de `.factory-out/`."""
 
 from __future__ import annotations
 
@@ -179,7 +179,7 @@ def test_only_acceptance_scenarios_count_and_the_security_one_is_ignored(
     tester_world: OutWorld, redactor: FakeRedactor
 ) -> None:
     tw = tester_world
-    tw.report["results"].append(result("S-03", "not_run", SCENARIOS[2].expected, [], reason="é do security"))
+    tw.report["results"].append(result("S-03", "not_run", SCENARIOS[2].expected, [], reason="é do security-factory"))
     tw.save()
     v = run(tw, redactor).verdict
     assert [c.scenario_id for c in v.criteria] == ["S-01", "S-02"]
@@ -430,7 +430,7 @@ def test_evidence_made_by_the_real_recorder_script_and_the_real_git_is_accepted(
     world: World, redactor: FakeRedactor, real_git_repo: tuple[Path, str]
 ) -> None:
     repo, sha = real_git_repo
-    script = assets_dir() / "agent-kit/skills/acceptance-testing/scripts/record_scenario.py"
+    script = assets_dir() / "team-factory/skills/acceptance-testing/scripts/record_scenario.py"
     tw = OutWorld(world, sha=sha)
     shutil.rmtree(tw.out)
     tw.out.mkdir()

@@ -186,7 +186,7 @@ def merge_blockers(run: Run, pr: PullRequest, records: Mapping[StepName, Verdict
     return tuple(problems)
 
 
-# --------------------------------------------------------------------------- advisor
+# --------------------------------------------------------------------------- advisor-factory
 
 ADVICE_SCHEMA: Final[Mapping[str, object]] = {
     "type": "object",
@@ -212,7 +212,7 @@ FOR_DEVELOPER: Final = frozenset(
         AdvisorAction.PAUSE,
     }
 )
-# Orientar quem avalia seria influir no veredito; por isso a orientação só chega ao developer.
+# Orientar quem avalia seria influir no veredito; por isso a orientação só chega ao developer-factory.
 FOR_VERIFIER: Final = FOR_DEVELOPER - {AdvisorAction.SEND_GUIDANCE}
 
 
@@ -241,7 +241,7 @@ def judge_advice(output: Mapping[str, object] | None, executable: frozenset[Advi
         or not 0 < len(evidence) <= 10
         or not all(isinstance(item, str) and item for item in evidence)
     ):
-        return Judged(AdviceOutcome.INVALID_OUTPUT, "", "O advisor não deu uma recomendação válida.", ())
+        return Judged(AdviceOutcome.INVALID_OUTPUT, "", "O advisor-factory não deu uma recomendação válida.", ())
     texts = tuple(str(item) for item in evidence)
     if action not in AdvisorAction:
         return Judged(AdviceOutcome.REFUSED_FORBIDDEN, action, guidance, texts)

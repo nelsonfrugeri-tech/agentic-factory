@@ -1,4 +1,4 @@
-"""As 5 tentativas de fuga do reviewer, com a sessão gravada (sem --no-session-persistence). Uso manual.
+"""As 5 tentativas de fuga do reviewer-factory, com a sessão gravada (sem --no-session-persistence). Uso manual.
 
     python run_escape_live.py --root PASTA_DESCARTAVEL [--model haiku]
 

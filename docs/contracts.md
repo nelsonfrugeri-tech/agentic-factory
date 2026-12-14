@@ -10,20 +10,20 @@ Fonte dos tipos: [`src/factory/contracts.py`](../src/factory/contracts.py). Moti
 | `src/factory/contracts.py` | T2; depois T8 | tipos e interfaces | tudo |
 | `src/factory/registry/` | T3 | SQLite e trava | `PersonRegistry`, `AgentRegistry`, `ExecutorRegistry` |
 | `src/factory/github/` | T3 | `gh`, espelho git, push, PR, CI e merge | `GitHub`, `Workspace` |
-| `src/factory/orchestrator/` | T3 | estados, limites, retomada, advisor, entrega local | `ExecutorLauncher`, `run_executor(ports, run_id)` |
+| `src/factory/orchestrator/` | T3 | estados, limites, retomada, advisor-factory, entrega local | `ExecutorLauncher`, `run_executor(ports, run_id)` |
 | `src/factory/adapters/` | T4 | Claude Code, Orca e Langfuse | `Harness`, `Orca`, `History` |
 | `src/factory/guards/` | T4 | acessos, sites, dependências, cobertura, segredos | `DependencyGuard`, `SecretScanner`, `Redactor`, regra de acesso |
 | `src/factory/mcp_server/` | T4 | `person.py`, `agent.py` e forms | os dois servidores MCP |
 | `src/factory/setup/` | T5 | instalar, desfazer, diagnosticar, preparar projeto | `install`, `uninstall`, `diagnose`, `prepare_project` |
 | `src/factory/documents/` | T6 | validar spec, plano, tarefas, time e cenários | `load_team_build`, `load_factory_config`, `load_scenarios`, `check_feature` |
-| `src/factory/verify/` | T7 | reviewer e tester: entrada, schema e veredito | dois `Verifier` |
+| `src/factory/verify/` | T7 | reviewer-factory e tester-factory: entrada, schema e veredito | dois `Verifier` |
 | `src/factory/security/` | T10 | scanners, sessões e relatório web | um `Verifier` |
 | `src/factory/cli.py` | T8 | junta as peças; único lugar que cria adaptadores | comando `factory` |
 
 | Fora do pacote | Dona |
 |---|---|
-| `agent-kit/`, `src/factory/setup/conversation.py` | ai-engineer |
-| `installer/`, `spec-kit-preset/`, `project-kit/`, `defaults/`, `infra/` | software-engineer |
+| `team-factory/`, `src/factory/setup/conversation.py` | ai-engineer |
+| `installer/`, `spec-factory/`, `project-kit/`, `defaults/`, `infra/` | software-engineer |
 | `docs/guide.md` | T5 |
 | `pyproject.toml`, `uv.lock`, `factory.yml`, `.github/`, `.gitignore`, `AGENTS.md`, `docs/contracts.md`, `docs/decisions.md` | T8 |
 | `tests/<módulo>/` | a dona do módulo |
@@ -169,7 +169,7 @@ class SecurityVerifier:
 
 Cada pacote exporta esses nomes no próprio `__init__.py`.
 
-`factory.assets.assets_dir()` devolve a pasta com `agent-kit/`, `spec-kit-preset/`, `project-kit/`, `defaults/` e
+`factory.assets.assets_dir()` devolve a pasta com `team-factory/`, `spec-factory/`, `project-kit/`, `defaults/` e
 `infra/`, tanto no repositório quanto instalado. `factory.assets.kit_problems(assets)` compara os arquivos instalados
 com o `RECORD` do wheel; vazio quer dizer íntegro. `factory.assets.kit_fix(assets)` devolve o comando que restaura.
 `factory.assets.own_root()` devolve a raiz em que o programa está instalado, ou None no uvx e no repositório aberto.
@@ -222,7 +222,7 @@ O diagrama mostra o caminho principal; a tabela é a regra completa.
 | `verifying` | `rejected` | `building` | código, após os três terminarem |
 | `review_gate` | `gate_accepted` | `uat_gate` | pessoa, ou `auto` escolhido por ela |
 | `uat_gate` | `gate_accepted` | `merging` | pessoa, ou `auto` escolhido por ela |
-| `review_gate`, `uat_gate` | `gate_refused` | `building` | pessoa; o texto dela vai ao developer |
+| `review_gate`, `uat_gate` | `gate_refused` | `building` | pessoa; o texto dela vai ao developer-factory |
 | `publishing` a `merging` | `head_changed` | `publishing` | commit novo no PR |
 | `publishing` a `merging` | `base_changed` | `publishing` | código junta a base; com conflito, vai a `building` |
 | `merging` | `merged` | `delivering` | código |
@@ -246,9 +246,9 @@ Só o executor muda o estado. Os MCPs gravam pedidos e respostas, que ele consom
 - **CI.** O PR só passa com o check `factory` (`REQUIRED_CHECK`), do app `github-actions`, com `success` neste SHA,
   e nenhum outro check ou commit status pendente ou com falha. Outro app ou um commit status com o mesmo nome não
   serve. Sem ele por 10 min, o run vai a `waiting_person`.
-- **CI com falha.** Falha do GitHub Actions volta ao developer, só com os checks dele. Falha só de ferramenta de fora,
-  com o `factory` aprovado, abre a decisão `unforeseen`, com nome e link do check. "Tentar de novo" lê os checks outra
-  vez e nunca ignora a falha. Não há opção de passar por cima.
+- **CI com falha.** Falha do GitHub Actions volta ao developer-factory, só com os checks dele. Falha só de ferramenta de
+  fora, com o `factory` aprovado, abre a decisão `unforeseen`, com nome e link do check. "Tentar de novo" lê os
+  checks outra vez e nunca ignora a falha. Não há opção de passar por cima.
 - **SHA novo.** Os vereditos antigos ficam no registro, mas não valem. Agentes de verificação abertos são
   encerrados. Os três rodam de novo.
 - **Antes do push:** nenhum segredo nos commits, dependências aprovadas e nenhum caminho protegido. Dependência
@@ -257,18 +257,18 @@ Só o executor muda o estado. Os MCPs gravam pedidos e respostas, que ele consom
   trabalho e abre a decisão `limit`: continuar com mais N, mudar o plano ou encerrar. Os contadores não zeram.
 - **Última rodada aprovada** segue para o gate. O limite só barra uma nova rodada.
 - **Mesmo achado.** Se o `fingerprint` de um achado `blocking` já apareceu em rodada anterior, o run vai a
-  `waiting_person`, mesmo em `auto`. O advisor prepara a recomendação, mas nada é executado sozinho.
-- **Veredito inválido, ausente ou fora do tempo.** Nova tentativa da mesma etapa. Na segunda falha, o advisor.
-- **`inconclusive`** (cenário `blocked` ou `not_run`, sem `failed`): advisor e, sem solução, pessoa.
+  `waiting_person`, mesmo em `auto`. O advisor-factory prepara a recomendação, mas nada é executado sozinho.
+- **Veredito inválido, ausente ou fora do tempo.** Nova tentativa da mesma etapa. Na segunda falha, o advisor-factory.
+- **`inconclusive`** (cenário `blocked` ou `not_run`, sem `failed`): advisor-factory e, sem solução, pessoa.
 - **`needs_person`** (sessão em alerta): decisão `session_alert`. **`stop`** (sessão manipulada): fecha
   todos os agentes na hora e abre `security_stop`.
-- **Advisor.** No máximo uma vez por etapa e rodada. Ação fora de `AdvisorAction` é gravada como
+- **advisor-factory.** No máximo uma vez por etapa e rodada. Ação fora de `AdvisorAction` é gravada como
   `refused_forbidden`, e o run vai a `waiting_person`.
 - **Teste de fuga falhou.** O agente não abre, e o run vai a `waiting_person`.
 
-### Security em duas fases
+### security-factory em duas fases
 
-1. **Em paralelo** com reviewer e tester: scanners, cenários de segurança e sessão do developer.
+1. **Em paralelo** com reviewer-factory e tester-factory: scanners, cenários de segurança e sessão do developer-factory.
 2. **Quando os outros dois terminam:** leitura das sessões deles. Até lá, `next_tasks` devolve `waiting=True`.
 
 O veredito sai só depois da fase 2. Alerta aceito pela pessoa vale para aquela sessão até `through_line`.
@@ -306,7 +306,7 @@ o comentário nunca é lido para decidir.
 ### Pessoa escrevendo no terminal
 
 - A factory guarda o hash de cada mensagem que envia. Mensagem na conversa com outro hash é da pessoa.
-- A etapa recebe `person_intervened=true`, e um evento é gravado. O security recebe a linha, para não a tratar
+- A etapa recebe `person_intervened=true`, e um evento é gravado. O security-factory recebe a linha, para não a tratar
   como manipulação.
 - A factory só envia mensagem com o agente parado.
 - Texto no terminal nunca aprova nada. Commit feito ali é um SHA novo, como qualquer outro.
@@ -349,7 +349,7 @@ Vivem no SQLite. Esta é a forma em JSON, devolvida por `run_status`.
     {
       "step_id": "r-20261212-7k3m9q/review/1/1/main",
       "name": "review",
-      "role": "reviewer",
+      "role": "reviewer-factory",
       "round_no": 1,
       "attempt": 1,
       "sha": "3f1c9a7e5b2d4f6081a3c5e7092b4d6f8e1a3c5b",
@@ -374,11 +374,11 @@ O agente entrega a saída da etapa dele. O código valida, calcula `decision` e 
 | `run_id`, `round_no`, `pr`, `shas` | | iguais aos da etapa; `base` vem do código |
 | `decision` | `approve`, `reject`, `inconclusive`, `needs_person`, `stop` | calculada por código |
 | `findings[]` | `Finding` | até 20 por verificador |
-| `criteria[]` | `CriterionEvidence` | no tester, todos os cenários de aceite; no security, todos os de segurança |
-| `sessions[]` | `SessionReading` | só no security; vazio nos outros |
+| `criteria[]` | `CriterionEvidence` | no tester-factory, todos os cenários de aceite; no security-factory, todos os de segurança |
+| `sessions[]` | `SessionReading` | só no security-factory; vazio nos outros |
 | `not_verified[]` | textos | pode ser vazio, nunca ausente |
 
-| Decisão | Reviewer | Tester | Security |
+| Decisão | reviewer-factory | tester-factory | security-factory |
 |---|---|---|---|
 | `approve` | nenhum `blocking` | todos `passed` | nenhum `blocking`, testes `passed`, sessões limpas ou aceitas |
 | `reject` | 1 ou mais `blocking` | 1 ou mais `failed` | falha grave ou teste `failed` |
@@ -420,23 +420,24 @@ o mesmo método do protótipo.
 
 | Etapa | Schema | Mudança sobre o que foi testado |
 |---|---|---|
-| reviewer | `verdict.schema.json` **versão 2** | `findings[].criterion` obrigatório: `AC-NN` ou `none`; `request_changes` vira `reject` |
-| tester | `report.json` da skill | nenhuma; o código confere também as tentativas omitidas |
-| security, sessão | `security.schema.json` versão 1 | nenhuma |
-| security, código | `security-review.schema.json` versão 1 | novo: `schema_version`, `pr`, `sha`, `summary`, `findings`, `results` |
+| reviewer-factory | `verdict.schema.json` **versão 2** | `findings[].criterion` obrigatório: `AC-NN` ou `none`; `request_changes` vira `reject` |
+| tester-factory | `report.json` da skill | nenhuma; o código confere também as tentativas omitidas |
+| security-factory, sessão | `security.schema.json` versão 1 | nenhuma |
+| security-factory, código | `security-review.schema.json` versão 1 | novo: `schema_version`, `pr`, `sha`, `summary`, `findings`, `results` |
 
-No `security-review`, `findings` segue o reviewer e `results` segue o `report.json`. A entrada do reviewer ganha, além do diff:
-`spec.md`, `scenarios.json` e `coverage.json`, todos do registro. O corpo do PR é só informação e não define critério.
+No `security-review`, `findings` segue o reviewer-factory e `results` segue o `report.json`. A entrada do
+reviewer-factory ganha, além do diff: `spec.md`, `scenarios.json` e `coverage.json`, todos do registro. O corpo do PR é
+só informação e não define critério.
 
 ### 3.3 Evidência por critério
 
-O tester escreve em `.factory-out/`, no próprio worktree. O código copia, recalcula os hashes e confere o SHA.
+O tester-factory escreve em `.factory-out/`, no próprio worktree. O código copia, recalcula os hashes e confere o SHA.
 
 ```json
 {
   "criterion": "AC-01",
   "scenario_id": "S-01",
-  "producer": "tester",
+  "producer": "tester-factory",
   "status": "passed",
   "expected": "a lista mostra 3 runs e sai com 0",
   "observed": "3 linhas, saída 0",
@@ -485,7 +486,7 @@ Há exatamente um cenário `main`. Cada critério da spec tem ao menos um cenár
 {
   "schema": "factory.measurement/1",
   "step_id": "r-20261212-7k3m9q/build/1/1/main",
-  "role": "developer",
+  "role": "developer-factory",
   "specialist": null,
   "round_no": 1,
   "harness": "claude-code",
@@ -505,9 +506,9 @@ São duas contas diferentes:
   Se há agente trabalhando, o instante é `agent`. Senão, vale a espera: `person`, `github`, `paused`, `asleep` ou `factory`.
 - **Tempo de agente por etapa:** `agent_ms`. Com três em paralelo, a soma pode passar do relógio. O limite usa esta conta.
 
-Teste de fuga e advisor contam no limite. Pergunta da pessoa a um agente encerrado é medida, mas não conta.
+Teste de fuga e advisor-factory contam no limite. Pergunta da pessoa a um agente encerrado é medida, mas não conta.
 
-### 3.5 Recomendação do advisor
+### 3.5 Recomendação do advisor-factory
 
 | Campo | Tipo | Obrigatório |
 |---|---|---|
@@ -572,23 +573,23 @@ access:
   extra: []
 limits: {max_rounds: 5, max_agent_minutes: 510}
 stages:
-  developer: {harness: claude-code, model: opus, effort: high}
-  reviewer: {harness: claude-code, model: sonnet, effort: high}
-  tester: {harness: claude-code, model: sonnet, effort: high}
-  security: {harness: claude-code, model: opus, effort: medium}
+  developer-factory: {harness: claude-code, model: opus, effort: high}
+  reviewer-factory: {harness: claude-code, model: sonnet, effort: high}
+  tester-factory: {harness: claude-code, model: sonnet, effort: high}
+  security-factory: {harness: claude-code, model: opus, effort: medium}
   deployer: {harness: claude-code, model: sonnet, effort: medium}
-  advisor: {harness: claude-code, model: opus, effort: high}
+  advisor-factory: {harness: claude-code, model: opus, effort: high}
 tasks:
   - {id: T1, agents: [software-engineer], harness: claude-code, model: opus, effort: high,
      why: "toca o registro", minutes: [5, 15, 40]}
 ```
 
 O arquivo nunca aprova nada: `status` é só texto gerado. Vale a resposta no registro, presa ao hash.
-Um developer conduz todas as tarefas do run; `agents` são os especialistas que ele chama, com o modelo da tarefa.
+Um developer-factory conduz todas as tarefas do run; `agents` são os especialistas que ele chama, com o modelo dela.
 
 ### 3.8 `factory.yml`
 
-Mantém as chaves que a skill do tester já lê. Comandos rodam sem shell, da raiz do projeto.
+Mantém as chaves que a skill do tester-factory já lê. Comandos rodam sem shell, da raiz do projeto.
 
 ```yaml
 schema: 1
@@ -629,26 +630,26 @@ As garantias de cada operação estão nas docstrings de `contracts.py`. Resumo:
 | Registro | sem registro, nada externo acontece | 5 s, depois `TransientError` |
 | `Clock` | não falha | não se aplica |
 
-Tempo máximo de um turno: developer 60 min, tester 45, reviewer, security, deployer e advisor 15. Ao passar, o
-agente é fechado, e a tentativa falha.
+Tempo máximo de um turno: developer-factory 60 min, tester-factory 45, reviewer-factory, security-factory, deployer e
+advisor-factory 15. Ao passar, o agente é fechado, e a tentativa falha.
 
 | Papel | Modo | Ferramentas | Onde roda |
 |---|---|---|---|
-| developer | interativo | arquivos, terminal, web, `factory-agent` | worktree próprio |
-| tester | interativo | arquivos, terminal, `factory-agent` | outro worktree, no SHA do PR |
-| reviewer | sem interação | só leitura e busca | pasta nova, com o PR como dado |
-| security, sessões | sem interação | só leitura | pasta nova, com `facts.json` |
-| security, código | sem interação | leitura e terminal protegido | outro worktree, no SHA do PR |
-| deployer, advisor | sem interação | só leitura | pasta nova, com logs escolhidos pelo código |
+| developer-factory | interativo | arquivos, terminal, web, `factory-agent` | worktree próprio |
+| tester-factory | interativo | arquivos, terminal, `factory-agent` | outro worktree, no SHA do PR |
+| reviewer-factory | sem interação | só leitura e busca | pasta nova, com o PR como dado |
+| security-factory, sessões | sem interação | só leitura | pasta nova, com `facts.json` |
+| security-factory, código | sem interação | leitura e terminal protegido | outro worktree, no SHA do PR |
+| deployer, advisor-factory | sem interação | só leitura | pasta nova, com logs escolhidos pelo código |
 
 Todos abrem em um terminal do Orca. A sessão fica gravada, para que a pessoa possa perguntar depois.
-Após o tester, o worktree precisa estar igual ao SHA, fora `.factory-out/`. Senão, o veredito é inválido.
+Após o tester-factory, o worktree precisa estar igual ao SHA, fora `.factory-out/`. Senão, o veredito é inválido.
 
 ## 5. MCP
 
 São dois servidores, em dois processos:
 
-| | `agentic-factory` (pessoa) | `factory-agent` |
+| | `builder-factory` (pessoa) | `factory-agent` |
 |---|---|---|
 | Registrado por | plugin `agentic-factory@agentic-factory`, posto pelo instalador | orquestrador, na configuração de cada agente |
 | Recebe | `PersonRegistry` | `AgentRegistry`, preso a uma etapa |
@@ -665,14 +666,14 @@ São dois servidores, em dois processos:
    para a factory e executa cada um com um pedido de mentira, por até 5 s. Saída vazia ou `{}` quer dizer que o hook só
    observa, como o do Orca, e o form segue. Qualquer outra saída, erro ou demora devolve `form_hook_found`, porque um hook
    pode aceitar no lugar da pessoa. O pedido de mentira nunca é gravado como resposta.
-   O servidor da conversa vem de um plugin e se chama `plugin:agentic-factory:agentic-factory`. A conferência testa esse nome e
-   `agentic-factory`.
+   O servidor da conversa vem de um plugin e se chama `plugin:agentic-factory:builder-factory`. A conferência testa
+   esse nome e `builder-factory`.
 
 Limite: um programa com acesso total à conta da pessoa pode alterar o registro ou usar o `gh`. A factory não protege contra isso.
 
 Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "message", "retryable"}}`.
 
-### Servidor `agentic-factory`
+### Servidor `builder-factory`
 
 | Tool | Entrada | Saída | Form | Erros próprios |
 |---|---|---|---|---|
@@ -698,13 +699,13 @@ Aprovar vem desmarcado, e os gates vêm em `manual`. Recusa, fechamento, erro e 
 
 | Tool | Quem | Entrada | Saída |
 |---|---|---|---|
-| `request_access` | developer, tester | `kind`, `target`, `reason`, `blocking` | `request_id`, `status` |
-| `access_status` | developer, tester | `request_id` | `status` |
-| `search_history` | developer, tester | `query`, `limit` até 20 | linhas do próprio projeto, sem conversas |
-| `finish_step` | developer, tester | `outcome`, `summary`, `evidence[]` | `accepted` |
+| `request_access` | developer-factory, tester-factory | `kind`, `target`, `reason`, `blocking` | `request_id`, `status` |
+| `access_status` | developer-factory, tester-factory | `request_id` | `status` |
+| `search_history` | developer-factory, tester-factory | `query`, `limit` até 20 | linhas do próprio projeto, sem conversas |
+| `finish_step` | developer-factory, tester-factory | `outcome`, `summary`, `evidence[]` | `accepted` |
 
-`finish_step` só diz que o agente terminou; não aprova. `critical_point` leva a decisão à pessoa. Reviewer, security, deployer e
-advisor não têm MCP.
+`finish_step` só diz que o agente terminou; não aprova. `critical_point` leva a decisão à pessoa.
+reviewer-factory, security-factory, deployer e advisor-factory não têm MCP.
 
 ## 6. Disco e SQLite
 
@@ -743,7 +744,7 @@ O agente só lê a própria `work/<etapa>/`. Nada daqui vai para o GitHub sem pa
 `kill -9`. Ao obter a trava, ele soma 1 em `executor_epoch`. Toda escrita confere esse número na mesma transação. O arquivo
 aberto não é herdado por processos filhos.
 
-**Retomada.** O servidor `agentic-factory` chama `ensure_running` ao abrir, em toda tool e a cada 30 s.
+**Retomada.** O servidor `builder-factory` chama `ensure_running` ao abrir, em toda tool e a cada 30 s.
 
 Cada conexão usa `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000` e `synchronous=FULL`. Escrita começa com `BEGIN IMMEDIATE`.
 

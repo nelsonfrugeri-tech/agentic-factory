@@ -34,7 +34,7 @@ def ask_all(mac) -> int:
 
 
 def new_version(mac) -> None:
-    with (mac.assets / "agent-kit" / "agents" / "tester.md").open("a") as file:
+    with (mac.assets / "team-factory" / "agents" / "tester-factory.md").open("a") as file:
         file.write("\nversão nova\n")
     seal(mac.assets.parents[1])
 
@@ -227,7 +227,8 @@ def test_update_replaces_only_the_program(mac, capsys):
     state, calls = load_state(mac.factory), len(mac.calls)
     new_version(mac)
     assert mac.install() == 0
-    assert "versão nova" in (program.installed_assets(mac.factory) / "agent-kit" / "agents" / "tester.md").read_text()
+    agents = program.installed_assets(mac.factory) / "team-factory" / "agents"
+    assert "versão nova" in (agents / "tester-factory.md").read_text()
     changed = [call for call in mac.calls[calls:] if call.startswith("uv tool install")]
     assert len(changed) == 1 and changed[0].endswith(os.environ["FACTORY_SOURCE"])
     assert load_state(mac.factory) == state
@@ -237,7 +238,7 @@ def test_update_replaces_only_the_program(mac, capsys):
 
 
 def altered(mac) -> None:
-    (program.installed_assets(mac.factory) / "agent-kit" / "agents" / "novo.md").write_text("x")
+    (program.installed_assets(mac.factory) / "team-factory" / "agents" / "novo.md").write_text("x")
 
 
 @pytest.mark.parametrize(
@@ -252,7 +253,7 @@ def test_the_same_command_repairs_the_program(mac, spoil: Callable[[object], Non
 
 
 def test_an_install_that_differs_from_the_source_is_not_success(mac, monkeypatch, capsys):
-    monkeypatch.setattr(program, "kit_problems", lambda assets: ("agent-kit/agents/tester.md",))
+    monkeypatch.setattr(program, "kit_problems", lambda assets: ("team-factory/agents/tester-factory.md",))
     assert mac.install() == 1
     assert "diferente da versão oficial" in capsys.readouterr().err
     assert not mac.settings.exists()
