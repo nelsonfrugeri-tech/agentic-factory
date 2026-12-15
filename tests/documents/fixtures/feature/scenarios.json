@@ -10,7 +10,7 @@
       "expect_exit": 0,
       "depends_on": [],
       "main": true,
-      "command": ["lista", "ver"]
+      "command": ["python3", "bin/lista", "ver"]
     },
     {
       "id": "S-02",
@@ -22,7 +22,7 @@
       "expect_exit": 2,
       "depends_on": ["S-01"],
       "main": false,
-      "command": ["lista", "ver", "../segredo"]
+      "command": ["python3", "bin/lista", "ver", "../segredo"]
     }
   ]
 }

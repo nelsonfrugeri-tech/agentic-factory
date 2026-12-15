@@ -41,6 +41,11 @@ case "$*" in
     cp "$FAKE_SPECIFY" "$UV_TOOL_BIN_DIR/specify"
     chmod 755 "$UV_TOOL_DIR/specify-cli/bin/python" "$UV_TOOL_BIN_DIR/specify"
     exit ;;
+  *graphifyy==*)
+    mkdir -p "$UV_TOOL_BIN_DIR"
+    printf '#!/bin/sh\necho "graphify 0.9.127"\n' > "$UV_TOOL_BIN_DIR/graphify"
+    chmod 755 "$UV_TOOL_BIN_DIR/graphify"
+    exit ;;
 esac
 for source; do :; done  # a origem é o último argumento: aqui, uma pasta site-packages
 tool="$UV_TOOL_DIR/agentic-factory"
@@ -66,10 +71,20 @@ now = datetime.datetime.now(datetime.timezone.utc).isoformat()
 if args[0] == "init":
     put(".specify/integration.json", json.dumps({{"installed_at": now}}))
     put(".specify/scripts/bash/common.sh", "#!/usr/bin/env bash\\n", 0o755)
+    put(".specify/memory/constitution.md", "# [PROJECT_NAME] Constitution\\n")
     put(".claude/skills/speckit-plan/SKILL.md", "plan\\n")
+    # O que o B-15 não deixa entrar no projeto: a factory tem de filtrar.
+    put("CLAUDE.md", "regras do spec-kit\\n")
+    put(".claude/settings.local.json", "{{}}")
+    put(".claude/commands/speckit.plan.md", "comando\\n")
+    put(".claude/skills/outra/SKILL.md", "outra\\n")
+    put("specs/README.md", "pasta\\n")
+    put(".gitignore", ".env\\n")
+    if "--preset" in args:
+        source = pathlib.Path(args[args.index("--preset") + 1])
+        shutil.copytree(source, ".specify/presets/factory-cycle", dirs_exist_ok=True)
 else:
-    source = pathlib.Path(args[-1])
-    shutil.copytree(source, ".specify/presets/factory-cycle", dirs_exist_ok=True)
+    sys.exit("comando inesperado: " + " ".join(args))
 """
 
 

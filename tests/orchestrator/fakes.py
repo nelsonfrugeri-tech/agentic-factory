@@ -43,6 +43,8 @@ from factory.contracts import (
     Event,
     EvidenceRecord,
     ExtraAccess,
+    FetchResult,
+    FetchStatus,
     Finding,
     Gates,
     HarnessInfo,
@@ -51,8 +53,11 @@ from factory.contracts import (
     LaunchMode,
     LaunchSpec,
     Lease,
+    Limit,
+    LimitKind,
     NextTasks,
     PersonAnswer,
+    ProjectCommands,
     Run,
     RunState,
     ScenarioStatus,
@@ -65,6 +70,7 @@ from factory.contracts import (
     TerminalRef,
     TerminalState,
     TokenUsage,
+    Toolchain,
     TransientError,
     TurnEnd,
     Verdict,
@@ -84,21 +90,17 @@ sys.path.insert(0, str(Path(__file__).parents[2]))  # como programa, a raiz não
 from tests.git.git_samples import commit, git
 
 FEATURE = "003-listar-itens"
+TABLE = """| Uso | Comando | Precisa de |
+|---|---|---|
+| test | `python3 bin/lista ver` | — |
+"""
 PLAN = Path(__file__).parents[1] / "documents" / "fixtures" / "feature"
 SECRET = "SEGREDO-123"
-CONFIG = """schema: 1
-language: python
-base_branch: main
-install: "uv sync"
-start: ""
-health: "lista --version"
-test: "uv run pytest"
-stop: ""
-checks: ["uv run ruff check"]
-lockfile: uv.lock
-coverage_artifact: coverage-json
-protected_paths: []
-delivery: {install: "", smoke: "", uninstall: ""}
+COMMANDS = """| Uso | Comando | Precisa de |
+|---|---|---|
+| install | `uv sync` | — |
+| test | `uv run pytest` | — |
+| check | `uv run ruff check` | — |
 """
 
 
@@ -172,7 +174,9 @@ class FakeHarness:
         self.disk = disk
 
     def probe(self) -> HarnessInfo:
-        raise AssertionError("não usado")
+        limits = tuple(LimitKind(item) for item in self.disk.read().get("harness_limits", []))
+        self.disk.effect("probe")
+        return HarnessInfo("claude-code", "1.0", True, True, ("sonnet",), ("high",), (), limits)
 
     def prepare(self, task: AgentTask, config_dir: Path) -> LaunchSpec:
         assert task.work_dir.is_dir()
@@ -434,6 +438,23 @@ class FakeVerifier:
         if word not in Decision or done[0].end is not TurnEnd.COMPLETED:
             return VerdictRecord(step_id, VerdictStatus.INVALID, f"saída ruim: {word}", None, None, "raw", now)
         decision = Decision(word)
+        self.disk.effect(
+            "context",
+            step=self._kind.value,
+            commands=[item.id for item in ctx.commands],
+            needs=[list(item.needs) for item in ctx.commands],
+            limits=list(ctx.limits),
+            accepted=list(ctx.accepted_limits),
+            reservations=list(ctx.reservations),
+            lockfile=ctx.lockfile,
+            cache=str(ctx.toolchain.cache) if ctx.toolchain else None,
+        )
+        criteria: tuple[CriterionEvidence, ...] = ()
+        if decision is Decision.LIMIT_SUSPECTED:
+            limit = None
+            if f"CMD-test-1@{ctx.shas.head}" in ctx.accepted_limits:  # a pessoa disse que é limite: só ressalva
+                decision, limit = Decision.RESERVATIONS, Limit(LimitKind.LOCAL_PORT, "aceito pela pessoa")
+            criteria = (suspected(ctx.shas.head, limit),)
         location = place or f"app-{ctx.run.round_no}.py"
         findings = (finding(location),) if decision is Decision.REJECT else ()
         sessions: tuple[SessionReading, ...] = ()
@@ -444,12 +465,22 @@ class FakeVerifier:
             sessions = (SessionReading(session, AgentRole.DEVELOPER, 5, SessionClass.ALERT, (3,), None),)
         verdict = Verdict(
             VERDICT_SCHEMA, self._kind, ctx.run.run_id, ctx.run.round_no, ctx.shas, decision,
-            f"resumo {word}", findings, (), sessions, GAPS.get(decision, ()),
+            f"resumo {word}", findings, (), sessions, GAPS.get(decision, ()), commands=criteria,
         )  # fmt: skip
         return VerdictRecord(step_id, VerdictStatus.VALID, None, verdict, verdict_sha256(verdict), "raw", now)
 
 
 GAPS = {Decision.RESERVATIONS: ("o teste que abre porta local",)}
+
+
+def suspected(head: str, limit: Limit | None) -> CriterionEvidence:
+    """O teste do projeto falhou com `operation not permitted`, sem o plano prever o limite."""
+    now = datetime.now(UTC)
+    record = EvidenceRecord("CMD-test-1/attempt-1.json", "a" * 64, head, ("uv", "run", "pytest"), now, now, 1, False)
+    reason = "possível limite do ambiente; a pessoa decide: operation not permitted"
+    return CriterionEvidence(
+        "test", "CMD-test-1", None, ScenarioStatus.BLOCKED, "sai com 0", "saiu com 1", reason, (record,), limit
+    )
 
 
 def finding(location: str) -> Finding:
@@ -461,14 +492,18 @@ def finding(location: str) -> Finding:
 
 
 class FakeGuards:
-    """Dependências, segredos, redação e histórico."""
+    """Dependências (a porta `Packages`, com a regra do uv), segredos, redação e histórico."""
 
     def __init__(self, disk: Disk) -> None:
         self.disk = disk
 
-    def check(self, lockfile: Path, base_lockfile: Path | None) -> DependencyReport:
-        content = lockfile.read_text()
-        assert base_lockfile is not None and base_lockfile.read_text() == "trava da base"
+    def limits(self, commands: ProjectCommands, files: Sequence[str]) -> tuple[Limit, ...]:
+        assert commands.install is not None and commands.install.argv == ("uv", "sync")
+        return ()
+
+    def check(self, program: str, files: Mapping[str, bytes], base: Mapping[str, bytes]) -> DependencyReport:
+        assert program == "uv" and base["uv.lock"] == b"trava da base"
+        content = files["uv.lock"].decode()
         state = self.disk.read()
         status = DependencyStatus.VIOLATION if content == "lock-bad" else DependencyStatus.APPROVED
         if state["packages_down"]:
@@ -476,6 +511,18 @@ class FakeGuards:
             status = DependencyStatus.UNVERIFIABLE
         digest = hashlib.sha256(content.encode()).hexdigest()
         return DependencyReport(status, {"pacote 1.0": ("falha conhecida",)}, digest)
+
+    def fetch(self, program: str, files: Mapping[str, bytes], store: Path) -> FetchResult:
+        return FetchResult(FetchStatus.READY, None, "m" * 64, "")  # o uv baixa pelo agente
+
+    def toolchain(self, programs: Sequence[str], deps: Path | None, cache: Path, online: bool) -> Toolchain:
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "marca").write_text("cache da etapa")
+        self.disk.effect("toolchain", cache=str(cache), online=online)
+        return Toolchain(tuple(programs), {"UV_CACHE_DIR": f"{cache}/uv"}, (), cache)
+
+    def lockfile(self, program: str) -> str | None:
+        return "uv.lock" if program == "uv" else None
 
     def scan_commits(self, repo: Path, shas: ShaPair) -> Sequence[Finding]:
         new = git(repo, "log", "--patch", "--format=%H", f"{shas.base}..{shas.head}")
@@ -637,7 +684,7 @@ class World:
             history=guards,
             clock=self.clock,
             verifiers=verifiers,
-            dependencies=guards,
+            packages=guards,
             secrets=guards,
             redactor=guards,
             access_rule=_access_rule,
@@ -711,11 +758,12 @@ def create(root: Path, gates: str = "auto", max_rounds: int = 5, **state: object
         )
     (root / "repo").mkdir()
     git(root / "repo", "init", "--quiet", "--initial-branch=main")
-    base = commit(root / "repo", {"app.py": "um\n", "factory.yml": CONFIG, "uv.lock": "trava da base"}, "início")
+    base = commit(root / "repo", {"app.py": "um\n", "uv.lock": "trava da base"}, "início")
     source = root / "repo" / "specs" / FEATURE  # solto, como a conversa o deixa
     source.mkdir(parents=True)
     for path in PLAN.iterdir():
-        (source / path.name).write_text(path.read_text().replace("max_rounds: 5", f"max_rounds: {max_rounds}"))
+        text = path.read_text().replace("max_rounds: 5", f"max_rounds: {max_rounds}")
+        (source / path.name).write_text(text.replace(TABLE, COMMANDS))
     world: dict[str, Any] = {
         "terminals": {}, "opened": 0, "script": {}, "answers": {}, "leaks": {}, "agent_ms": 60_000,
         "packages_down": 0, "history_down": False, "run_id": "",

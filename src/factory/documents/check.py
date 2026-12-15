@@ -16,6 +16,8 @@ from factory.contracts import (
 )
 from factory.documents import _markdown as md
 from factory.documents._reader import problem
+from factory.documents.commands import command_problems
+from factory.documents.risks import risk_problems
 from factory.documents.scenarios import load_scenarios
 from factory.documents.team_build import load_team_build
 
@@ -198,6 +200,8 @@ def _check_plan(text: str, team: TeamBuild | None, scenarios: tuple[Scenario, ..
     _check_estimate(text, team, out)
     _check_limits(text, team, out)
     _check_risks(text, scenarios, out)
+    out += command_problems(text)
+    out += risk_problems(text)
 
 
 def _check_estimate(text: str, team: TeamBuild | None, out: list[str]) -> None:

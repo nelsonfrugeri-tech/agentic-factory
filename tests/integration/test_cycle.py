@@ -27,7 +27,8 @@ def test_run_goes_from_the_plan_form_to_a_branch_the_person_can_merge(world: Wor
     run = world.work()
     assert run.state is RunState.UAT_GATE
     (gate,) = world.person.open_decisions(run.run_id)
-    assert str(world.orca.folder / f"{run.run_id}-build") in gate.context and "`lista ver`" in gate.context
+    assert str(world.orca.folder / f"{run.run_id}-build") in gate.context and "`python3 bin/lista ver`" in gate.context
+    assert "- CMD-test-1: passed, saiu com 0" in gate.context
     world.decide("aceitar")
     run = world.work()
     assert run.state is RunState.DELIVERED and run.shas is not None
@@ -38,8 +39,9 @@ def test_run_goes_from_the_plan_form_to_a_branch_the_person_can_merge(world: Wor
 
     delivery = world.call("run_status")["data"]["delivery"]
     assert (delivery["branch"], delivery["commit"]) == (run.branch, run.shas.head)
-    for expected in (f"`git merge {run.branch}`", f"recusa `git switch {run.branch}`", "`python3 bin/lista ver`"):
+    for expected in (f"`git merge {run.branch}`", f"recusa `git switch {run.branch}`"):
         assert expected in delivery["message"]
+    assert "não tem prova" not in delivery["message"]  # o tester-factory provou o comando confirmado (B-19)
 
 
 def test_the_delivery_message_tells_the_truth(world: World) -> None:

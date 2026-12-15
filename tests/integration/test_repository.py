@@ -5,35 +5,22 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
 import yaml
 
 from factory.contracts import INSTALL_COMMAND
-from factory.documents import load_factory_config
 
 ROOT = Path(__file__).parents[2]
-TEMPLATE = ROOT / "project-kit" / "factory-ci.yml"
 CI = ROOT / ".github" / "workflows" / "factory.yml"
 PAGES = ROOT / ".github" / "workflows" / "pages.yml"
 PINNED = re.compile(r"uses: (\S+@[0-9a-f]{40} # v\S+)")
 
 
-def test_factory_yml_is_valid_and_names_what_exists() -> None:
-    config = load_factory_config(ROOT / "factory.yml")
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert (ROOT / config.lockfile).is_file()
-    assert config.health.split()[2] in project["scripts"]
-    assert {config.delivery.install, config.delivery.smoke, config.delivery.uninstall} == {""}
-    assert {".github/**", "factory.yml"} <= set(config.protected_paths)
-
-
-def test_ci_uses_the_same_pinned_actions_and_permissions_as_the_template() -> None:
+def test_ci_uses_pinned_actions_and_no_permission_beyond_reading() -> None:
     text = CI.read_text(encoding="utf-8")
-    assert PINNED.findall(text) == PINNED.findall(TEMPLATE.read_text(encoding="utf-8"))
-    assert text.count("uses: ") == 3
+    assert len(PINNED.findall(text)) == text.count("uses: ") == 3
 
     ci = yaml.safe_load(text)
     assert ci["permissions"] == {}
@@ -45,13 +32,14 @@ def test_ci_uses_the_same_pinned_actions_and_permissions_as_the_template() -> No
     assert (upload["name"], upload["path"]) == ("coverage-json", "coverage.json")
 
 
-def test_ci_runs_every_check_of_factory_yml() -> None:
-    config = load_factory_config(ROOT / "factory.yml")
+def test_ci_runs_every_check_of_the_project() -> None:
+    """Sem `factory.yml` (spec 004, B-18): a lista é a mesma que o AGENTS.md pede antes de entregar."""
     text = CI.read_text(encoding="utf-8")
-    assert all(command in text for command in (config.install, *config.checks))
+    for command in ("uv sync --locked", "uv run mypy", "uv run ruff check", "uv run ruff format --check", "pytest"):
+        assert command in text
 
 
-@pytest.mark.parametrize("module", ["installer", "team-factory", "spec-factory", "project-kit", "src/factory"])
+@pytest.mark.parametrize("module", ["installer", "team-factory", "spec-factory", "src/factory"])
 def test_every_module_has_a_short_page(module: str) -> None:
     text = (ROOT / module / "README.md").read_text(encoding="utf-8")
     assert re.findall(r"^## (.+)$", text, re.MULTILINE) == ["O que é", "Onde fica", "Quem muda"]

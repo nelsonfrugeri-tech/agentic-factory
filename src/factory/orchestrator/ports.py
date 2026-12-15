@@ -10,12 +10,12 @@ from factory.contracts import (
     AccessKind,
     AccessStatus,
     Clock,
-    DependencyGuard,
     ExecutorRegistry,
     ExtraAccess,
     Harness,
     History,
     Orca,
+    Packages,
     Redactor,
     SecretScanner,
     StepName,
@@ -35,7 +35,7 @@ class Ports:
     history: History
     clock: Clock
     verifiers: Mapping[StepName, Verifier]
-    dependencies: DependencyGuard
+    packages: Packages
     secrets: SecretScanner
     redactor: Redactor
     access_rule: Callable[[AccessKind, str, Sequence[ExtraAccess]], AccessStatus]

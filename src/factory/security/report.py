@@ -73,6 +73,16 @@ _ANSWERS: Final = {
         "Não",
         "O trabalho parou. Um agente seguiu uma ordem que não veio de você. Veja a conversa marcada antes de decidir.",
     ),
+    Decision.RESERVATIONS: (
+        "wait",
+        "Sim, com ressalva",
+        "O que passou está abaixo; o que o ambiente não deixou provar também. O aceite final é sempre seu.",
+    ),
+    Decision.LIMIT_SUSPECTED: (
+        "wait",
+        "Depende de você",
+        "Um teste falhou com um sinal de limite do ambiente. Diga se é limite do ambiente ou defeito.",
+    ),
 }
 _INVALID: Final = ("wait", "Ainda não", "A verificação não deu um resultado confiável. A factory vai repetir a etapa.")
 _STATUS: Final = {

@@ -8,19 +8,25 @@ import shutil
 from pathlib import Path
 
 from factory.assets import kit_problems
-from factory.contracts import CLAUDE_MIN_VERSION, CheckItem, FactoryError
-from factory.documents import load_factory_config
+from factory.contracts import CLAUDE_MIN_VERSION, FACTORY_PRESET, CheckItem, FactoryError
 from factory.setup.claude_plugin import plugin_check
 from factory.setup.files import REINSTALL, read, sha256
 from factory.setup.harnesses import CLAUDE, find_program
 from factory.setup.langfuse import ENV_NAME, keys_accepted, langfuse_env, langfuse_running, start_command, ways_out
 from factory.setup.program import uv_path
-from factory.setup.project import CI_PATH, CONFIG_PATH, PRESETS_PATH, repository_root
+from factory.setup.project import repository_root
 from factory.setup.state import load_state
-from factory.setup.tools import GITLEAKS_VERSION, SPECIFY_VERSION, gitleaks_path, specify_ready
+from factory.setup.tools import (
+    GITLEAKS_VERSION,
+    GRAPHIFY_VERSION,
+    SPECIFY_VERSION,
+    gitleaks_path,
+    graphify_ready,
+    specify_ready,
+)
 
 ORCA_APP = Path("/Applications/Orca.app")
-PREPARE = 'Peça na conversa: "prepare este projeto".'
+ADOPT = 'Peça na conversa: "comece este projeto".'
 
 
 def machine_checks(home: Path, assets: Path) -> list[CheckItem]:
@@ -38,15 +44,11 @@ def project_checks(path: Path) -> list[CheckItem]:
         root = repository_root(path)
     except FactoryError as error:
         return [CheckItem("Projeto", False, str(error), "Abra a conversa na pasta de um projeto com Git.")]
-    items = [CheckItem("Projeto", True, str(root), None)]
-    try:
-        load_factory_config(root / CONFIG_PATH)
-        items.append(CheckItem(CONFIG_PATH, True, "válido", None))
-    except FactoryError as error:
-        items.append(CheckItem(CONFIG_PATH, False, str(error), PREPARE))
-    for name, relative in (("CI da factory", CI_PATH), ("spec-kit", PRESETS_PATH)):
-        items.append(_item(name, (root / relative).exists(), "presente", f"não achei {relative} aqui", PREPARE))
-    return items
+    adopted = (root / FACTORY_PRESET).is_file()
+    return [
+        CheckItem("Projeto", True, str(root), None),
+        _item("spec-kit", adopted, "presente", f"não achei {FACTORY_PRESET} aqui", ADOPT),
+    ]
 
 
 def claude_program() -> CheckItem:
@@ -98,6 +100,8 @@ def _home_checks(home: Path) -> list[CheckItem]:
     items.append(_item("uv", os.access(uv_path(home), os.X_OK), "pronto", "ausente", REINSTALL))
     ready = specify_ready(home)
     items.append(_item(f"spec-kit {SPECIFY_VERSION}", ready, "pronto", "ausente ou incompleto", REINSTALL))
+    mapper = graphify_ready(home)
+    items.append(_item(f"Graphify {GRAPHIFY_VERSION}", mapper, "pronto", "ausente ou incompleto", REINSTALL))
     return items
 
 

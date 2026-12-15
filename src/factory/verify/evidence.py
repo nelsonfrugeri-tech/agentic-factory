@@ -1,8 +1,9 @@
 """Confere `.factory-out/` do tester-factory e monta a evidência por critério.
 
-O código copia a pasta, recalcula todos os hashes na cópia e só confia no que a cópia prova. O que a conferência
-não prova: que o comando de fato rodou. Um registro forjado com hashes coerentes passaria; a repetição do cenário
-principal depois da entrega é a defesa contra isso.
+O código copia a pasta, recalcula todos os hashes na cópia e só confia no que a cópia prova. Cada registro também
+precisa casar com uma chamada do gravador na conversa gravada pelo harness (B-19, `documents/outcome.py`): sem isso, um
+registro forjado com hashes coerentes passaria. O status sai do registro, pelo código; o rótulo do agente só vale
+quando não há registro (`blocked` ou `not_run`, com motivo).
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ from factory.contracts import (
     ScenarioStatus,
     VerificationContext,
 )
+from factory.documents.commands import LIMIT_TEXT
+from factory.documents.outcome import Attempt, Classified, Outcome, RecorderCall, classify, proof_problem
 from factory.verify.verdict import Invalid
 
 OUT_DIR: Final = ".factory-out"
@@ -42,6 +45,8 @@ _ATTEMPT_FILE: Final = re.compile(r"attempt-([0-9]+)\.json")
 class Checked:
     criteria: tuple[CriterionEvidence, ...]
     gaps: tuple[str, ...]
+    outcomes: tuple[Outcome, ...] = ()
+    suspected: tuple[str, ...] = ()  # "id: linha da saída" de cada possível limite, para a pessoa ler
 
 
 def copy_evidence(worktree: Path, dest: Path) -> Path:
@@ -112,7 +117,10 @@ def _check_files(root: Path, entries: object) -> None:
             raise Invalid("hash de arquivo de evidência não confere")
 
 
-def _load_record(root: Path, rel: str, base: str, scenario: Scenario, head: str) -> EvidenceRecord:
+def _load_record(
+    root: Path, rel: str, base: str, scenario: Scenario, head: str, work_dir: Path
+) -> tuple[EvidenceRecord, str]:
+    """O registro e o trecho de saída que o gravador guardou, que só serve para achar o sinal de ambiente."""
     path = _inside(root, rel)
     data = _json_file(path)
     where = f"registro {rel}"
@@ -121,15 +129,25 @@ def _load_record(root: Path, rel: str, base: str, scenario: Scenario, head: str)
         raise Invalid(f"{where} não pertence a este cenário e tentativa")
     if data.get("sha") != head:
         raise Invalid(f"{where} foi gravado em outro SHA")
+    if not isinstance(data.get("cwd"), str) or Path(data["cwd"]).resolve() != work_dir.resolve():
+        raise Invalid(f"{where} rodou fora da pasta de trabalho")
     command, exit_code, timed_out = data.get("command"), data.get("exit_code"), data.get("timed_out")
+    spawn = data.get("spawn_error")
     if not (isinstance(command, list) and command and all(isinstance(c, str) for c in command)):
         raise Invalid(f"{where} sem comando")
     if not (isinstance(timed_out, bool) and (exit_code is None or type(exit_code) is int)):
         raise Invalid(f"{where} com saída ilegível")
+    if spawn is not None and not isinstance(spawn, str):
+        raise Invalid(f"{where} com erro de abertura ilegível")
+    output = []
     for stream in ("stdout", "stderr"):
-        _check_files(root, [data.get(stream)])
+        info = data.get(stream)
+        _check_files(root, [info])
+        if not isinstance(info, dict):  # _check_files já recusa; aqui só para o tipo
+            raise Invalid(f"registro sem {stream}")
+        output.append(_inside(root, info["path"]).read_text(encoding="utf-8", errors="replace")[-20_000:])
     _check_files(root, data.get("artifacts", []))
-    return EvidenceRecord(
+    record = EvidenceRecord(
         path=f"{base}/{rel}",
         sha256=_sha256(path),
         sha=head,
@@ -138,7 +156,32 @@ def _load_record(root: Path, rel: str, base: str, scenario: Scenario, head: str)
         ended_at=_moment(data.get("ended_at")),
         exit_code=exit_code,
         timed_out=timed_out,
+        spawn_error=spawn,
     )
+    return record, "\n".join(output)
+
+
+def load_attempts(
+    ctx: VerificationContext, root: Path, base: str, scenario: Scenario, listed: list[str], calls: list[RecorderCall]
+) -> tuple[Attempt, ...]:
+    """Os registros do cenário, cada um provado pela conversa gravada. Sem prova: Invalid."""
+    loaded = [_load_record(root, rel, base, scenario, ctx.shas.head, ctx.work_dir) for rel in sorted(listed)]
+    records = [record for record, _ in loaded]
+    confirmed = scenario.command or None  # sem comando confirmado, só não se compara o comando
+    problem = proof_problem(scenario.id, confirmed, records, calls, ctx.work_dir / OUT_DIR)
+    if problem is not None:
+        raise Invalid(problem)
+    return tuple(Attempt(record, output) for record, output in loaded)
+
+
+def judge(ctx: VerificationContext, scenario: Scenario, attempts: tuple[Attempt, ...]) -> Classified:
+    active = {kind: LIMIT_TEXT[kind] for kind in ctx.limits}
+    accepted = f"{scenario.id}@{ctx.shas.head}" in ctx.accepted_limits
+    return classify(scenario, attempts, active, accepted)
+
+
+def attempt_files(root: Path, scenario_id: str) -> list[str]:
+    return [f"{scenario_id}/attempt-{n}.json" for n in _attempts_on_disk(root, scenario_id)]
 
 
 def _attempts_on_disk(root: Path, scenario_id: str) -> list[int]:
@@ -182,33 +225,48 @@ def _listed(scenario: Scenario, entry: dict[str, Any]) -> list[str]:
 
 
 def _check_scenario(
-    ctx: VerificationContext, root: Path, base: str, scenario: Scenario, entry: dict[str, Any], redactor: Redactor
-) -> CriterionEvidence:
-    status = _status(entry.get("status"))
+    ctx: VerificationContext,
+    root: Path,
+    base: str,
+    scenario: Scenario,
+    entry: dict[str, Any],
+    redactor: Redactor,
+    calls: list[RecorderCall],
+) -> tuple[CriterionEvidence, Classified]:
+    said = _status(entry.get("status"))
     if entry.get("expected") != scenario.expected:
         raise Invalid(f"{scenario.id}: expected difere do cenário aprovado")
     listed = _listed(scenario, entry)
     _check_attempts(root, scenario, listed)
     reason = entry.get("reason")
-    if status in (ScenarioStatus.BLOCKED, ScenarioStatus.NOT_RUN):
-        reason = _text(reason, f"{scenario.id}: motivo")
-    if status in (ScenarioStatus.PASSED, ScenarioStatus.FAILED) and not listed:
-        raise Invalid(f"{scenario.id}: {status.value} sem registro")
-    if status is ScenarioStatus.NOT_RUN and listed:
+    if said in (ScenarioStatus.PASSED, ScenarioStatus.FAILED) and not listed:
+        raise Invalid(f"{scenario.id}: {said.value} sem registro")
+    if said is ScenarioStatus.NOT_RUN and listed:
         raise Invalid(f"{scenario.id}: not_run com registro")
-    records = tuple(_load_record(root, r, base, scenario, ctx.shas.head) for r in sorted(listed))
-    if status is ScenarioStatus.PASSED and any(r.timed_out or r.exit_code != scenario.expect_exit for r in records):
-        raise Invalid(f"{scenario.id}: passed, mas um registro tem outra saída ou estourou o tempo")
-    return CriterionEvidence(
+    attempts = load_attempts(ctx, root, base, scenario, listed, calls)
+    found = judge(ctx, scenario, attempts)
+    status, limit = found.status, found.limit
+    if found.outcome is Outcome.NOT_RUN:  # sem registro: vale o que o agente disse, com motivo
+        status = said
+        reason = _text(reason, f"{scenario.id}: motivo")
+    elif found.outcome is Outcome.SUSPECTED:
+        reason = f"possível limite do ambiente; a pessoa decide: {found.signal}"
+    elif found.outcome is Outcome.KNOWN_LIMIT and limit is not None:
+        reason = limit.detail
+    observed = _text(entry.get("observed"), f"{scenario.id}: observed")
+    clean = redactor.redact(reason) if isinstance(reason, str) and reason.strip() else None
+    evidence = CriterionEvidence(
         criterion=scenario.criterion,
         scenario_id=scenario.id,
         producer=AgentRole.TESTER,
         status=status,
         expected=scenario.expected,
-        observed=redactor.redact(_text(entry.get("observed"), f"{scenario.id}: observed")),
-        reason=redactor.redact(reason) if isinstance(reason, str) and reason.strip() else None,
-        records=records,
+        observed=redactor.redact(observed),
+        reason=clean,
+        records=tuple(item.record for item in attempts),
+        limit=limit,
     )
+    return evidence, found
 
 
 def _results(report: dict[str, Any], known: set[str]) -> dict[str, dict[str, Any]]:
@@ -234,7 +292,9 @@ def _gaps(report: dict[str, Any], redactor: Redactor) -> tuple[str, ...]:
     return tuple(redactor.redact(g if isinstance(g, str) else json.dumps(g, ensure_ascii=False))[:300] for g in gaps)
 
 
-def check_report(ctx: VerificationContext, root: Path, base: str, redactor: Redactor) -> Checked:
+def check_report(
+    ctx: VerificationContext, root: Path, base: str, redactor: Redactor, calls: list[RecorderCall] | None = None
+) -> Checked:
     """`root` é a cópia de `.factory-out/`; `base` é o caminho dela relativo à pasta de evidência do run."""
     report = _json_file(root / "report.json")
     if set(report) - _REPORT_KEYS:
@@ -249,15 +309,30 @@ def check_report(ctx: VerificationContext, root: Path, base: str, redactor: Reda
     by_id = _results(report, {s.id for s in ctx.scenarios})
     if missing := [s.id for s in acceptance if s.id not in by_id]:
         raise Invalid(f"cenário ausente do relatório: {', '.join(missing[:5])}")
-    criteria = tuple(_check_scenario(ctx, root, base, s, by_id[s.id], redactor) for s in acceptance)
-    _check_dependencies(acceptance, criteria)
-    return Checked(criteria=criteria, gaps=_gaps(report, redactor))
+    pairs = [_check_scenario(ctx, root, base, s, by_id[s.id], redactor, calls or []) for s in acceptance]
+    criteria, outcomes = _check_dependencies(acceptance, pairs)
+    suspected = tuple(
+        f"{c.scenario_id}: {found.signal}" for c, found in pairs if found.outcome is Outcome.SUSPECTED and found.signal
+    )
+    return Checked(criteria=criteria, gaps=_gaps(report, redactor), outcomes=outcomes, suspected=suspected)
 
 
-def _check_dependencies(scenarios: list[Scenario], criteria: tuple[CriterionEvidence, ...]) -> None:
-    status = {c.scenario_id: c.status for c in criteria}
-    for s in scenarios:
-        if status[s.id] is ScenarioStatus.PASSED and any(
-            status.get(d) is not ScenarioStatus.PASSED for d in s.depends_on
-        ):
-            raise Invalid(f"{s.id}: passed, mas depende de cenário que não passou")
+def _check_dependencies(
+    scenarios: list[Scenario], pairs: list[tuple[CriterionEvidence, Classified]]
+) -> tuple[tuple[CriterionEvidence, ...], tuple[Outcome, ...]]:
+    """Cenário que passou, mas depende de outro que não passou, não prova nada: fica `blocked`, sem conclusão."""
+    status = {c.scenario_id: c.status for c, _ in pairs}
+    criteria, outcomes = [], []
+    for s, (c, found) in zip(scenarios, pairs, strict=True):
+        late = [d for d in s.depends_on if status.get(d) is not ScenarioStatus.PASSED]
+        if c.status is ScenarioStatus.PASSED and late:
+            c = CriterionEvidence(
+                c.criterion, c.scenario_id, c.producer, ScenarioStatus.BLOCKED, c.expected, c.observed,
+                f"depende de {', '.join(late)}, que não passou", c.records, None,
+            )  # fmt: skip
+            criteria.append(c)
+            outcomes.append(Outcome.NOT_RUN)
+            continue
+        criteria.append(c)
+        outcomes.append(found.outcome)
+    return tuple(criteria), tuple(outcomes)

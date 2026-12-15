@@ -41,6 +41,7 @@ from factory.contracts import (
     TerminalState,
     TurnEnd,
 )
+from factory.orchestrator import texts
 from factory.orchestrator.decide import active_ms
 from factory.orchestrator.folder import slug, task_from, write_private
 from factory.orchestrator.session import Session
@@ -142,8 +143,14 @@ class Agents:
         )
 
     def start(self, task: AgentTask, sha: str) -> None:
-        """Grava a etapa e abre o agente. Repetir depois de uma queda continua do ponto em que parou."""
+        """Grava a etapa e abre o agente. Repetir depois de uma queda continua do ponto em que parou.
+
+        É o único lugar que abre agente: todo pedido novo começa pelo objetivo e pelos comandos confirmados (B-06).
+        """
         self._check_kit()  # antes de gravar: o pedido já leva o texto do papel
+        if not task.resume:
+            run = self.s.run
+            task = replace(task, prompt=f"{texts.header(run.goal, self.s.tools.commands(run))}\n{task.prompt}")
         run_id, name, round_no, attempt, item = task.step_id.split("/", 4)
         self._save_launch(task, 0)
         step = Step(

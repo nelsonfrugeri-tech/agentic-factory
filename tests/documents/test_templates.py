@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -99,6 +100,7 @@ RISK_ROW = (
 def _plan_with(feature: Path, block: str) -> None:
     path = feature / "plan.md"
     text = path.read_text(encoding="utf-8")
+    text = text.replace("### Riscos assumidos\n\nNenhum.\n", "")  # o plano de exemplo já traz o bloco vazio
     path.write_text(text.replace("\n## Segurança", f"\n{block}\n## Segurança", 1), encoding="utf-8")
 
 
@@ -229,3 +231,52 @@ def test_the_preset_only_adds_to_the_official_spec_kit_tree(repo: Path, tmp_path
     assert {p for p in trees["preset"] - trees["plain"] if not p.startswith(".specify/presets/")} == set()
     assert ".specify/templates/checklist-template.md" in trees["preset"]
     assert ".claude/skills/speckit-implement/SKILL.md" in trees["preset"]
+
+
+# --------------------------------------------------------------------------- comandos do plano e caminho curto
+
+COMMAND_COLUMNS = ["Uso", "Comando", "Precisa de"]
+
+
+def _raw_rows(text: str, title: str) -> list[list[str]]:
+    """Linhas da tabela, do texto cru: `md.section` tira o que está entre crases, e o comando fica lá."""
+    body = text.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
+    return md.table_rows(body)
+
+
+def test_plan_template_has_the_commands_table_with_the_exact_columns(repo: Path) -> None:
+    text = (repo / PRESET / "templates" / "plan-template.md").read_text(encoding="utf-8")
+    rows = _raw_rows(text, "Ambiente e verificação")
+    assert rows[0] == COMMAND_COLUMNS
+    assert [row[0] for row in rows[1:]] == ["install", "test", "check"]
+    assert all(row[1].startswith("`") and row[1].endswith("`") for row in rows[1:])
+    assert "`Nenhum.`" in text.split("## Ambiente e verificação", 1)[1].split("\n## ", 1)[0]
+
+
+def test_plan_command_points_at_the_commands_table(repo: Path) -> None:
+    command = _flat(repo / PRESET / "commands" / "speckit.plan.md")
+    assert "the template table (`Uso`, `Comando`, `Precisa de`)" in command
+    assert "marked `proposta`" not in command
+
+
+def test_a_plan_with_the_commands_table_still_passes_the_reader(feature: Path, harness: HarnessInfo) -> None:
+    rows = ["| install | `uv sync --frozen` | uv |", "| test | `uv run pytest -q` | uv |"]
+    body = "| Uso | Comando | Precisa de |\n|---|---|---|\n" + "\n".join(rows) + "\n"
+    path = feature / "plan.md"
+    text = path.read_text(encoding="utf-8")
+    start = text.index("## Ambiente e verificação")
+    end = text.index("## Riscos\n")
+    path.write_text(text[:start] + f"## Ambiente e verificação\n\n{body}\n" + text[end:], encoding="utf-8")
+    assert check_feature(feature, [harness]) == ()
+
+
+def test_a_short_spec_with_nenhuma_in_the_empty_sections_passes_the_same_check(
+    feature: Path, harness: HarnessInfo, edit: Callable[[Path, str, str], None]
+) -> None:
+    """B-05: o caminho curto não tem tool nem flag. A spec curta passa pelo mesmo `check_feature`."""
+    spec = feature / "spec.md"
+    edit(spec, "- Nenhum comando lê ou grava fora da pasta de dados.", "Nenhuma.")
+    edit(spec, "- Editar ou apagar itens.", "Nenhuma.")
+    note = "- Fato: o comando `lista add` já grava um item por linha em `dados/itens.txt`; ver `src/lista/cli.py`."
+    edit(spec, note, "Nenhuma.")
+    assert check_feature(feature, [harness]) == ()

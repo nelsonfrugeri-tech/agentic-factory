@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from factory.assets import assets_dir
 from factory.contracts import (
     AgentChoice,
     AgentOutcome,
@@ -18,12 +21,14 @@ from factory.contracts import (
     Scenario,
     ScenarioKind,
     ShaPair,
+    ShellRun,
     StepMeasurement,
     StepName,
     TokenUsage,
     TurnEnd,
     VerificationContext,
 )
+from factory.documents.commands import recorder_python
 
 HEAD = "3f1c9a7e5b2d4f6081a3c5e7092b4d6f8e1a3c5b"
 BASE = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
@@ -173,6 +178,7 @@ def write_attempt(
     exit_code: int | None = 0,
     timed_out: bool = False,
     stdout: str = "ok\n",
+    command: tuple[str, ...] = ("app", "runs"),
 ) -> str:
     """Grava um registro no formato do `record_scenario.py` da skill acceptance-testing. Devolve o caminho relativo."""
     folder = out / sid
@@ -185,7 +191,7 @@ def write_attempt(
             "sha256": sha256_text(text), "chars": len(text),
         }  # fmt: skip
     record = {
-        "schema": 1, "scenario_id": sid, "attempt": n, "sha": sha, "command": ["app", "runs"], "cwd": "/work/wt",
+        "schema": 1, "scenario_id": sid, "attempt": n, "sha": sha, "command": list(command), "cwd": str(out.parent),
         "started_at": "2026-12-12T14:05:00.000+00:00", "ended_at": "2026-12-12T14:05:01.200+00:00", "duration_s": 1.2,
         "exit_code": exit_code, "timed_out": timed_out, "spawn_error": None, "capture_truncated": False,
         **streams, "artifacts": [], "redactions": 0,
@@ -200,8 +206,39 @@ def result(sid: str, status: str, expected: str, records: list[str], **changes: 
     return {**base, **changes}
 
 
+CMD_TEST = Scenario(
+    "CMD-test-1",
+    "test",
+    ScenarioKind.COMMAND,
+    "comando confirmado",
+    "rodar",
+    "sai com 0",
+    0,
+    (),
+    False,
+    ("app", "test"),
+)
+
+
+def recorder_line(sid: str, command: Sequence[str]) -> str:
+    """A linha que o prompt do tester-factory manda rodar, como o harness a grava."""
+    recorder = assets_dir() / "team-factory/skills/acceptance-testing/scripts/record_scenario.py"
+    return shlex.join([recorder_python(), str(recorder), "--id", sid, "--out-dir", ".factory-out", "--", *command])
+
+
+def conversation(out: Path) -> tuple[ShellRun, ...]:
+    """O que a conversa gravada mostraria se cada registro em disco tivesse sido feito pelo gravador."""
+    runs = []
+    for path in sorted(out.glob("*/attempt-*.json")):
+        data = json.loads(path.read_text())
+        answer = {"record": str(path), "exit_code": data["exit_code"], "timed_out": data["timed_out"],
+                  "attempt": data["attempt"]}  # fmt: skip
+        runs.append(ShellRun(recorder_line(data["scenario_id"], data["command"]), json.dumps(answer), False))
+    return tuple(runs)
+
+
 class OutWorld:
-    """Worktree do tester-factory com `.factory-out/` completo e aprovado: S-01 e S-02 passaram."""
+    """Worktree do tester-factory com `.factory-out/` completo e aprovado: S-01, S-02 e o comando de teste passaram."""
 
     def __init__(self, world: World, sha: str = HEAD) -> None:
         self.world = world
@@ -219,9 +256,13 @@ class OutWorld:
                 result("S-02", "passed", s2.expected, [write_attempt(self.out, "S-02", 1, sha=sha, exit_code=2)]),
             ],
         }  # fmt: skip
+        write_attempt(self.out, "CMD-test-1", 1, sha=sha, command=CMD_TEST.command)
+
+    def runs(self) -> tuple[ShellRun, ...]:
+        return conversation(self.out)
 
     def save(self) -> None:
         (self.out / "report.json").write_text(json.dumps(self.report, indent=2))
 
     def ctx(self, **changes: Any) -> VerificationContext:
-        return self.world.ctx(work_dir=self.wt, **changes)
+        return self.world.ctx(work_dir=self.wt, **({"commands": (CMD_TEST,)} | changes))

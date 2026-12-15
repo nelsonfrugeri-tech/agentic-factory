@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from factory.adapters import ClaudeCodeHarness, LangfuseHistory, OrcaCli, SystemClock
-from factory.contracts import Harness, PermanentError, Redactor, StepName
+from factory.contracts import Clock, DependencyGuard, Harness, Packages, PermanentError, Redactor, StepName
 from factory.guards import TextRedactor
 from factory.registry import open_agent_registry, open_executor_registry, open_person_registry
 
@@ -134,7 +134,7 @@ def executor_ports(home: Path, assets: Path) -> Ports:
             StepName.TEST: TestVerifier(assets, redactor),
             StepName.SECURITY: SecurityVerifier(assets, secrets, redactor, (sys.executable, "-m", "bandit")),
         },
-        dependencies=LockfileGuard(policy, parts.clock),
+        packages=_packages(LockfileGuard(policy, parts.clock), parts.clock),
         secrets=secrets,
         redactor=redactor,
         access_rule=access_rule(policy),
@@ -156,6 +156,17 @@ def conduct_run(home: Path, assets: Path, run_id: str) -> None:
         log.exception("o executor parou")
         raise PermanentError(ports.redactor.redact(f"o executor parou: {error}")) from error
     log.info("executor encerrado")
+
+
+def _packages(lockfiles: DependencyGuard, clock: Clock) -> Packages:
+    from factory.guards.packages import UV_LOCK, PackageGuard
+
+    class Guard(PackageGuard):
+        def lockfile(self, program: str) -> str | None:
+            """Só o uv tem a regra que confere o arquivo inteiro: o reviewer-factory não o recebe."""
+            return UV_LOCK if program == "uv" else None
+
+    return Guard(lockfiles, clock)
 
 
 class _Hidden(logging.Formatter):

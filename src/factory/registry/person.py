@@ -145,6 +145,26 @@ class SqlitePersonRegistry(Reader):
             )
         return self._existing(run_id)
 
+    def set_goal(self, run_id: str, goal: str) -> Run:
+        if not goal.strip() or "\n" in goal or "\r" in goal:
+            raise InvalidContractError("o objetivo é uma frase, em uma linha")
+        with self._db.write():
+            run = self._existing(run_id)
+            if run.state is not RunState.DRAFT or run.plan is not None:  # o plano aprovado congela o objetivo
+                raise InvalidContractError("o objetivo só muda enquanto o plano não foi aprovado")
+            self._db.execute(
+                "UPDATE runs SET goal = ?, updated_at = ? WHERE run_id = ?", goal.strip(), self._db.now(), run_id
+            )
+        return self._existing(run_id)
+
+    def draft_of(self, project_id: str) -> Run | None:
+        row = self._db.maybe_one(
+            "SELECT run_id FROM runs WHERE project_id = ? AND state = 'draft' ORDER BY created_at DESC, rowid DESC"
+            " LIMIT 1",
+            project_id,
+        )
+        return None if row is None else self.get_run(row[0])
+
     def open_plan_decision(self, run_id: str, plan: PlanSnapshot) -> PendingDecision:
         # Os gates ficam fora do assunto: a pessoa os escolhe no mesmo form em que aprova.
         subject = sha256(dump(replace(plan, gates=Gates())))

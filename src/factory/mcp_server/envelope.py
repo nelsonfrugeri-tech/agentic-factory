@@ -23,6 +23,7 @@ from factory.contracts import (
     ErrorCode,
     FactoryError,
     InvalidContractError,
+    NextStep,
     StaleShaError,
     TransientError,
     UnknownOutcomeError,
@@ -36,12 +37,18 @@ _LOG: Final = logging.getLogger(__name__)
 
 
 class ToolFailure(ToolError):
-    """Recusa prevista. A mensagem diz o que houve e o que a pessoa pode fazer."""
+    """Recusa prevista. A mensagem diz o que houve e o que a pessoa pode fazer.
 
-    def __init__(self, code: ErrorCode, message: str, *, retryable: bool = False) -> None:
+    `next_step` vai junto quando o projeto está em outra etapa: a skill lê o código e vai para lá.
+    """
+
+    def __init__(
+        self, code: ErrorCode, message: str, *, retryable: bool = False, next_step: NextStep | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.retryable = retryable
+        self.next_step = next_step
 
 
 class FactoryServer(MCPServer[Any]):
@@ -123,7 +130,9 @@ def _explain(error: ToolError) -> ToolFailure:
 
 
 def failed(failure: ToolFailure) -> CallToolResult:
-    error = {"code": failure.code.value, "message": str(failure), "retryable": failure.retryable}
+    error: Data = {"code": failure.code.value, "message": str(failure), "retryable": failure.retryable}
+    if failure.next_step is not None:
+        error["next_step"] = failure.next_step.value
     body: Data = {"ok": False, "error": error}
     text = TextContent(type="text", text=json.dumps(body, ensure_ascii=False))
     return CallToolResult(content=[text], structured_content=body, is_error=True)

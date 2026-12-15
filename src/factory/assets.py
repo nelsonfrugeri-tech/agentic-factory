@@ -15,7 +15,7 @@ KIT: Final = "factory/_assets/team-factory"
 
 
 def assets_dir() -> Path:
-    """Pasta com team-factory/, spec-factory/, project-kit/, defaults/ e infra/."""
+    """Pasta com team-factory/, spec-factory/, defaults/ e infra/."""
     here = Path(__file__).resolve().parent
     packaged = here / "_assets"
     return packaged if packaged.is_dir() else here.parents[1]

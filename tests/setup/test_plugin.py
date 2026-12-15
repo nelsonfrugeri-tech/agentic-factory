@@ -55,7 +55,8 @@ def test_install_registers_the_plugin_in_order_and_shows_it_before(person, capsy
         "args": ["mcp"],
         "env": {"FACTORY_HOME": str(person.factory)},
     }
-    assert [path.name for path in (person.plugin / "agentic-factory" / "agents").iterdir()] == ["architect-factory.md"]
+    agents = sorted(path.name for path in (person.plugin / "agentic-factory" / "agents").iterdir())
+    assert agents == ["architect-factory.md", "builder-factory.md"]
     assert not (person.home / ".claude.json").exists()
 
 

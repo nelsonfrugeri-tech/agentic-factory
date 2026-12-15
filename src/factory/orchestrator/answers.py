@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, replace
-from typing import Final
+from typing import Any, Final
 
 from factory.contracts import (
     TERMINAL_STATES,
@@ -31,6 +31,8 @@ from factory.orchestrator.decide import (
     END,
     GATES,
     GRANT,
+    IS_DEFECT,
+    IS_LIMIT,
     RETRY,
     destination,
     digest,
@@ -149,9 +151,20 @@ class Answers:
             self._fresh_round()
         elif option == CHECK_AGAIN or (kind is DecisionKind.UNFORESEEN and option == RETRY):
             self._fresh_round()
+        elif kind is DecisionKind.ENVIRONMENT_LIMIT and option == IS_LIMIT:
+            self._grant("limits", self._suspected(answer)["keys"])  # só estes cenários, só este SHA
+            self._fresh_round()
+        elif kind is DecisionKind.ENVIRONMENT_LIMIT and option == IS_DEFECT:
+            text = self._suspected(answer)["text"]
+            self.s.handoff(f"A pessoa leu a falha e disse que é defeito, e não limite do ambiente. Corrija:\n{text}")
         if to is RunState.BUILDING:
             self._tell_developer(kind, comment)
         self.s.go(RunEvent.PERSON_ANSWERED, to, f"A pessoa escolheu {option}.")
+
+    def _suspected(self, answer: PersonAnswer) -> dict[str, Any]:
+        asked = (self.s.folder.load("asked") or {}).get(answer.subject_sha256)
+        found = self.s.folder.load(f"suspected/{asked}") if asked else None
+        return found or {"keys": [], "text": ""}
 
     def _give_up(self, event: RunEvent, to: RunState, reason: str) -> None:
         """Limpa antes da transição: até ela, a conversa religa um executor que morra no meio."""

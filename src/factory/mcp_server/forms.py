@@ -7,12 +7,14 @@ from mcp.server.elicitation import AcceptedElicitation, render_elicitation_schem
 from mcp.server.mcpserver import Context, Elicit
 from pydantic import BaseModel, Field, StrictBool, create_model
 
-from factory.contracts import DecisionKind, ErrorCode, GateMode, PendingDecision, PreparationPlan, TeamBuild
+from factory.contracts import AdoptionPlan, DecisionKind, ErrorCode, GateMode, PendingDecision, TeamBuild
 from factory.mcp_server.envelope import ToolFailure, clean
 from factory.mcp_server.hooks import FormRequest
 
 LATER: Final = "decidir depois"
 CODE_LENGTH: Final = 12
+# B-27: só programa em que o form já foi provado aprova algo. Nome que o programa informa ao abrir a conexão.
+PROVEN_CLIENTS: Final = frozenset({"claude-code"})
 
 type HookCheck = Callable[[FormRequest], str | None]
 
@@ -30,33 +32,48 @@ class ConfirmPlan(BaseModel):
     )
 
 
-class ConfirmPreparation(BaseModel):
-    aplicar: StrictBool = Field(False, title="Pode criar a branch com estes arquivos")
-
-
 class ConfirmCancel(BaseModel):
     encerrar: StrictBool = Field(False, title="Encerrar este run. O que já foi feito fica na branch dele")
 
 
+def confirm(name: str, title: str) -> type[BaseModel]:
+    """Um form de uma caixa só, desmarcada. Cada assunto tem a sua classe: a resposta de um não serve a outro."""
+    return create_model(name, confirmar=(StrictBool, Field(False, title=title)))
+
+
+ConfirmGit: Final = confirm("ConfirmGit", "Pode iniciar o Git nesta pasta com um primeiro commit vazio")
+ConfirmAdoption: Final = confirm("ConfirmAdoption", "Pode criar a branch de adoção com estes arquivos")
+ConfirmConstitution: Final = confirm("ConfirmConstitution", "Aprovo esta constitution, como está em commit")
+
+
 def ask(ctx: Context[Any, Any], check: HookCheck, message: str, form: type[BaseModel]) -> Elicit[Any]:
-    """Só devolve o form quando o programa sabe mostrá-lo e nenhum hook responderia no lugar da pessoa."""
+    """Só devolve o form quando o programa sabe mostrá-lo, já foi provado e nenhum hook responderia pela pessoa."""
     capabilities = ctx.client_capabilities
     elicitation = capabilities.elicitation if capabilities else None
     if elicitation is None or (elicitation.form is None and elicitation.url is not None):
         raise ToolFailure(
             ErrorCode.FORM_UNAVAILABLE,
             "Este programa não mostra formulários, e só um formulário vale como resposta. Nada mudou. Abra esta "
-            "conversa no Claude Code ou no Codex, no terminal.",
+            "conversa no Claude Code, no terminal.",
         )
-    if "codex" not in client_name(ctx).lower():
-        request = FormRequest(message, render_elicitation_schema(form), form().model_dump())
-        if found := check(request):
-            raise ToolFailure(
-                ErrorCode.FORM_HOOK_FOUND,
-                f"Não abri o formulário: um hook do Claude Code pode responder no seu lugar. Ele está em {found}. "
-                "Remova ou ajuste o hook `Elicitation` ou `ElicitationResult` e peça de novo. Nada mudou.",
-            )
+    if client_name(ctx) not in PROVEN_CLIENTS:
+        raise ToolFailure(
+            ErrorCode.FORM_UNAVAILABLE,
+            "Os formulários da factory ainda não foram provados neste programa, e só um formulário vale como "
+            "resposta. Nada mudou. Abra esta conversa no Claude Code, no terminal.",
+        )
+    request = FormRequest(message, render_elicitation_schema(form), form().model_dump())
+    if found := check(request):
+        raise ToolFailure(
+            ErrorCode.FORM_HOOK_FOUND,
+            f"Não abri o formulário: um hook do Claude Code pode responder no seu lugar. Ele está em {found}. "
+            "Remova ou ajuste o hook `Elicitation` ou `ElicitationResult` e peça de novo. Nada mudou.",
+        )
     return Elicit(message, form)
+
+
+def confirmed(answer: object, form: type[BaseModel]) -> bool:
+    return accepted(answer, form).model_dump().get("confirmar") is True
 
 
 def accepted[T: BaseModel](answer: object, form: type[T]) -> T:
@@ -105,20 +122,51 @@ def plan_message(feature: str, folder: str, team: TeamBuild, subject_sha256: str
     return clean("\n".join(lines), limit=8000)
 
 
-def preparation_message(plan: PreparationPlan, subject_sha256: str) -> str:
-    files = [f"- {item.path}" + (" (substitui o que existe)" if item.replaces else "") for item in plan.files]
+def git_message(folder: str, subject_sha256: str) -> str:
     lines = [
-        f"Preparar {plan.project_path}",
+        f"Iniciar o Git em {folder}",
         "",
-        f"Uma branch local nova, {plan.branch}, a partir de {plan.base_branch}, com estes arquivos:",
-        *files,
+        "A factory roda `git init` e grava um primeiro commit vazio, na branch main.",
+        "Nenhum arquivo seu entra nesse commit: eles continuam na pasta, como estão, fora do Git.",
+        "",
+        f"Código deste pedido: {code(subject_sha256)}",
+    ]
+    return clean("\n".join(lines), limit=8000)
+
+
+def adoption_message(plan: AdoptionPlan, diff_file: str, subject_sha256: str) -> str:
+    groups: dict[str, int] = {}
+    for path in plan.files:
+        top = "/".join(path.split("/")[:3]) if path.startswith(".claude/") else "/".join(path.split("/")[:2])
+        groups[top] = groups.get(top, 0) + 1
+    shown = [f"- {name} ({count} arquivo{'s' if count > 1 else ''})" for name, count in sorted(groups.items())]
+    kept = [f"- {path}" for path in sorted(plan.different)]
+    lines = [
+        f"Adotar o spec-kit em {plan.project_path}",
+        "",
+        f"Uma branch local nova, {plan.branch}, a partir de {plan.base_branch}, só com arquivos novos:",
+        *shown,
+        "",
+        "Já existem e ficam como estão (a diferença está em " + diff_file + "):"
+        if kept
+        else "Nenhum arquivo seu muda.",
+        *kept,
         "",
         f"A sua pasta e a {plan.base_branch} não mudam. Você junta a branch quando quiser.",
         "",
-        "Fica como está:",
-        *([f"- {path}" for path in plan.kept] or ["- nada a citar"]),
-        "",
         f"Código deste pedido: {code(subject_sha256)}",
+    ]
+    return clean("\n".join(lines), limit=8000)
+
+
+def constitution_message(branch: str, base_sha: str, subject_sha256: str) -> str:
+    lines = [
+        "Aprovar a constitution do projeto",
+        "",
+        f"O arquivo .specify/memory/constitution.md como está em commit na {branch} ({base_sha[:12]}).",
+        "Depois do sim, mudar esse arquivo pede uma aprovação nova.",
+        "",
+        f"Código deste arquivo: {code(subject_sha256)}",
     ]
     return clean("\n".join(lines), limit=8000)
 

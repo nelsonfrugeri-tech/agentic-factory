@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -116,3 +117,30 @@ def test_cancelar_rascunho_exige_resposta(world: World) -> None:
     assert [answer.option for answer in world.executor.take_answers(lease)] == ["encerrar"]
     world.executor.transition(lease, RunState.DRAFT, RunEvent.CANCEL_CONFIRMED, RunState.CANCELLED, None)
     assert world.executor.take_answers(lease) == []
+
+
+def test_o_objetivo_do_rascunho_pode_mudar_e_so_nele(world: World) -> None:
+    run = world.draft()
+    world.clock.time += timedelta(minutes=5)
+    changed = world.person.set_goal(run.run_id, "  listar os runs por projeto ")
+    assert (changed.goal, changed.updated_at) == ("listar os runs por projeto", world.clock.time)
+    assert world.person.get_run(run.run_id) == changed
+    for goal in ("", "   ", "duas\nlinhas"):
+        with pytest.raises(InvalidContractError):
+            world.person.set_goal(run.run_id, goal)
+    world.approve(run.run_id)
+    with pytest.raises(InvalidContractError):
+        world.person.set_goal(run.run_id, "outro")
+    assert world.person.get_run(run.run_id).goal == "listar os runs por projeto"
+
+
+def test_o_rascunho_do_projeto_e_o_mais_novo(world: World) -> None:
+    first = world.draft("003-a")
+    assert world.person.draft_of(first.project_id) == first
+    world.clock.time += timedelta(minutes=1)
+    second = world.draft("004-b")
+    assert world.person.draft_of(first.project_id) == second
+    assert world.person.draft_of("p-outro") is None
+    world.approve(second.run_id)  # aprovado e ainda não começou: continua o rascunho do projeto, agora com plano
+    found = world.person.draft_of(first.project_id)
+    assert found is not None and found.run_id == second.run_id and found.plan is not None

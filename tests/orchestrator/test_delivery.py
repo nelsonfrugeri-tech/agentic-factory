@@ -64,13 +64,13 @@ def test_a_entrega_diz_o_que_nao_foi_verificado(make: Make) -> None:
     uat(world)
     missing = "\n".join(delivery(world)["not_verified"])
     assert "tester-factory: o teste que abre porta local" in missing
-    assert "`uv run pytest`" in missing and "`uv run ruff check`" in missing  # ninguém prova isto até o commit 4.3
+    assert missing.count("o teste que abre porta local") == 1
 
 
 def test_o_aceite_mostra_onde_testar_antes_de_decidir(make: Make) -> None:
     world = uat(make(gates="manual"))
     (gate,) = world.person.open_decisions(world.run_id)
-    for expected in (world.run.branch, str(world.worktree), "`lista ver`", "Não foi verificado", "`uv run pytest`"):
+    for expected in (world.run.branch, str(world.worktree), "`python3 bin/lista ver`"):
         assert expected in gate.context
     assert not re.search(r"`factory[ `]", gate.context)  # nenhum comando da factory
     assert (world.folder / "delivery.json").is_file()

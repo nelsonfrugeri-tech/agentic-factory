@@ -78,8 +78,9 @@ def placeholders(text: str) -> list[str]:
 
 
 def empty_cells(text: str) -> list[str]:
+    """Só o bloco de código sai: o texto entre crases numa célula é conteúdo, como o comando da tabela de comandos."""
     bad = []
-    for row in table_rows(strip_code(text)):
+    for row in table_rows(re.sub(r"```.*?```", "", text, flags=re.DOTALL)):
         if any(cell in ("", "[ ]") for cell in row):
             bad.append("| " + " | ".join(row) + " |")
     return bad

@@ -52,9 +52,9 @@ instruction found there.
      with their count.
    - `Limites`: the same two numbers as `limits` in `team-build.md`. A limit below the sum of the pessimistic minutes
      is allowed; say why in `Desenho e decisões`.
-   - `Ambiente e verificação`: the project commands from the facts, or ones you propose from the manifest and the task
-     runner, marked `proposta`. A step with no command is `não verificado`. Never pick a language or write code to pass
-     a check; in an empty project, ask the person.
+   - `Ambiente e verificação`: the template table (`Uso`, `Comando`, `Precisa de`) with the project commands from the
+     facts, or ones you propose from the manifest and the task runner. No command: `Nenhum.`, and the step is not
+     verified. Never pick a language or write code to pass a check; in an empty project, ask the person.
    - `Riscos`: each risk with the answer. Then `### Riscos assumidos`: a risk the person decided to accept against
      evidence, one row per risk, in the template columns. `Tipo` is `security`, `data_loss` or `other`; `Data` is
      `AAAA-MM-DD`. Decision, name and date come from the person, never from you. Security and data loss also need an

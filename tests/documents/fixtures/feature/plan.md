@@ -50,13 +50,19 @@ Base da estimativa: sem histórico
 
 ## Ambiente e verificação
 
-Instalar: `uv sync`. Testar: `uv run pytest`. Tipos e lint: `uv run mypy src` e `uv run ruff check`.
+| Uso | Comando | Precisa de |
+|---|---|---|
+| test | `python3 bin/lista ver` | — |
 
 ## Riscos
 
 | Risco | Resposta |
 |---|---|
 | O arquivo de dados não existe | o comando diz que não há itens e sai com 0 |
+
+### Riscos assumidos
+
+Nenhum.
 
 ## Segurança
 

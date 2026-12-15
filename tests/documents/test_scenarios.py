@@ -37,7 +37,7 @@ def test_loads_defaults(tmp_path: Path) -> None:
 
 
 def test_exit_code_zero_is_kept_apart_from_missing(tmp_path: Path) -> None:
-    other = {**_base(), "id": "S-02", "main": False, "command": [], "expect_exit": 2}
+    other = {**_base(), "id": "S-02", "main": False, "command": ["lista", "x"], "expect_exit": 2}
     first, second = load_scenarios(_write(tmp_path, _base(), other))
     assert (first.expect_exit, second.expect_exit) == (0, 2)
 

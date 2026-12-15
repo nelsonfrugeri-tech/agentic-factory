@@ -39,8 +39,8 @@ TOOLS: Final[Mapping[str, tuple[str, ...]]] = {
     "factory": (),  # vem do servidor MCP, e não de --tools
 }
 _READ_ONLY: Final = frozenset({"read", "search"})
-# O resto de team-factory/agents/ são os especialistas. `architect` é um deles; `architect-factory`, não.
-_MAIN_AGENTS: Final = frozenset({"architect-factory", *AgentRole})
+# O resto de team-factory/agents/ são os especialistas. `architect` é um deles; as personas da conversa, não.
+_MAIN_AGENTS: Final = frozenset({"builder-factory", "architect-factory", *AgentRole})
 TOOLS_BY_ROLE: Final[Mapping[AgentRole, frozenset[str]]] = {
     AgentRole.DEVELOPER: frozenset(TOOLS),
     AgentRole.TESTER: frozenset(TOOLS) - {"web"},
@@ -82,6 +82,7 @@ FACTORY_ITEMS: Final = (
     "runs",
     "deliveries",
     "mirrors",
+    "maps",  # o mapa de cada projeto (setup/study.py): nenhum agente escreve nele
     "factory.db",
     "factory.db-wal",
     "factory.db-shm",

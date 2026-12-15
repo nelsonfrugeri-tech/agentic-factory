@@ -49,8 +49,15 @@ Base da estimativa: [runs anteriores parecidos, com o número de casos | sem his
 
 ## Ambiente e verificação
 
-[Os comandos do projeto: instalar, testar e checar. Só vale o que a pessoa confirmar no form. Sem comando, escreva
-"não verificado".]
+Só vale o comando que a pessoa confirmar no form. `install`: no máximo 1. `test` e `check`: 0 ou mais, um comando por
+linha. Comando entre crases, sem `|`, `&`, `;`, `>`, `<`, `$(` nem `&&`. Subir serviço não cabe aqui: o cenário que
+precisa dele vira limite, com o motivo. Sem comando nenhum, escreva `Nenhum.` e apague a tabela.
+
+| Uso | Comando | Precisa de |
+|---|---|---|
+| install | `[comando de instalar]` | [programas, separados por vírgula] |
+| test | `[comando de testar]` | [programas] |
+| check | `[comando de checar]` | [programas] |
 
 ## Riscos
 

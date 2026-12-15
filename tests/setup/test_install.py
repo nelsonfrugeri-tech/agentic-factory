@@ -326,6 +326,18 @@ def test_specify_is_isolated_and_pinned(mac):
     assert not any(mac.link.parent.iterdir())
 
 
+def test_graphify_is_isolated_pinned_and_dated(mac):
+    """Modo Study: o Graphify entra como o spec-kit, na pasta da factory, e com a data de corte das fontes."""
+    mac.install()
+    (call,) = [call for call in mac.calls if call.startswith("uv") and "graphifyy==" in call]
+    assert "graphifyy==0.9.127" in call and "--exclude-newer 2026-12-07T00:00:00Z" in call and "--no-config" in call
+    assert tools.graphify_ready(mac.factory) and tools.graphify_path(mac.factory).is_relative_to(mac.factory)
+    assert not any(mac.link.parent.iterdir())
+    calls = len(mac.calls)
+    mac.install()
+    assert not [call for call in mac.calls[calls:] if "graphifyy==" in call]  # pronto: não instala de novo
+
+
 def test_runs_leave_only_with_the_word(mac):
     mac.install()
     mac.prepare_history()

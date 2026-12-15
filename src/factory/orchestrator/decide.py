@@ -44,6 +44,8 @@ GRANT: Final = "liberar"
 DENY: Final = "negar"
 ACCEPT_ALERT: Final = "aceitar o alerta"
 CHECK_AGAIN: Final = "verificar de novo"
+IS_LIMIT: Final = "é limite do ambiente"  # vale só para estes cenários e este SHA; o verificador roda de novo
+IS_DEFECT: Final = "é defeito"
 
 OPTIONS: Final[Mapping[DecisionKind, tuple[str, ...]]] = {
     DecisionKind.REVIEW_GATE: (ACCEPT, REFUSE),
@@ -58,6 +60,7 @@ OPTIONS: Final[Mapping[DecisionKind, tuple[str, ...]]] = {
     DecisionKind.CRITICAL_POINT: (CONTINUE, CHANGE_PLAN, END),
     DecisionKind.ISOLATION_FAILED: (RETRY, END),
     DecisionKind.UNFORESEEN: (RETRY, CHANGE_PLAN, END),
+    DecisionKind.ENVIRONMENT_LIMIT: (IS_LIMIT, IS_DEFECT, CHANGE_PLAN, END),
 }
 GATES: Final = (DecisionKind.REVIEW_GATE, DecisionKind.UAT_GATE)
 
@@ -68,7 +71,9 @@ def destination(kind: DecisionKind, option: str, resume: RunState | None) -> Run
         return RunState.NOT_DELIVERED
     if option == CHANGE_PLAN:
         return RunState.DRAFT
-    back_to_developer = option in (FIX, REFUSE) or (kind is DecisionKind.CRITICAL_POINT and option == CONTINUE)
+    back_to_developer = option in (FIX, REFUSE, IS_DEFECT) or (
+        kind is DecisionKind.CRITICAL_POINT and option == CONTINUE
+    )
     return RunState.BUILDING if back_to_developer or resume is None else resume
 
 

@@ -13,7 +13,6 @@ from factory.contracts import (
     DecisionKind,
     DecisionStatus,
     Event,
-    FactoryConfig,
     InvalidContractError,
     Lease,
     PendingDecision,
@@ -28,10 +27,11 @@ from factory.contracts import (
     TransientError,
     UnknownOutcomeError,
 )
-from factory.documents import load_factory_config, load_team_build
+from factory.documents import load_team_build
 from factory.orchestrator.decide import GATES, OPTIONS, digest, gate_subject, limit_reached
 from factory.orchestrator.folder import RunFolder
 from factory.orchestrator.ports import Ports
+from factory.orchestrator.toolkit import Toolkit
 
 SEARCH_WAITS_S: Final = (0, 2, 5)  # uma escrita sem resposta pode demorar a aparecer
 MAX_CONTEXT: Final = 4000
@@ -47,6 +47,7 @@ class Session:
         self.lease = lease
         self.registry = ports.registry
         self.folder = RunFolder(ports.home, lease.run_id)
+        self.tools = Toolkit(ports, self.folder)
         self._checked_at: dict[str, int] = {}
 
     # ----------------------------------------------------------------------- leitura
@@ -65,10 +66,6 @@ class Session:
 
     def team(self, run: Run) -> TeamBuild:
         return load_team_build(self.frozen(run) / "team-build.md")
-
-    def config(self) -> FactoryConfig:
-        """O `factory.yml` da base, copiado antes de o developer-factory abrir."""
-        return load_factory_config(self.folder.root / "base" / "factory.yml")
 
     def due(self, name: str, seconds: int) -> bool:
         """Espaça o que não precisa de toda volta do laço. A primeira consulta sempre vale."""

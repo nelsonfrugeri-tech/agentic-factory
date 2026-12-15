@@ -15,10 +15,13 @@ from factory.contracts import (
     AgentRole,
     Decision,
     DecisionKind,
+    DependencyReport,
+    DependencyStatus,
     InvalidContractError,
     Run,
     RunEvent,
     RunState,
+    ScenarioStatus,
     SessionClass,
     SessionReading,
     ShaPair,
@@ -34,8 +37,17 @@ from factory.orchestrator import texts
 from factory.orchestrator.agents import ACTIVE, Agents, Life
 from factory.orchestrator.auxiliary import Auxiliary
 from factory.orchestrator.consult import QUOTA_REASON, Consult
-from factory.orchestrator.decide import FOR_VERIFIER, PASSES, ROLES, combine, next_attempt, repeated_findings
+from factory.orchestrator.decide import (
+    FOR_VERIFIER,
+    PASSES,
+    ROLES,
+    combine,
+    digest,
+    next_attempt,
+    repeated_findings,
+)
 from factory.orchestrator.session import Session
+from factory.orchestrator.toolkit import dependency_notes
 
 
 class Progress(Enum):
@@ -93,6 +105,15 @@ class Verify:
         name = f"{kind}-{run.round_no}-{attempt}"
         work = self._change_folder(run) if kind is StepName.REVIEW else self.auxiliary.ensure(run, name, shas.head)
         grants = self.s.folder.load("grants") or {}
+        tools = self.s.tools
+        team = self.s.team(run)
+        limits = tools.limits(run, run.repo_path, shas.head)
+        harness = tools.harness_limits(run, {step: team.stages[ROLES[step]].harness for step in ROLES})
+        active = tuple(dict.fromkeys((*(item.kind for item in limits), *harness)))
+        checked = self.s.folder.load(f"dependencies/{shas.head}")
+        report = checked and DependencyReport(
+            DependencyStatus(checked["status"]), checked["problems"], checked["subject_sha256"]
+        )
         return VerificationContext(
             run=run,
             shas=shas,
@@ -108,7 +129,13 @@ class Verify:
             ended_sessions=self._sessions(run, shas),
             other_verifiers_ended=all(self._ended(run, other, shas) for other in (StepName.REVIEW, StepName.TEST)),
             accepted_alerts=tuple(_reading(item) for item in grants.get("alerts", [])),
-            lockfile=self.s.config().lockfile,
+            lockfile=tools.lockfile(run),
+            commands=tools.scenarios(run, limits),
+            risks=run.plan.risks if run.plan else (),
+            limits=active,
+            accepted_limits=tuple(grants.get("limits", [])),
+            reservations=tuple(dict.fromkeys((*(item.detail for item in limits), *dependency_notes(report)))),
+            toolchain=None if kind is StepName.REVIEW else tools.toolchain(run, kind, shas.head),
         )
 
     def _sessions(self, run: Run, shas: ShaPair) -> tuple[AgentOutcome, ...]:
@@ -263,6 +290,8 @@ class Verify:
             self.s.ask(DecisionKind.SESSION_ALERT, "alert", "A segurança pôs uma conversa em alerta", summary)
         elif decision is Decision.REJECT:
             return self._reject(run, shas, found)
+        elif decision is Decision.LIMIT_SUSPECTED:
+            return self._suspected(shas, found)
         else:
             return self._unresolved(run, shas, records)
         return True
@@ -282,6 +311,31 @@ class Verify:
             context = f"Achados: {repeated}.\nRecomendação do advisor-factory: {advice}"
             self.s.ask(DecisionKind.SAME_FINDING, shas.head, "O mesmo achado voltou depois da correção", context)
         self.s.go(RunEvent.REJECTED, RunState.BUILDING)
+        return True
+
+    def _suspected(self, shas: ShaPair, found: Sequence[VerdictRecord]) -> bool:
+        """Falhou com sinal de limite do ambiente, sem o plano prever. O sinal nunca absolve: a pessoa decide."""
+        items = [
+            item
+            for record in found
+            if record.verdict is not None
+            for item in (*record.verdict.commands, *record.verdict.criteria)
+            if item.status is ScenarioStatus.BLOCKED and item.limit is None and item.records and item.scenario_id
+        ]
+        keys = sorted({f"{item.scenario_id}@{shas.head}" for item in items})
+        lines = [f"- {item.scenario_id}: {item.reason}" for item in items]
+        context = "\n".join(
+            [
+                "Uma verificação falhou com um sinal de que o ambiente dos agentes não deixa provar isto:",
+                *lines,
+                "Esse texto também pode vir de um defeito. Se for limite do ambiente, vale só para estes cenários e "
+                "este commit: a verificação roda de novo e sai com ressalva, e o aceite fica com você. O caminho "
+                "recomendado é mudar o plano e separar o que precisa do ambiente em um comando próprio.",
+            ]
+        )
+        subject = digest("limit", shas.head, *keys)
+        self.s.folder.save(f"suspected/{subject}", {"keys": keys, "text": "\n".join(lines)})
+        self.s.ask(DecisionKind.ENVIRONMENT_LIMIT, subject, "Defeito ou limite do ambiente?", context)
         return True
 
     def _unresolved(self, run: Run, shas: ShaPair, records: Mapping[StepName, VerdictRecord | None]) -> bool:

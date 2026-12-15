@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from registry_samples import FakeClock, open_world, step
 from registry_samples import World as Registry
-from verify_support import BASE, HEAD, OTHER, RUN_ID, FakeGit, FakeRedactor, OutWorld, World
+from verify_support import BASE, CMD_TEST, HEAD, OTHER, RUN_ID, FakeGit, FakeRedactor, OutWorld, World
 
 from factory.assets import assets_dir
 from factory.contracts import (
@@ -49,9 +49,9 @@ def judge(world: World, redactor: FakeRedactor) -> Judge:
             return ReviewVerifier(assets_dir(), redactor).collect(ctx, (done,))
         tested = OutWorld(world, ctx.shas.head)
         tested.save()
-        done = world.outcome(kind, None, step_id=step_id)
+        done = world.outcome(kind, None, step_id=step_id, shell_runs=tested.runs())
         return TestVerifier(assets_dir(), redactor, FakeGit(ctx.shas.head)).collect(
-            replace(ctx, work_dir=tested.wt), (done,)
+            replace(ctx, work_dir=tested.wt, commands=(CMD_TEST,)), (done,)
         )
 
     return run

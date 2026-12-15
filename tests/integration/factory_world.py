@@ -12,19 +12,22 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
+import os
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import anyio
-from factory_agents import Cast, act, write_line
+from factory_agents import Cast, Shell, act, write_bash, write_line
 from mcp import Client
-from mcp_types import ElicitResult
+from mcp_types import ElicitResult, Implementation
 
 from factory import wiring
+from factory.adapters.claude_transcript import shell_runs
 from factory.assets import assets_dir
 from factory.contracts import (
     AgentFinish,
@@ -42,6 +45,7 @@ from factory.contracts import (
     LaunchSpec,
     Run,
     ScenarioStatus,
+    ShellRun,
     StepMeasurement,
     StepName,
     TerminalRef,
@@ -63,6 +67,13 @@ PLAN = Path(__file__).parents[1] / "documents" / "fixtures" / "feature"
 SEEN = CriterionEvidence("AC-01", None, AgentRole.DEVELOPER, ScenarioStatus.PASSED, "3 linhas", "3 linhas", None, ())
 
 ADD_ONLY = "#!/usr/bin/env python3\nprint('uso: lista add')\n"
+
+
+class NoSetup:
+    """O ciclo não adota spec-kit nem faz mapa; o servidor só lê o ambiente do spec-kit para as instruções."""
+
+    def speckit_env(self) -> dict[str, str]:
+        return {"SPECKIT_PYTHON_EXECUTABLE": "/opt/factory/tools/specify/1.4.9/env/specify-cli/bin/python"}
 
 
 class Parked(BaseException):
@@ -149,10 +160,19 @@ class FakeClaude:
             transcript_path=talk.path if talk else None,
             transcript_lines=None,
             denials=(),
+            shell_runs=self._runs(talk),
             user_message_sha256=tuple(hashlib.sha256(text.encode()).hexdigest() for text in talk.sent) if talk else (),
             measurement=measured,
             specialists=(),
         )
+
+    @staticmethod
+    def _runs(talk: Talk | None) -> tuple[ShellRun, ...]:
+        """O que o adaptador real tira da conversa gravada: os comandos que o harness rodou, e só eles."""
+        if talk is None or not talk.path.exists():
+            return ()
+        entries = [json.loads(line) for line in talk.path.read_text(encoding="utf-8").splitlines() if line]
+        return tuple(ShellRun(*found) for found in shell_runs(entries))
 
     def work(self, spec: LaunchSpec) -> LaunchMode:
         """O agente inteiro: lê o pedido, trabalha e para."""
@@ -167,7 +187,14 @@ class FakeClaude:
             registry = open_agent_registry(self._home, task.step_id, self._clock)
             registry.finish(AgentFinish.DONE, "Terminei.", (SEEN,))
 
-        self._outputs[task.step_id] = act(self.cast, task.step_id, task.prompt, task.work_dir, finish)
+        own = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}  # o do pytest não vai
+        env = {**own, **(task.toolchain.env if task.toolchain else {})}
+
+        def ran(command: str, output: str) -> None:
+            write_bash(talk.path, task.session_id, task.work_dir, command, output)
+
+        shell = Shell(task.work_dir, env, ran)
+        self._outputs[task.step_id] = act(self.cast, task.step_id, task.prompt, shell, finish)
         write_line(talk.path, task.session_id, task.work_dir, "assistant", "Pronto.")
         return task.mode
 
@@ -241,14 +268,23 @@ class Doorbell:
 
 class World:
     def __init__(
-        self, tmp: Path, home: Path, clock: Clock | None = None, launcher: ExecutorLauncher | None = None
+        self,
+        tmp: Path,
+        home: Path,
+        clock: Clock | None = None,
+        launcher: ExecutorLauncher | None = None,
+        project: Callable[[Path], None] | None = None,
+        plan: Path = PLAN,
     ) -> None:
-        """Com relógio e lançador reais, o executor roda em outro processo, e `work` não é usado."""
+        """Com relógio e lançador reais, o executor roda em outro processo, e `work` não é usado.
+
+        `project` faz o primeiro commit do projeto; `plan` é a pasta da feature, solta no projeto.
+        """
         self.home = home
         self.clock = FakeClock()
         self.cast = Cast()
         self.repo = tmp / "projeto"
-        _busy_project(self.repo)
+        (project or _busy_project)(self.repo)
         _fake_gitleaks(gitleaks_path(home))
         (tmp / "worktrees").mkdir()
         self.claude = FakeClaude(tmp / "claude", home, self.clock, self.cast)
@@ -256,10 +292,10 @@ class World:
         self.history = FakeHistory()
         self.bell = Doorbell()
         self.person = open_person_registry(home, clock or self.clock)
-        shutil.copytree(PLAN, self.repo / "specs" / FEATURE)
+        shutil.copytree(plan, self.repo / "specs" / FEATURE)
         self._desk = Desk(
             home, assets_dir(), self.person, launcher or self.bell, {"claude-code": self.claude}, self.orca,
-            self.history, None, GitWorkspace(), clock or self.clock,  # type: ignore[arg-type]  # preparar: tests/setup
+            self.history, NoSetup(), GitWorkspace(), clock or self.clock,  # type: ignore[arg-type]  # adoção: tests/setup
         )  # fmt: skip
         hooks = HookSettings(tmp / "conta", self.repo, tmp / "empresa")
         self._server = build_person_server(self._desk, hooks.deciding_hook)
@@ -303,7 +339,8 @@ class World:
             return ElicitResult(action="accept", content=dict(answers))  # type: ignore[arg-type]
 
         async def talk() -> Any:
-            async with Client(self._server, elicitation_callback=answer) as client:
+            info = Implementation(name="claude-code", version="1")  # B-27: só o cliente provado abre form
+            async with Client(self._server, elicitation_callback=answer, client_info=info) as client:
                 return await client.call_tool(tool, {"run_id": self.run_id, **(extra or {})})
 
         body: dict[str, Any] = anyio.run(talk).structured_content
@@ -348,7 +385,7 @@ def _busy_project(root: Path) -> None:
     """Um projeto sem remoto, com um trabalho pela metade: stash, índice, pasta, arquivo solto e um hook."""
     root.mkdir()
     git(root, "init", "--quiet", "--initial-branch=main")
-    commit(root, {"factory.yml": CONFIG, "bin/lista": ADD_ONLY, "dados/itens.txt": "pão\nleite\ncafé\n", "LEIA": "x\n"})
+    commit(root, {"bin/lista": ADD_ONLY, "dados/itens.txt": "pão\nleite\ncafé\n", "LEIA": "x\n"})
     (root / "LEIA").write_text("guardado\n")
     git(root, "stash", "push", "--quiet")
     (root / "novo.txt").write_text("no índice\n")
@@ -360,24 +397,6 @@ def _busy_project(root: Path) -> None:
     hook.parent.mkdir(exist_ok=True)
     hook.write_text(f"#!/bin/sh\ntouch {root}/hook-rodou\n")
     hook.chmod(0o755)
-
-
-# Um projeto que não ignora nada do que instalar e testar deixam para trás.
-CONFIG = """\
-schema: 1
-language: python
-base_branch: main
-install: ""
-start: ""
-health: ""
-test: python3 bin/lista ver
-stop: ""
-checks: []
-lockfile: ""
-coverage_artifact: coverage-json
-protected_paths: [".github/**", factory.yml]
-delivery: {install: "", smoke: "", uninstall: ""}
-"""
 
 
 def _fake_gitleaks(path: Path) -> None:

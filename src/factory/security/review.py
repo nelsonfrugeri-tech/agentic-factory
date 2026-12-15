@@ -22,6 +22,8 @@ from factory.contracts import (
     Severity,
     VerificationContext,
 )
+from factory.documents.commands import LIMIT_TEXT
+from factory.documents.outcome import Attempt, Outcome, RecorderCall, classify, proof_problem
 from factory.security.facts import strings
 from factory.security.scan import finding, write_atomic
 from factory.security.schema import load_schema, problems
@@ -40,14 +42,23 @@ class CheckedReview:
     summary: str
     findings: tuple[Finding, ...]
     criteria: tuple[CriterionEvidence, ...]
+    outcomes: tuple[Outcome, ...] = ()  # o que o código concluiu de cada teste, na ordem de `criteria`
 
 
 def security_scenarios(scenarios: Sequence[Scenario]) -> tuple[Scenario, ...]:
     return tuple(s for s in scenarios if s.kind is ScenarioKind.SECURITY)
 
 
-def check_review(output: Mapping[str, object] | None, ctx: VerificationContext, secrets: Secrets) -> CheckedReview:
-    """Levanta InvalidOutputError. A prova é copiada para a pasta de evidência, já sem segredos."""
+def check_review(
+    output: Mapping[str, object] | None,
+    ctx: VerificationContext,
+    secrets: Secrets,
+    calls: Sequence[RecorderCall] = (),
+) -> CheckedReview:
+    """Levanta InvalidOutputError. A prova é copiada para a pasta de evidência, já sem segredos.
+
+    `calls`: as chamadas do gravador na conversa gravada do agente. Registro sem chamada que o prove não vale (B-19).
+    """
     if output is None:
         raise InvalidOutputError("o agente não entregou resultado")
     found = problems(output, load_schema("security-review"))
@@ -65,7 +76,10 @@ def check_review(output: Mapping[str, object] | None, ctx: VerificationContext, 
         )
         for item in data["findings"]
     )  # fmt: skip
-    return CheckedReview(secrets.hide(data["summary"]), findings, _criteria(data["results"], ctx, secrets))
+    pairs = _criteria(data["results"], ctx, secrets, calls)
+    return CheckedReview(
+        secrets.hide(data["summary"]), findings, tuple(c for c, _ in pairs), tuple(o for _, o in pairs)
+    )
 
 
 def failed_scenarios(criteria: Sequence[CriterionEvidence]) -> tuple[Finding, ...]:
@@ -85,50 +99,85 @@ def failed_scenarios(criteria: Sequence[CriterionEvidence]) -> tuple[Finding, ..
 
 
 def _criteria(
-    results: Sequence[Mapping[str, Any]], ctx: VerificationContext, secrets: Secrets
-) -> tuple[CriterionEvidence, ...]:
+    results: Sequence[Mapping[str, Any]], ctx: VerificationContext, secrets: Secrets, calls: Sequence[RecorderCall]
+) -> list[tuple[CriterionEvidence, Outcome]]:
     planned = security_scenarios(ctx.scenarios)
     by_id = {result["id"]: result for result in results}
     if len(by_id) != len(results) or set(by_id) != {scenario.id for scenario in planned}:
         raise InvalidOutputError("os testes do resultado não são os testes de segurança previstos no plano")
-    return tuple(_criterion(scenario, by_id, ctx, secrets) for scenario in planned)
+    pairs = [_criterion(scenario, by_id, ctx, secrets, calls) for scenario in planned]
+    status = {c.scenario_id: c.status for c, _ in pairs}
+    checked = []
+    for scenario, (c, outcome) in zip(planned, pairs, strict=True):
+        late = [dep for dep in scenario.depends_on if dep in status and status[dep] is not ScenarioStatus.PASSED]
+        if c.status is ScenarioStatus.PASSED and late:
+            reason = f"depende de {', '.join(late)}, que não passou"
+            c = CriterionEvidence(
+                c.criterion,
+                c.scenario_id,
+                c.producer,
+                ScenarioStatus.BLOCKED,
+                c.expected,
+                c.observed,
+                reason,
+                c.records,
+            )
+            outcome = Outcome.NOT_RUN
+        checked.append((c, outcome))
+    return checked
 
 
 def _criterion(
-    scenario: Scenario, by_id: Mapping[str, Mapping[str, Any]], ctx: VerificationContext, secrets: Secrets
-) -> CriterionEvidence:
+    scenario: Scenario,
+    by_id: Mapping[str, Mapping[str, Any]],
+    ctx: VerificationContext,
+    secrets: Secrets,
+    calls: Sequence[RecorderCall],
+) -> tuple[CriterionEvidence, Outcome]:
+    """O status sai dos registros, pelo código. O que o agente disse só vale quando não há registro."""
     result = by_id[scenario.id]
-    status = ScenarioStatus(result["status"])
+    said = ScenarioStatus(result["status"])
     name = f"teste {scenario.id}"
     if result["expected"] != scenario.expected:
         raise InvalidOutputError(f"{name}: o resultado esperado foi alterado")
-    records = _records(scenario, result["records"], ctx, secrets)
-    if status in (ScenarioStatus.PASSED, ScenarioStatus.FAILED) and not records:
+    loaded = _records(scenario, result["records"], ctx, secrets)
+    records = tuple(record for record, _ in loaded)
+    if said in (ScenarioStatus.PASSED, ScenarioStatus.FAILED) and not records:
         raise InvalidOutputError(f"{name}: não há registro de execução")
-    if status in (ScenarioStatus.BLOCKED, ScenarioStatus.NOT_RUN) and not (result["reason"] or "").strip():
-        raise InvalidOutputError(f"{name}: falta o motivo de não ter resultado")
-    if status is ScenarioStatus.NOT_RUN and records:
+    if said is ScenarioStatus.NOT_RUN and records:
         raise InvalidOutputError(f"{name}: consta como não executado, mas há registro de execução")
-    if status is ScenarioStatus.PASSED:
-        if any(record.timed_out or record.exit_code != scenario.expect_exit for record in records):
-            raise InvalidOutputError(f"{name}: consta como aprovado, mas uma execução terminou de outra forma")
-        if any(by_id[dep]["status"] != "passed" for dep in scenario.depends_on if dep in by_id):
-            raise InvalidOutputError(f"{name}: consta como aprovado, mas depende de um teste que não passou")
-    return CriterionEvidence(
+    problem = proof_problem(scenario.id, scenario.command or None, records, list(calls), ctx.work_dir / OUT_DIR)
+    if problem is not None:
+        raise InvalidOutputError(f"{name}: {problem}")
+    active = {kind: LIMIT_TEXT[kind] for kind in ctx.limits}
+    accepted = f"{scenario.id}@{ctx.shas.head}" in ctx.accepted_limits
+    found = classify(scenario, [Attempt(record, output) for record, output in loaded], active, accepted)
+    status, reason = found.status, result["reason"]
+    if found.outcome is Outcome.NOT_RUN:
+        status = said
+        if not (reason or "").strip():
+            raise InvalidOutputError(f"{name}: falta o motivo de não ter resultado")
+    elif found.outcome is Outcome.SUSPECTED:
+        reason = f"possível limite do ambiente; a pessoa decide: {found.signal}"
+    elif found.limit is not None:
+        reason = found.limit.detail
+    evidence = CriterionEvidence(
         criterion=scenario.criterion,
         scenario_id=scenario.id,
         producer=AgentRole.SECURITY,
         status=status,
         expected=scenario.expected,
         observed=secrets.hide(result["observed"]),
-        reason=secrets.hide(result["reason"]) if result["reason"] else None,
+        reason=secrets.hide(reason) if reason else None,
         records=records,
+        limit=found.limit,
     )
+    return evidence, found.outcome
 
 
 def _records(
     scenario: Scenario, listed: Sequence[str], ctx: VerificationContext, secrets: Secrets
-) -> tuple[EvidenceRecord, ...]:
+) -> tuple[tuple[EvidenceRecord, str], ...]:
     out = ctx.work_dir / OUT_DIR
     name = f"teste {scenario.id}"
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", scenario.id):
@@ -142,25 +191,33 @@ def _records(
         raise InvalidOutputError(f"{name}: registro de execução ilegível") from error
 
 
-def _record(out: Path, relative: str, scenario_id: str, ctx: VerificationContext, secrets: Secrets) -> EvidenceRecord:
+def _record(
+    out: Path, relative: str, scenario_id: str, ctx: VerificationContext, secrets: Secrets
+) -> tuple[EvidenceRecord, str]:
     if out.is_symlink():
         raise ValueError("a pasta de evidência é um link")
     data = json.loads((out / _inside(out, relative)).read_text(encoding="utf-8"))
     if data["scenario_id"] != scenario_id or data["sha"] != ctx.shas.head:
         raise InvalidOutputError(f"teste {scenario_id}: o registro é de outro teste ou de outro SHA")
+    if Path(data["cwd"]).resolve() != ctx.work_dir.resolve():
+        raise InvalidOutputError(f"teste {scenario_id}: o registro rodou fora da pasta testada")
     target = ctx.evidence_dir / EVIDENCE_DIR
+    output = []
     for stream in ("stdout", "stderr"):
         log = _inside(out, data[stream]["path"])
         raw = (out / log).read_bytes()
         if hashlib.sha256(raw).hexdigest() != data[stream]["sha256"]:
             raise InvalidOutputError(f"teste {scenario_id}: a saída gravada mudou depois da execução")
+        output.append(raw.decode("utf-8", errors="replace")[-20_000:])
         write_atomic(target / log, secrets.hide(raw.decode("utf-8", errors="replace")))
     text = secrets.hide(json.dumps(data, ensure_ascii=False, indent=1))
     write_atomic(target / relative, text)
-    exit_code, timed_out = data["exit_code"], data["timed_out"]
+    exit_code, timed_out, spawn = data["exit_code"], data["timed_out"], data.get("spawn_error")
     if not isinstance(timed_out, bool) or not (exit_code is None or type(exit_code) is int):
         raise ValueError("tipo errado")
-    return EvidenceRecord(
+    if spawn is not None and not isinstance(spawn, str):
+        raise ValueError("tipo errado")
+    record = EvidenceRecord(
         path=f"{EVIDENCE_DIR}/{relative}",
         sha256=hashlib.sha256(text.encode()).hexdigest(),
         sha=ctx.shas.head,
@@ -169,7 +226,9 @@ def _record(out: Path, relative: str, scenario_id: str, ctx: VerificationContext
         ended_at=datetime.fromisoformat(data["ended_at"]),
         exit_code=exit_code,
         timed_out=timed_out,
+        spawn_error=spawn,
     )
+    return record, "\n".join(output)
 
 
 def _inside(root: Path, relative: str) -> Path:

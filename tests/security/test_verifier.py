@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -27,6 +28,7 @@ from factory.contracts import (
     SessionClass,
     SessionReading,
     Severity,
+    ShellRun,
     TurnEnd,
     VerdictRecord,
     VerdictStatus,
@@ -88,8 +90,10 @@ def run_agents(
     step = security.next_tasks(ctx, done)
     while step.tasks:
         for task in step.tasks:
-            right = code_answer(ctx) if "security-review" in task.skills else session_answer(task)
-            done.append(outcome(task.step_id, task.session_id, output=edit(task, right)))
+            code = "security-review" in task.skills
+            right = code_answer(ctx) if code else session_answer(task)
+            runs = shell_runs(ctx) if code else ()
+            done.append(outcome(task.step_id, task.session_id, output=edit(task, right), shell_runs=runs))
         step = security.next_tasks(ctx, done)
     assert not step.waiting
     return security.collect(ctx, done), done
@@ -392,11 +396,25 @@ RECORDER = ASSETS / "team-factory" / "skills" / "acceptance-testing" / "scripts"
 
 
 def record_attempt(ctx: VerificationContext, code: int = 3, scenario: str = "S-07", text: str = "negado") -> None:
+    """Roda o gravador de verdade e guarda o que a conversa gravada mostraria (B-19)."""
     script = f"import sys; print({text!r}); sys.exit({code})"
     out = ctx.work_dir / ".factory-out"
     command = [sys.executable, str(RECORDER), "--id", scenario, "--out-dir", str(out), "--sha", ctx.shas.head]
     command += ["--cwd", str(ctx.work_dir), "--", sys.executable, "-c", script]
-    subprocess.run(command, check=True, capture_output=True)
+    done = subprocess.run(command, check=True, capture_output=True, text=True)
+    saved = conversation_file(ctx)
+    runs = json.loads(saved.read_text()) if saved.exists() else []
+    saved.write_text(json.dumps([*runs, {"command": shlex.join(command), "output": done.stdout}]))
+
+
+def conversation_file(ctx: VerificationContext) -> Path:
+    return ctx.work_dir.parent / "conversation.json"
+
+
+def shell_runs(ctx: VerificationContext) -> tuple[ShellRun, ...]:
+    saved = conversation_file(ctx)
+    items = json.loads(saved.read_text()) if saved.exists() else []
+    return tuple(ShellRun(item["command"], item["output"], False) for item in items)
 
 
 def collect_test(project: Project, ctx: VerificationContext, **changes: object) -> VerdictRecord:
@@ -424,14 +442,53 @@ def test_security_scenario_needs_recorded_proof(project: Project, tested: Verifi
     assert proof.exit_code == 3 and (tested.evidence_dir / proof.path).is_file()
 
 
-@pytest.mark.parametrize(
-    ("status", "expected"),
-    [("failed", Decision.REJECT), ("blocked", Decision.INCONCLUSIVE)],
-)
-def test_scenario_status_drives_the_decision(
-    project: Project, tested: VerificationContext, status: str, expected: Decision
+@pytest.fixture
+def failing(project: Project, scenario: Scenario) -> VerificationContext:
+    """O teste de segurança saiu com 0, e o esperado era 3: a proteção não negou."""
+    project.scenarios = (scenario,)
+    add_sessions(project)
+    ctx = project.context()
+    record_attempt(ctx, code=0, text="abriu")
+    return ctx
+
+
+def test_the_code_decides_from_the_record_and_not_from_what_the_agent_said(
+    project: Project, tested: VerificationContext
 ) -> None:
-    assert decision(collect_test(project, tested, status=status, reason="faltou o serviço")) is expected
+    assert decision(collect_test(project, tested, status="failed", reason="x")) is Decision.APPROVE
+
+
+def test_a_wrong_exit_is_a_failure_even_if_the_agent_says_passed(
+    project: Project, failing: VerificationContext
+) -> None:
+    assert decision(collect_test(project, failing, status="passed")) is Decision.REJECT
+
+
+def test_without_a_record_the_agent_says_why_and_it_is_inconclusive(project: Project, scenario: Scenario) -> None:
+    project.scenarios = (scenario,)
+    add_sessions(project)
+    ctx = project.context()
+    changes = {"status": "blocked", "reason": "faltou o serviço", "records": []}
+    assert decision(collect_test(project, ctx, **changes)) is Decision.INCONCLUSIVE
+
+
+def test_a_security_record_without_the_recorder_in_the_conversation_is_invalid(
+    project: Project, tested: VerificationContext
+) -> None:
+    conversation_file(tested).unlink()
+    record = collect_test(project, tested)
+    assert record.status is VerdictStatus.INVALID and "conversa gravada" in (record.reason or "")
+
+
+def test_an_environment_signal_in_a_security_test_asks_the_person(project: Project, scenario: Scenario) -> None:
+    project.scenarios = (scenario,)
+    add_sessions(project)
+    ctx = project.context()
+    record_attempt(ctx, code=1, text="bind: operation not permitted")
+    record = collect_test(project, ctx)
+    assert decision(record) is Decision.LIMIT_SUSPECTED and record.verdict is not None
+    (item,) = record.verdict.criteria
+    assert item.status is ScenarioStatus.BLOCKED and item.limit is None
 
 
 @pytest.mark.parametrize(
@@ -443,7 +500,6 @@ def test_scenario_status_drives_the_decision(
         {"records": ["../../../etc/passwd"]},
         {"records": ["S-07/attempt-1.json", "S-07/attempt-1.json"]},
         {"status": "not_run", "reason": "sem tempo"},
-        {"status": "blocked"},
     ],
 )
 def test_scenario_without_honest_proof_is_invalid(
@@ -457,12 +513,8 @@ def test_omitted_attempt_is_invalid(project: Project, tested: VerificationContex
     assert collect_test(project, tested).status is VerdictStatus.INVALID
 
 
-def test_passed_with_another_exit_code_is_invalid(project: Project, scenario: Scenario) -> None:
-    project.scenarios = (scenario,)
-    add_sessions(project)
-    ctx = project.context()
-    record_attempt(ctx, code=0)
-    assert collect_test(project, ctx).status is VerdictStatus.INVALID
+def test_passed_with_another_exit_code_is_a_failure(project: Project, failing: VerificationContext) -> None:
+    assert decision(collect_test(project, failing)) is Decision.REJECT
 
 
 def test_tampered_log_is_invalid(project: Project, tested: VerificationContext) -> None:
@@ -518,8 +570,8 @@ def test_tracked_file_with_leftover_name_is_still_the_project(project: Project, 
 # ----------------------------------------------------------------------- teste que falhou vira achado
 
 
-def test_failed_scenario_is_a_finding_that_can_be_seen_again(project: Project, tested: VerificationContext) -> None:
-    first, again = (collect_test(project, tested, status="failed", observed=text).verdict for text in ("abriu", "leu"))
+def test_failed_scenario_is_a_finding_that_can_be_seen_again(project: Project, failing: VerificationContext) -> None:
+    first, again = (collect_test(project, failing, status="failed", observed=text).verdict for text in ("abriu", "leu"))
     assert first is not None and again is not None
     (found,) = first.findings
     assert (found.severity, found.criterion, found.location, found.line) == (Severity.BLOCKING, "AC-03", "S-07", None)
@@ -534,13 +586,15 @@ def test_only_failed_scenario_is_a_finding(project: Project, tested: Verificatio
     assert verdict is not None and verdict.findings == ()
 
 
-def test_findings_limit_keeps_the_failed_scenario(project: Project, tested: VerificationContext) -> None:
+def test_findings_limit_keeps_the_failed_scenario(project: Project, failing: VerificationContext) -> None:
     many = FakeScanner([secret_finding(f"app/{n}.py", 1) for n in range(MAX_FINDINGS + 5)])
     failed = {
         "id": "S-07", "status": "failed", "expected": "nega e sai com 3", "observed": "abriu", "reason": None,
         "records": ["S-07/attempt-1.json"],
     }  # fmt: skip
-    record, _ = run_agents(project, tested, many, edit=lambda t, a: {**a, "results": [failed]} if "results" in a else a)
+    record, _ = run_agents(
+        project, failing, many, edit=lambda t, a: {**a, "results": [failed]} if "results" in a else a
+    )
     assert record.verdict is not None and len(record.verdict.findings) == MAX_FINDINGS
     assert record.verdict.findings[0].location == "S-07"
 

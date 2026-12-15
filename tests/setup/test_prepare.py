@@ -1,38 +1,22 @@
-"""Preparação do projeto, com git de verdade e sem `gh`. O endereço do remoto só é lido: ninguém o acessa."""
+"""Adoção do spec-kit (B-14 a B-16), com git de verdade e sem `gh`. O `specify` aqui é falso: o real está em
+test_adoption_real.py. O falso também gera arquivos que o B-15 não deixa entrar, para provar o filtro.
+"""
 
 from __future__ import annotations
 
-import json
-import os
-import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
-from factory.contracts import FactoryConfig, PermanentError
-from factory.documents import load_factory_config
+from factory.contracts import FACTORY_PRESET, PermanentError
 from factory.git import GitWorkspace
-from factory.setup import FactorySetup
-from factory.setup.project import Tree, detect
-from factory.setup.tools import specify_path, specify_python
+from factory.setup import FactorySetup, prepare
+from factory.setup.tools import specify_path
 from tests.git.git_samples import picture
 
-REPOSITORY = Path(__file__).parents[2]
-PYPROJECT = """[project]
-name = "demo"
-version = "0.1.0"
-dependencies = ["requests>=2"]
-[project.scripts]
-demo = "demo:main"
-[project.optional-dependencies]
-types = ["mypy>=1"]
-[dependency-groups]
-dev = ["pytest>=8", "ruff"]
-"""
-BASE = {"pyproject.toml": PYPROJECT, "uv.lock": "version = 1\n", "src/demo/__init__.py": "def main(): ...\n"}
+ALLOWED = (".specify/", ".claude/skills/speckit-")
+BASE = {"go.mod": "module example.test/app\n", "main.go": "package main\n"}
 
 
 def git(root: Path, *args: str) -> str:
@@ -49,6 +33,7 @@ class Project:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content if isinstance(content, bytes) else content.encode())
         for name, target in (links or {}).items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).symlink_to(target)
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "-m", "x")
@@ -57,13 +42,11 @@ class Project:
     def plan(self):
         return self.setup.plan(self.root)
 
-    def files(self) -> dict[str, str]:
-        return {item.path: item.content for item in self.plan().files}
-
     def adopt(self) -> None:
         """A pessoa diz sim e junta a branch à dela."""
-        branch = self.setup.apply(self.plan()).branch
-        git(self.root, "merge", "-q", "--ff-only", branch)
+        plan = self.plan()
+        self.setup.apply(plan)
+        git(self.root, "merge", "-q", "--ff-only", plan.branch)
 
     def branches(self) -> list[str]:
         return git(self.root, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
@@ -77,8 +60,7 @@ def project(mac, monkeypatch) -> Project:
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "pessoa@example.org")
     root = mac.home / "demo"
     git(mac.home, "init", "-q", "-b", "main", str(root))
-    git(root, "remote", "add", "origin", "https://github.com/OWNER/demo.git")
-    made = Project(root, FactorySetup(mac.factory, mac.assets, GitWorkspace(), None))
+    made = Project(root, FactorySetup(mac.factory, mac.assets, GitWorkspace(), None))  # type: ignore[arg-type]
     made.commit(dict(BASE))
     return made
 
@@ -86,290 +68,97 @@ def project(mac, monkeypatch) -> Project:
 # --------------------------------------------------------------------------- plano
 
 
-def test_plan_has_everything_and_writes_nothing(project):
+def test_plan_brings_only_the_official_layout_and_writes_nothing(project):
+    """B-15: do que o `specify init` gera, só `.specify/` e as skills `speckit-*` do Claude Code."""
     before = picture(project.root)
     plan = project.plan()
     assert picture(project.root) == before and project.branches() == ["main"]
-    assert plan.base_branch == "main"
-    assert plan.base_sha == git(project.root, "rev-parse", "HEAD")
-    paths = {item.path for item in plan.files}
-    assert {"factory.yml", "AGENTS.md", ".github/workflows/factory.yml", ".factory/managed.json"} <= paths
-    assert {".specify/presets/factory-cycle/preset.yml", ".claude/skills/speckit-plan/SKILL.md"} <= paths
-    assert not any(item.replaces for item in plan.files) and plan.kept == ()
-    assert project.plan() == plan
-
-
-def test_the_branch_brings_the_two_kits_and_nothing_of_the_agents(project, mac):
-    """M-05 e M-07, com o preset e o team-factory de verdade."""
-    preset = Path("spec-factory") / "factory-cycle"
-    shutil.copytree(REPOSITORY / preset, mac.assets / preset, dirs_exist_ok=True)
-    files = project.files()
-    assert {"factory.yml", "AGENTS.md", ".github/workflows/factory.yml"} <= files.keys()
-    assert ".specify/presets/factory-cycle/templates/spec-template.md" in files
-
-    inside = [path for path in files if path.startswith(".claude/")]
-    assert inside and all(path.startswith(".claude/skills/speckit-") for path in inside)
-    team = (REPOSITORY / "team-factory").rglob("*")
-    kit = [path for path in team if path.is_file() and "__pycache__" not in path.parts]
-    assert not {path.read_bytes() for path in kit} & {content.encode() for content in files.values()}
-
-
-def test_factory_yml_has_every_field_of_the_contract(project, tmp_path):
-    (tmp_path / "factory.yml").write_text(project.files()["factory.yml"])
-    assert load_factory_config(tmp_path / "factory.yml").lockfile == "uv.lock"
-    data = yaml.safe_load(project.files()["factory.yml"])
-    assert list(data) == list(FactoryConfig.__dataclass_fields__)
-    assert data["install"] == "uv sync --locked --extra types"
-    assert data["test"] == "uv run pytest"
-    assert data["checks"] == ["uv run mypy src", "uv run ruff check"]
-    assert data["health"] == "uv run demo --help"
-    assert data["coverage_artifact"] == "coverage-json"
-    assert data["delivery"] == {"install": "", "smoke": "", "uninstall": ""}  # a entrega é a branch
-
-
-def test_ci_is_valid_pinned_and_minimal(project):
-    text = project.files()[".github/workflows/factory.yml"]
-    workflow = yaml.safe_load(text)
-    assert workflow[True] == {"pull_request": {"branches": ["main"]}, "push": {"branches": ["main"]}}
-    assert workflow["permissions"] == {}
-    job = workflow["jobs"]["factory"]
-    assert job["name"] == "factory" and job["permissions"] == {"contents": "read"}
-    uses = [step["uses"] for step in job["steps"] if "uses" in step]
-    assert len(uses) == 3 and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", item) for item in uses)
-    assert job["steps"][0]["with"]["persist-credentials"] is False
-    runs = [step["run"] for step in job["steps"] if "run" in step]
-    assert runs == [
-        "uv sync --locked --extra types",
-        "uv run --with pytest-cov==7.1.0 python -m pytest --cov --cov-report=json:coverage.json",
-        "uv run mypy src",
-        "uv run ruff check",
-    ]
-    upload = next(step for step in job["steps"] if "upload-artifact" in step.get("uses", ""))
-    assert upload["with"]["name"] == "coverage-json" and upload["with"]["path"] == "coverage.json"
-    assert "@BASE@" not in text and "@TEST@" not in text
-
-
-def test_tools_follow_the_project(project):
-    project.commit(
-        {
-            "pyproject.toml": '[project]\nname = "lib"\n[dependency-groups]\nqa = ["PyTest", "pytest_cov", "mypy"]\n'
-            '[tool.mypy]\nfiles = ["lib"]\n'
-        }
+    assert (plan.base_branch, plan.base_sha) == ("main", git(project.root, "rev-parse", "HEAD"))
+    assert plan.branch == f"factory/adopt-{plan.base_sha[:12]}"
+    assert all(path.startswith(ALLOWED) for path in plan.files), sorted(plan.files)
+    assert {FACTORY_PRESET, ".claude/skills/speckit-plan/SKILL.md", ".specify/memory/constitution.md"} <= set(
+        plan.files
     )
-    files = project.files()
-    data = yaml.safe_load(files["factory.yml"])
-    assert data["install"] == "uv sync --locked --group qa"
-    assert data["checks"] == ["uv run mypy"]
-    assert data["health"] == "" and set(data["delivery"].values()) == {""}
-    assert "run: uv run python -m pytest --cov" in files[".github/workflows/factory.yml"]
+    for stray in ("CLAUDE.md", ".gitignore", "specs/README.md", ".claude/settings.local.json"):
+        assert stray not in plan.files and stray not in plan.different
+    assert not [path for path in plan.files if path.startswith((".claude/commands/", ".claude/skills/outra/"))]
+    assert plan.different == {}
+    assert project.plan() == plan  # mesma base, mesmo plano: a hora da geração não entra
 
 
-def test_agents_file_is_kept_and_completed(project):
-    original = "# Minhas regras\n\nNão apague isto."
-    project.commit({"AGENTS.md": original})
-    item = next(item for item in project.plan().files if item.path == "AGENTS.md")
-    assert item.replaces and item.content.startswith(original)
-    assert item.content.count("<!-- factory:begin") == 1
-    assert "SPECKIT_PYTHON_EXECUTABLE" in item.content
+def test_the_init_asks_for_the_preset_of_the_factory_in_one_command(project, mac, monkeypatch):
+    seen: list[str] = []
+    real = prepare.run
+    monkeypatch.setattr(prepare, "run", lambda argv, **kw: seen.append(" ".join(argv)) or real(argv, **kw))
+    project.plan()
+    (init,) = seen
+    assert "init --here --force --non-interactive --ignore-agent-tools --integration claude --script sh" in init
+    assert f"--preset {mac.assets / 'spec-factory' / 'factory-cycle'}" in init
 
 
-@pytest.mark.parametrize("root", [None, "/outra/raiz"])
-def test_agents_file_finds_the_python_in_any_root(project, root):
-    """O arquivo vai para o projeto, e a raiz muda de pessoa para pessoa."""
-    (line,) = re.findall(r"`(export SPECKIT_PYTHON_EXECUTABLE=.+)`", project.files()["AGENTS.md"])
-    env = {"HOME": "/pessoa"} | ({"FACTORY_HOME": root} if root else {})
-    shown = subprocess.run(
-        ["/bin/sh", "-c", f'{line}; echo "$SPECKIT_PYTHON_EXECUTABLE"'],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert Path(shown.stdout.strip()) == specify_python(Path(root or "/pessoa/agentic-factory"))
-
-
-def test_agents_link_is_followed_inside_the_repository(project):
-    project.commit({"CLAUDE.md": "# Regras\r\nlinha\r\n"}, links={"AGENTS.md": "CLAUDE.md"})
+def test_a_file_of_the_person_is_never_replaced_and_the_difference_is_shown(project):
+    """B-16: o arquivo dela fica; a branch não o leva, e a diferença vai para o form."""
+    mine = "# Minha constitution\n\nRegras minhas.\n"
+    project.commit({".specify/memory/constitution.md": mine, ".claude/skills/speckit-plan/SKILL.md": "meu plano\n"})
     plan = project.plan()
-    changed = {item.path: item for item in plan.files}
-    assert "AGENTS.md" not in changed
-    assert changed["CLAUDE.md"].content.startswith("# Regras\r\nlinha\r\n")
-    assert "\n" not in changed["CLAUDE.md"].content.replace("\r\n", "")
-    project.adopt()
-    assert (project.root / "AGENTS.md").is_symlink()
-    assert project.plan().files == ()
+    assert ".specify/memory/constitution.md" not in plan.files
+    assert ".claude/skills/speckit-plan/SKILL.md" not in plan.files
+    diff = plan.different[".specify/memory/constitution.md"]
+    assert "-Regras minhas." in diff and "+# [PROJECT_NAME] Constitution" in diff and "o seu, fica" in diff
+    project.setup.apply(plan)
+    assert GitWorkspace().file_at(project.root, plan.branch, ".specify/memory/constitution.md") == mine.encode()
+    assert git(project.root, "diff", "--name-only", "main", plan.branch).splitlines() == sorted(plan.files)
 
 
-@pytest.mark.parametrize("target", ["../fora.md", "/etc/hosts", "AGENTS.md"])
-def test_link_out_of_the_repository_is_left_alone(project, target):
-    project.commit({}, links={"AGENTS.md": target})
+def test_an_identical_file_is_neither_added_nor_shown(project):
+    project.commit({".claude/skills/speckit-plan/SKILL.md": "plan\n"})
     plan = project.plan()
-    assert "AGENTS.md" in plan.kept
-    assert not any("hosts" in item.path or "fora" in item.path for item in plan.files)
-
-
-def test_linked_folder_is_left_alone(project):
-    project.commit({"agentes/x.md": "x"}, links={".claude": "agentes"})
-    plan = project.plan()
-    assert ".claude/skills/speckit-plan/SKILL.md" in plan.kept
-    assert not any(item.path.startswith((".claude", "agentes")) for item in plan.files)
-
-
-def test_existing_files_are_preserved_and_listed(project):
-    project.commit({"factory.yml": "meu: 1\n", ".github/workflows/ci.yml": "on: push\n", "AGENTS.md": b"\xff\xfe"})
-    plan = project.plan()
-    assert {"factory.yml", ".github/workflows/ci.yml", "AGENTS.md"} <= set(plan.kept)
-    assert not {"factory.yml", ".github/workflows/ci.yml", "AGENTS.md"} & {item.path for item in plan.files}
-
-
-def test_uncommitted_work_does_not_enter(project):
-    (project.root / "AGENTS.md").write_text("rascunho secreto")
-    assert "rascunho" not in project.files()["AGENTS.md"]
+    assert ".claude/skills/speckit-plan/SKILL.md" not in {*plan.files, *plan.different}
 
 
 @pytest.mark.parametrize(
-    ("files", "message"),
+    ("files", "links", "blocked"),
     [
-        ({"pyproject.toml": None}, "Python"),
-        ({"uv.lock": None}, "uv lock"),
-        ({"pyproject.toml": "[project]\nname='x'\n"}, "pytest"),
-        ({"pyproject.toml": "[project"}, "formato"),
+        ({"agentes/x.md": "x"}, {".claude": "agentes"}, ".claude/skills/speckit-plan/SKILL.md"),
+        ({".specify/memory": "um arquivo no lugar da pasta"}, {}, ".specify/memory/constitution.md"),
+        ({}, {".specify/memory/constitution.md": "/etc/hosts"}, ".specify/memory/constitution.md"),
     ],
 )
-def test_unsupported_projects_say_what_to_do(project, files, message):
-    for name, content in files.items():
-        (project.root / name).unlink() if content is None else (project.root / name).write_text(content)
-    project.commit({})
-    with pytest.raises(PermanentError, match=message):
+def test_links_and_files_in_the_way_are_left_alone(project, files, links, blocked):
+    project.commit(files, links=links)
+    plan = project.plan()
+    assert blocked not in plan.files and "a factory não mexe" in plan.different[blocked]
+    assert not any(path.startswith("agentes") for path in plan.files)
+
+
+def test_uncommitted_work_does_not_count(project):
+    (project.root / ".specify" / "memory").mkdir(parents=True)
+    (project.root / ".specify" / "memory" / "constitution.md").write_text("rascunho secreto")
+    plan = project.plan()
+    assert ".specify/memory/constitution.md" in plan.files and plan.different == {}
+
+
+def test_a_project_that_already_has_the_preset_is_refused(project):
+    project.adopt()
+    with pytest.raises(PermanentError, match="já existe"):
         project.plan()
 
 
-def test_a_project_without_a_remote_gets_the_same_plan(project):
-    """B-22: o projeto pode nunca ter sido publicado."""
+def test_the_base_is_the_branch_the_person_is_on(project):
+    git(project.root, "switch", "-q", "-c", "tronco")
+    sha = project.commit({"b.go": "package main\n"})
     plan = project.plan()
-    git(project.root, "remote", "remove", "origin")
-    assert project.plan() == plan
-    assert project.setup.apply(plan).branch == plan.branch
+    assert (plan.base_branch, plan.base_sha, plan.branch) == ("tronco", sha, f"factory/adopt-{sha[:12]}")
 
 
-@pytest.mark.parametrize(
-    ("branches", "base"),
-    [
-        (["master"], "master"),
-        (["master", "main"], "main"),
-        (["tronco"], "tronco"),  # nenhum nome conhecido: a branch em que a pessoa está
-        (["tronco", "main"], "main"),
-    ],
-)
-def test_the_base_is_a_local_branch(project, branches, base):
-    git(project.root, "branch", "-m", "main", branches[0])
-    for name in branches[1:]:
-        git(project.root, "branch", name)
-    plan = project.plan()
-    assert (plan.base_branch, plan.base_sha) == (base, git(project.root, "rev-parse", "HEAD"))
-
-
-def test_the_default_branch_of_the_remote_comes_first_if_it_is_here(project):
-    git(project.root, "update-ref", "refs/remotes/origin/develop", "HEAD")
-    git(project.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
-    assert project.plan().base_branch == "main"
-    git(project.root, "branch", "develop")
-    assert project.plan().base_branch == "develop"
-
-
-def test_without_a_base_it_says_what_to_do(project, mac):
+def test_without_a_branch_or_a_commit_it_says_what_to_do(project, mac):
     empty = mac.home / "vazio"
     git(mac.home, "init", "-q", "-b", "main", str(empty))
-    with pytest.raises(PermanentError, match="primeiro commit"):
+    with pytest.raises(PermanentError, match="branch com ao menos um commit"):
         project.setup.plan(empty)
-
-
-# --------------------------------------------------------------------------- entrega
-
-
-def test_apply_creates_one_branch_and_never_touches_base_or_working_copy(project, mac):
-    (project.root / "rascunho.txt").write_text("meu")
-    (project.root / "uv.lock").write_text("sem commit")
-    (project.root / "novo.txt").write_text("no índice")
-    git(project.root, "add", "novo.txt")
-    git(project.root, "config", "filter.lixo.clean", "false")
-    mac.fake("gh", "exit 1")
-    before, base = picture(project.root), git(project.root, "rev-parse", "main")
-    plan = project.plan()
-    result = project.setup.apply(plan)
-    assert result.branch == plan.branch and plan.branch.startswith("factory/setup-")
-    assert f"git merge {plan.branch}" in result.pending[0] and "`main`" in result.pending[0]
-    assert not any("entrega" in note or "delivery" in note for note in result.pending)
-    assert picture(project.root) == before
-    assert project.branches() == [plan.branch, "main"]
-
-    changed = git(project.root, "diff", "--name-only", "main", plan.branch).splitlines()
-    assert sorted(changed) == sorted(item.path for item in plan.files)
-    for item in plan.files:
-        assert GitWorkspace().file_at(project.root, plan.branch, item.path) == item.content.encode()
-    assert git(project.root, "ls-tree", plan.branch, ".specify/scripts/bash/common.sh").startswith("100755")
-    assert git(project.root, "rev-parse", f"{plan.branch}^") == base
-    assert "pessoa@example.org" not in git(project.root, "log", "-1", "--format=%ae%ce", plan.branch)
-
-    assert project.setup.apply(project.plan()) == result
-    assert project.branches() == [plan.branch, "main"]
-    assert not any(call.startswith("gh ") for call in mac.calls)
-
-
-def test_a_commit_of_the_person_on_the_branch_is_kept(project):
-    plan = project.plan()
-    branch = project.setup.apply(plan).branch
-    git(project.root, "switch", "-q", branch)
-    mine = project.commit({"README.md": "ajuste meu"})
-    assert project.setup.apply(plan).branch == branch
-    assert git(project.root, "rev-parse", branch) == mine
-
-
-def test_undoing_the_adoption_and_asking_again_gives_a_branch_that_can_be_merged(project):
-    """A branch antiga já está no histórico: juntá-la de novo não traria nada."""
-    project.adopt()
-    git(project.root, "revert", "--no-edit", "HEAD")
-    project.adopt()
-    assert (project.root / "factory.yml").exists() and project.plan().files == ()
-
-
-def test_after_the_merge_there_is_nothing_to_do_and_edits_survive(project):
-    project.adopt()
-    before = project.branches()
-    plan = project.plan()
-    assert plan.files == () and plan.kept == ()
-    assert project.setup.apply(plan).branch is None and project.branches() == before
-
-    agents = (project.root / "AGENTS.md").read_text()
-    config = (project.root / "factory.yml").read_text().replace("uv run pytest", "uv run pytest -x")
-    project.commit({"factory.yml": config, "AGENTS.md": agents.replace("Nenhum agente", "Só eu") + "\nMinha regra.\n"})
-    plan = project.plan()
-    assert plan.files == () and plan.kept == ("AGENTS.md", "factory.yml")
-
-
-def test_new_factory_version_updates_only_untouched_files(project, mac):
-    project.adopt()
-    edited = ".claude/skills/speckit-plan/SKILL.md"
-    project.commit({edited: "plano da pessoa\n", "AGENTS.md": (project.root / "AGENTS.md").read_text() + "\nFim.\n"})
-    (mac.assets / "spec-factory" / "factory-cycle" / "preset.yml").write_text(
-        "preset: {id: factory-cycle, version: 2}\n"
-    )
-    plan = project.plan()
-    changed = {item.path: item.replaces for item in plan.files}
-    assert changed == {".specify/presets/factory-cycle/preset.yml": True, ".factory/managed.json": True}
-    assert edited not in changed
-    manifest = json.loads(next(item.content for item in plan.files if item.path == ".factory/managed.json"))
-    assert manifest["version"] == 1
-
-
-def test_block_is_updated_and_the_rest_stays(project):
-    project.adopt()
-    text = "Antes.\n" + (project.root / "AGENTS.md").read_text() + "Depois.\n"
-    pyproject = PYPROJECT.replace('"ruff"', '"ruff", "pyright"')
-    project.commit({"AGENTS.md": text, "pyproject.toml": pyproject})
-    item = next(item for item in project.plan().files if item.path == "AGENTS.md")
-    assert item.content.startswith("Antes.\n") and item.content.endswith("Depois.\n")
-    assert "uv run pyright" in item.content and item.content.count("factory:begin") == 1
+    git(project.root, "switch", "-q", "--detach")
+    with pytest.raises(PermanentError, match="branch com ao menos um commit"):
+        project.plan()
 
 
 def test_missing_preset_or_specify_is_explained(project, mac):
@@ -381,13 +170,45 @@ def test_missing_preset_or_specify_is_explained(project, mac):
         project.plan()
 
 
-def test_diagnose(project):
-    items = {item.name: item for item in project.setup.diagnose(project.root)}
-    assert "GitHub" not in items and items["Projeto"].detail == str(project.root)
-    assert not items["factory.yml"].ok and "prepare este projeto" in str(items["factory.yml"].fix)
+# --------------------------------------------------------------------------- entrega
+
+
+def test_apply_creates_one_branch_and_never_touches_base_or_working_copy(project, mac):
+    (project.root / "rascunho.txt").write_text("meu")
+    (project.root / "novo.txt").write_text("no índice")
+    git(project.root, "add", "novo.txt")
+    mac.fake("gh", "exit 1")
+    before, base = picture(project.root), git(project.root, "rev-parse", "main")
+    plan = project.plan()
+    sha = project.setup.apply(plan)
+    assert picture(project.root) == before
+    assert project.branches() == [plan.branch, "main"] and git(project.root, "rev-parse", plan.branch) == sha
+    assert git(project.root, "diff", "--name-only", "main", plan.branch).splitlines() == sorted(plan.files)
+    for path, content in plan.files.items():
+        assert GitWorkspace().file_at(project.root, plan.branch, path) == content
+    assert git(project.root, "ls-tree", plan.branch, ".specify/scripts/bash/common.sh").startswith("100755")
+    assert git(project.root, "rev-parse", f"{plan.branch}^") == base
+    assert "pessoa@example.org" not in git(project.root, "log", "-1", "--format=%ae%ce", plan.branch)
+    assert project.setup.apply(project.plan()) == sha  # o mesmo pedido acha a mesma branch
+    assert not any(call.startswith("gh ") for call in mac.calls)
+
+
+def test_after_the_merge_the_project_has_the_official_layout(project):
     project.adopt()
-    assert all(item.ok for item in project.setup.diagnose(project.root))
-    assert not all(item.ok for item in project.setup.diagnose(project.root.parent))
+    assert (project.root / FACTORY_PRESET).is_file()
+    assert not (project.root / "CLAUDE.md").exists() and not (project.root / ".gitignore").exists()
+    tracked = git(project.root, "ls-files").splitlines()
+    assert sorted(path for path in tracked if path not in BASE) == sorted(
+        path for path in tracked if path.startswith(ALLOWED)
+    )
+
+
+def test_diagnose_of_the_project(project):
+    items = {item.name: item for item in project.setup.diagnose(project.root)}
+    assert "GitHub" not in items and "factory.yml" not in items and items["Projeto"].detail == str(project.root)
+    assert not items["spec-kit"].ok and "comece este projeto" in str(items["spec-kit"].fix)
+    project.adopt()
+    assert {item.name: item.ok for item in project.setup.diagnose(project.root)}["spec-kit"]
 
 
 def test_hooks_of_the_person_do_not_run(project):
@@ -401,11 +222,6 @@ def test_hooks_of_the_person_do_not_run(project):
     assert not mark.exists()
 
 
-def test_this_repository_is_supported():
-    """A própria factory é o projeto da entrega 1."""
-    root = Path(__file__).parents[2]
-    if not (root / ".git").exists() or os.environ.get("CI"):
-        pytest.skip("precisa do repositório completo")
-    config = detect(Tree.load(root, "HEAD"), "main")
-    assert config.checks == ("uv run mypy", "uv run ruff check")
-    assert config.health == "uv run factory --help"
+def test_the_speckit_env_points_to_the_python_of_the_factory(project, mac):
+    (value,) = project.setup.speckit_env().values()
+    assert Path(value).is_relative_to(mac.factory) and Path(value).exists()

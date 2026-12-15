@@ -32,15 +32,18 @@ from factory.contracts import (
     LeaseBusyError,
     PendingDecision,
     PersonAnswer,
+    RiskOutcome,
     Run,
     RunEvent,
     RunState,
+    ScenarioStatus,
     ShaPair,
     StaleShaError,
     Step,
     StepMeasurement,
     StepName,
     TimeSegment,
+    Verdict,
     VerdictRecord,
     VerdictStatus,
 )
@@ -648,7 +651,21 @@ def _checked_verdict(record: VerdictRecord, step: sqlite3.Row, run: Run, shas: S
     text = dump(verdict)
     if sha256(text) != record.verdict_sha256:
         raise InvalidContractError("o hash do veredito não confere")
+    _check_coherence(verdict)
     return text
+
+
+def _check_coherence(verdict: Verdict) -> None:
+    """Barreira: nenhum veredito aprova com evidência que não passou, nem esconde limite fora de `blocked`."""
+    items = (*verdict.criteria, *verdict.commands)
+    if any(item.limit is not None and item.status is not ScenarioStatus.BLOCKED for item in items):
+        raise InvalidContractError("limite do ambiente só vale para cenário bloqueado")
+    if verdict.decision is not Decision.APPROVE:
+        return
+    if any(item.status is not ScenarioStatus.PASSED for item in items):
+        raise InvalidContractError("aprovação com cenário ou comando que não passou")
+    if any(risk.outcome is not RiskOutcome.NOT_HAPPENED for risk in verdict.risks):
+        raise InvalidContractError("aprovação com risco assumido que aconteceu ou não foi verificado")
 
 
 def _by_specialist(outcome: AgentOutcome) -> list[tuple[str, StepMeasurement]]:

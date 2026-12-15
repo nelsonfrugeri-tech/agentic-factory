@@ -34,7 +34,6 @@ packages = ["src/factory"]
 "defaults" = "factory/_assets/defaults"
 "infra/langfuse/compose.yaml" = "factory/_assets/infra/langfuse/compose.yaml"
 "infra/langfuse/.env.example" = "factory/_assets/infra/langfuse/.env.example"
-"project-kit" = "factory/_assets/project-kit"
 "spec-factory" = "factory/_assets/spec-factory"
 
 [tool.mypy]

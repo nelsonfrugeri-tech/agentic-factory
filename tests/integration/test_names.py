@@ -8,7 +8,7 @@ from pathlib import Path
 
 from factory.adapters.claude_config import _MAIN_AGENTS
 from factory.contracts import AgentRole
-from factory.setup.conversation import AGENT
+from factory.setup.conversation import AGENTS
 
 ROOT = Path(__file__).parents[2]
 OLD = re.compile(r"agent[-_ ]kit|spec[-_]kit[-_]preset|discoverer", re.IGNORECASE)
@@ -31,12 +31,12 @@ def test_no_old_name_comes_back() -> None:
     assert found == []
 
 
-def test_every_role_and_the_conversation_agent_have_a_file_with_their_own_name() -> None:
+def test_every_role_and_the_conversation_agents_have_a_file_with_their_own_name() -> None:
     files = {path.stem for path in (ROOT / "team-factory" / "agents").glob("*.md")}
-    assert files == {AGENT, *AgentRole} | SPECIALISTS
+    assert files == {*AGENTS, *AgentRole} | SPECIALISTS
 
 
 def test_the_architect_is_a_specialist_and_the_architect_factory_is_not() -> None:
-    assert AGENT == "architect-factory"
-    assert {AGENT, *AgentRole} == _MAIN_AGENTS
+    assert AGENTS == ("builder-factory", "architect-factory")
+    assert {*AGENTS, *AgentRole} == _MAIN_AGENTS
     assert not _MAIN_AGENTS & SPECIALISTS

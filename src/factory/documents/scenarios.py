@@ -6,14 +6,15 @@ import json
 import re
 from pathlib import Path
 
-from factory.contracts import Scenario, ScenarioKind
+from factory.contracts import LimitKind, Scenario, ScenarioKind
 from factory.documents._io import read_text
 from factory.documents._reader import Reader, fail
 
 _REQUIRED = ("id", "criterion", "kind", "title", "steps", "expected")
-_OPTIONAL = ("expect_exit", "depends_on", "main", "command")
-# `command` é do código, que o monta a partir dos comandos confirmados no form.
+_OPTIONAL = ("expect_exit", "depends_on", "main", "command", "needs")
+# O kind `command` e os ids `CMD-` e `ENV-` são do código, que os monta a partir dos comandos confirmados no form.
 _KINDS = (ScenarioKind.ACCEPTANCE, ScenarioKind.SECURITY)
+_RESERVED = ("CMD-", "ENV-")
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh"})
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _CRITERION = re.compile(r"^AC-\d+$")
@@ -46,6 +47,13 @@ def _scenario(reader: Reader, item: object, index: int) -> Scenario:
         raise fail(
             reader.file, f"{where}.id", f"`{sid}` tem caracteres não aceitos.", "use letras, números, `.`, `_` ou `-`."
         )
+    if sid.upper().startswith(_RESERVED):
+        raise fail(
+            reader.file,
+            f"{where}.id",
+            f"`{sid}` usa um prefixo que é só do código ({', '.join(_RESERVED)}).",
+            "dê outro id, como `S-01`. Os comandos do plano já viram cenário sozinhos.",
+        )
     where = f"scenarios[{sid}]"
     criterion = reader.text(data["criterion"], f"{where}.criterion")
     if not _CRITERION.match(criterion):
@@ -60,13 +68,14 @@ def _scenario(reader: Reader, item: object, index: int) -> Scenario:
     if not isinstance(main, bool):
         raise fail(reader.file, f"{where}.main", "esperava true ou false.", "escreva `true` ou `false`.")
     command = _command(reader, data.get("command", []), f"{where}.command")
-    if main and not command:
+    if not command and kind == ScenarioKind.ACCEPTANCE:
         raise fail(
             reader.file,
             f"{where}.command",
-            "o cenário `main` não tem comando.",
-            "escreva o comando como lista, sem shell.",
+            "o cenário de aceite não tem comando. Só o comando confirmado conta como prova (B-19).",
+            'escreva o comando como lista, sem shell, por exemplo `["go", "test", "./..."]`.',
         )
+    needs = _needs(reader, data.get("needs", []), f"{where}.needs")
     depends = tuple(
         reader.text(dep, f"{where}.depends_on[{i}]")
         for i, dep in enumerate(reader.sequence(data.get("depends_on", []), f"{where}.depends_on"))
@@ -82,7 +91,19 @@ def _scenario(reader: Reader, item: object, index: int) -> Scenario:
         depends_on=depends,
         main=main,
         command=command,
+        needs=needs,
     )
+
+
+def _needs(reader: Reader, value: object, field: str) -> tuple[LimitKind, ...]:
+    kinds = [kind.value for kind in LimitKind]
+    found = []
+    for i, item in enumerate(reader.sequence(value, field)):
+        name = reader.text(item, f"{field}[{i}]")
+        if name not in kinds:
+            raise fail(reader.file, f"{field}[{i}]", f"`{name}` não existe.", f"use um destes: {', '.join(kinds)}.")
+        found.append(LimitKind(name))
+    return tuple(dict.fromkeys(found))
 
 
 def _command(reader: Reader, value: object, field: str) -> tuple[str, ...]:

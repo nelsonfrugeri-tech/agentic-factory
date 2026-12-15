@@ -95,6 +95,7 @@ class Executor:
         self.time.tick(time_kind(run.state, False))
         if run.state in TERMINAL_STATES:
             self.auxiliary.close(run)
+            self.s.tools.clean(run.run_id)  # caches e dependências baixadas são do run, e ele acabou
         else:
             self._tidy(run)
         self._export_after = 0

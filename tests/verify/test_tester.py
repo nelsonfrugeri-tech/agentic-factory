@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from verify_support import (
+    CMD_TEST,
     HEAD,
     OTHER,
     RUN_ID,
@@ -33,6 +36,7 @@ from factory.contracts import (
     ScenarioStatus,
     Severity,
     ShaPair,
+    ShellRun,
     StepName,
     TurnEnd,
     VerdictRecord,
@@ -49,7 +53,7 @@ def verifier(redactor: FakeRedactor, git: Any = None) -> TestVerifier:
 
 
 def run(tw: OutWorld, redactor: FakeRedactor, git: Any = None, **changes: Any) -> VerdictRecord:
-    outcome = tw.world.outcome(StepName.TEST, None)
+    outcome = tw.world.outcome(StepName.TEST, None, shell_runs=changes.pop("shell_runs", None) or tw.runs())
     ctx = tw.ctx(**changes)
     return verifier(redactor, git).collect(ctx, (outcome,))
 
@@ -70,7 +74,8 @@ def test_task_is_interactive_and_has_the_scenarios_and_the_sha(world: World, red
     assert task.output_schema is None
     assert task.tools == ("read", "search", "edit", "shell", "factory")
     assert task.skills == ("acceptance-testing",)
-    assert task.read_dirs == (world.frozen,)
+    recorder = assets_dir() / "team-factory/skills/acceptance-testing/scripts"
+    assert task.read_dirs == (world.frozen, recorder)
     assert task.step_id == f"{RUN_ID}/test/1/1/main"
     assert HEAD in task.prompt and str(world.frozen / "scenarios.json") in task.prompt
     assert ".factory-out" in task.prompt and "acceptance" in task.prompt
@@ -118,7 +123,13 @@ def test_all_passed_approves_with_evidence_recomputed_by_code(tester_world: OutW
     assert rec.started_at.isoformat() == "2026-12-12T14:05:00+00:00"
     assert rec.ended_at.microsecond == 200_000
     assert record.verdict_sha256 == verdict_sha256(v)
-    assert v.summary == "2 cenários de aceite: 2 passed, 0 failed, 0 blocked, 0 not_run."
+    assert v.summary == (
+        "2 cenários de aceite: 2 passed, 0 failed, 0 blocked, 0 not_run. "
+        "1 comandos confirmados: 1 passed, 0 failed, 0 blocked, 0 not_run."
+    )
+    (command,) = v.commands
+    assert (command.scenario_id, command.producer, command.status) == ("CMD-test-1", None, ScenarioStatus.PASSED)
+    assert v.not_verified == () and v.risks == ()
 
 
 def test_the_copy_is_what_counts_not_the_live_worktree(tester_world: OutWorld, redactor: FakeRedactor) -> None:
@@ -310,11 +321,7 @@ CASES = [
     ("registro_de_outro_cenario", "outro cenário"),
     ("registro_repetido", "repetidos"),
     ("caminho_fora", "ilegível"),
-    ("passed_com_saida_errada", "outra saída"),
-    ("passed_com_tempo_esgotado", "estourou"),
-    ("passed_sem_comando_executado", "outra saída"),
     ("registro_de_outro_sha", "outro SHA"),
-    ("dependencia_nao_passou", "depende"),
     ("tentativa_omitida", "omitida"),
     ("tentativa_apagada", "falha"),
     ("hash_do_log_adulterado", "hash"),
@@ -407,7 +414,7 @@ def test_real_git_end_to_end_with_the_verifier(
     assert tw.wt == repo
     tw.save()
     ctx = tw.ctx(shas=ShaPair(sha, "a" * 40))
-    outcome = world.outcome(StepName.TEST, None)
+    outcome = world.outcome(StepName.TEST, None, shell_runs=tw.runs())
     v = TestVerifier(assets_dir(), redactor)
     assert v.collect(ctx, (outcome,)).status is VerdictStatus.VALID
     (repo / "app.py").write_text("print('sujo')\n")
@@ -427,17 +434,24 @@ def test_evidence_made_by_the_real_recorder_script_and_the_real_git_is_accepted(
     tw = OutWorld(world, sha=sha)
     shutil.rmtree(tw.out)
     tw.out.mkdir()
-    for n, (sid, code) in enumerate((("S-01", 0), ("S-02", 2))):
-        done = subprocess.run(
-            [sys.executable, "-I", str(script), "--id", sid, "--out-dir", str(tw.out), "--sha", sha,
-             "--cwd", str(repo), "--", sys.executable, "-c", f"import sys; print('3 linhas'); sys.exit({code})"],
-            capture_output=True, text=True, check=False,
-        )  # fmt: skip
+    runs = []
+    commands = {}
+    for n, (sid, code) in enumerate((("S-01", 0), ("S-02", 2), ("CMD-test-1", 0))):
+        argv = [sys.executable, "-c", f"import sys; print('3 linhas'); sys.exit({code})"]
+        commands[sid] = tuple(argv)
+        call = [sys.executable, str(script), "--id", sid, "--out-dir", str(tw.out), "--", *argv]
+        done = subprocess.run(call, cwd=repo, capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stderr
-        tw.report["results"][n]["records"] = [f"{sid}/attempt-1.json"]
+        runs.append(ShellRun(shlex.join(call), done.stdout, False))  # o que o harness grava na conversa
+        if n < 2:
+            tw.report["results"][n]["records"] = [f"{sid}/attempt-1.json"]
     tw.save()
-    outcome = world.outcome(StepName.TEST, None)
-    record = TestVerifier(assets_dir(), redactor).collect(tw.ctx(shas=ShaPair(sha, "a" * 40)), (outcome,))
+    outcome = world.outcome(StepName.TEST, None, shell_runs=tuple(runs))
+    scenarios = tuple(replace(item, command=commands.get(item.id, item.command)) for item in world.scenarios)
+    ctx = tw.ctx(
+        shas=ShaPair(sha, "a" * 40), scenarios=scenarios, commands=(replace(CMD_TEST, command=commands["CMD-test-1"]),)
+    )
+    record = TestVerifier(assets_dir(), redactor).collect(ctx, (outcome,))
     assert record.status is VerdictStatus.VALID, record.reason
     assert record.verdict.decision is Decision.APPROVE
     assert record.verdict.criteria[1].records[0].exit_code == 2

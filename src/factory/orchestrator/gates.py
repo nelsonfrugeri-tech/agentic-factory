@@ -107,5 +107,5 @@ class Gates:
             risks=tuple(item for verdict in verdicts for item in verdict.risks),
             dependencies=checked
             and DependencyReport(DependencyStatus(checked["status"]), checked["problems"], checked["subject_sha256"]),
-            not_verified=texts.not_verified(verdicts, self.s.config()),
+            not_verified=texts.not_verified(verdicts),
         )

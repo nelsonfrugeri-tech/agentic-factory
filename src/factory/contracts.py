@@ -20,7 +20,6 @@ REGISTRY_SCHEMA: Final = 2
 VERDICT_SCHEMA: Final = "factory.verdict/2"
 MEASUREMENT_SCHEMA: Final = "factory.measurement/1"
 TEAM_BUILD_SCHEMA: Final = 1
-FACTORY_CONFIG_SCHEMA: Final = 1
 # O único endereço da factory para a pessoa: instala, atualiza, conserta e tira.
 INSTALL_COMMAND: Final = "curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh"
 # Trava da versão de teste (spec 004): o MCP não prepara projeto nem começa feature. Para tirá-la, troque por None.
@@ -36,6 +35,10 @@ MAX_ATTEMPTS_PER_STEP: Final = 2
 TERMINAL_PREFIX: Final = "factory"
 # Mudar um destes para o run e pergunta à pessoa: são as regras de quem avalia o trabalho.
 PROTECTED_PATHS: Final = (".github/**", ".specify/**", ".claude/**", ".mcp.json", "AGENTS.md", "CLAUDE.md")
+# Spec-kit no projeto (B-01, B-14): o preset em commit marca a adoção; a constitution em commit é a que vale.
+FACTORY_PRESET: Final = ".specify/presets/factory-cycle/preset.yml"
+CONSTITUTION_PATH: Final = ".specify/memory/constitution.md"
+ADOPTION_PREFIX: Final = "factory/adopt-"  # + os 12 primeiros caracteres do SHA da base
 
 
 # --------------------------------------------------------------------------- enums
@@ -160,6 +163,21 @@ class ConstitutionState(StrEnum):
     WAITING = "waiting"
     CHANGED = "changed"
     APPROVED = "approved"
+
+
+class NextStep(StrEnum):
+    """O próximo passo do projeto, que só o código decide (B-01). A skill lê este código e escolhe o modo."""
+
+    START_GIT = "start_git"
+    PICK_BRANCH = "pick_branch"
+    ADOPT_SPEC_KIT = "adopt_spec_kit"
+    STUDY = "study"
+    WRITE_CONSTITUTION = "write_constitution"
+    COMMIT_CONSTITUTION = "commit_constitution"
+    SIGN_CONSTITUTION = "sign_constitution"
+    NEW_FEATURE = "new_feature"
+    PLAN = "plan"
+    BUILDING = "building"
 
 
 class RiskKind(StrEnum):
@@ -327,6 +345,7 @@ class InboxKind(StrEnum):
     RESUME = "resume"
     MESSAGE = "message"
     AGENT_FINISH = "agent_finish"
+    SPEC_REVIEW = "spec_review"  # a pessoa pede a crítica da spec congelada (B-13)
 
 
 class ErrorCode(StrEnum):
@@ -407,8 +426,8 @@ class ProjectStatus:
     spec_kit: bool
     existing_code: bool
     base_branch: str | None
-    uncommitted: bool
-    next_step: str
+    uncommitted: bool  # a constitution da pasta é diferente da que está em commit na base
+    next_step: NextStep
 
 
 @dataclass(frozen=True, slots=True)
@@ -836,30 +855,6 @@ class TeamBuild:
     limits: Limits
 
 
-@dataclass(frozen=True, slots=True)
-class DeliveryConfig:
-    install: str  # aceita {ref}
-    smoke: str
-    uninstall: str
-
-
-@dataclass(frozen=True, slots=True)
-class FactoryConfig:
-    schema: int
-    language: str
-    base_branch: str
-    install: str
-    start: str  # "" significa que não há
-    health: str
-    test: str
-    stop: str
-    checks: tuple[str, ...]
-    lockfile: str
-    coverage_artifact: str
-    protected_paths: tuple[str, ...]
-    delivery: DeliveryConfig
-
-
 # --------------------------------------------------------------------------- harness
 
 
@@ -1049,6 +1044,10 @@ class Workspace(Protocol):
         """O arquivo como está no commit. None se não existe ou não é um arquivo comum."""
         ...
 
+    def files_at(self, repo: Path, sha: str) -> Sequence[str]:
+        """Todos os caminhos rastreados no commit, de qualquer tipo, em ordem."""
+        ...
+
     def changed_paths(self, worktree: Path, shas: ShaPair) -> Sequence[str]: ...
 
     def snapshot(self, repo: Path, shas: ShaPair, out_dir: Path) -> Sequence[str]:
@@ -1169,6 +1168,14 @@ class PersonRegistry(RunReader, Protocol):
         ...
 
     def create_draft(self, project_id: str, repo_path: Path, feature: str, goal: str, base_branch: str) -> Run: ...
+
+    def set_goal(self, run_id: str, goal: str) -> Run:
+        """Troca o objetivo de um rascunho sem plano aprovado. Fora disso, vazio ou multilinha: InvalidContractError."""
+        ...
+
+    def draft_of(self, project_id: str) -> Run | None:
+        """O rascunho mais novo do projeto. None: não há."""
+        ...
 
     def open_plan_decision(self, run_id: str, plan: PlanSnapshot) -> PendingDecision: ...
 
@@ -1342,6 +1349,31 @@ class DependencyGuard(Protocol):
         ...
 
 
+class Packages(Protocol):
+    """Dependências em qualquer linguagem (contracts.md da spec 004, seção A). O executor não conhece linguagem.
+
+    `program` é o `argv[0]` do comando de instalar confirmado. `files` e `base`: os arquivos da raiz do commit.
+    """
+
+    def limits(self, commands: ProjectCommands, files: Sequence[str]) -> tuple[Limit, ...]:
+        """O que a factory não sabe preparar neste projeto. `files`: todos os caminhos do commit."""
+        ...
+
+    def check(self, program: str, files: Mapping[str, bytes], base: Mapping[str, bytes]) -> DependencyReport:
+        """Sem regra para o gerenciador: NOT_COVERED. Sem rede: UNVERIFIABLE, nunca APPROVED."""
+        ...
+
+    def fetch(self, program: str, files: Mapping[str, bytes], store: Path) -> FetchResult:
+        """Baixa fora do sandbox só o que o manifesto pede, para os agentes só lerem. Até 300 s."""
+        ...
+
+    def toolchain(self, programs: Sequence[str], deps: Path | None, cache: Path, online: bool) -> Toolchain: ...
+
+    def lockfile(self, program: str) -> str | None:
+        """O arquivo da raiz que `check` confere por inteiro. O reviewer-factory não o recebe; None: nenhum."""
+        ...
+
+
 class SecretScanner(Protocol):
     def scan_commits(self, repo: Path, shas: ShaPair) -> Sequence[Finding]:
         """Confere todos os commits do intervalo. Ferramenta falhou: PermanentError, e o run não segue."""
@@ -1374,35 +1406,43 @@ class CheckItem:
 
 
 @dataclass(frozen=True, slots=True)
-class PlannedFile:
-    path: str  # relativo à raiz do projeto
-    content: str
-    replaces: bool  # True: existe e a pessoa precisa saber
+class ProjectMap:
+    """Mapa do Graphify de um commit, fora do projeto. É índice para achar código, nunca evidência."""
 
-
-@dataclass(frozen=True, slots=True)
-class PreparationPlan:
-    project_path: Path
-    base_branch: str
-    base_sha: str
-    branch: str  # a branch local que `apply` cria
-    files: tuple[PlannedFile, ...]
-    kept: tuple[str, ...]  # existentes e preservados
-
-
-@dataclass(frozen=True, slots=True)
-class PreparationResult:
-    branch: str | None  # None: nada a mudar
-    pending: tuple[str, ...]
+    folder: Path  # FACTORY_HOME/maps/<project_id>/<base_sha[:12]>
+    # None nos dois: o Graphify não achou código numa linguagem que ele lê. A leitura é direta, sem mapa.
+    graph: Path | None  # graph.json, que os comandos de leitura do Graphify recebem em --graph
+    report: Path | None  # GRAPH_REPORT.md
+    graphify: str  # versão
+    code_files: int  # arquivos rastreados que o Graphify leu como código
+    program: Path  # o graphify da factory, para os comandos que só leem `graph`
 
 
 class ProjectSetup(Protocol):
     def diagnose(self, project_path: Path | None) -> Sequence[CheckItem]: ...
 
-    def plan(self, project_path: Path) -> PreparationPlan:
-        """Só leitura. Projeto sem commit ou sem linguagem suportada: PermanentError."""
+    def plan(self, project_path: Path) -> AdoptionPlan:
+        """Só leitura. A base é a branch atual. Sem commit ou com HEAD solto: PermanentError.
+
+        `files` traz só o que não existe na base; o que existe com outro conteúdo fica em `different`, com a diferença.
+        """
         ...
 
-    def apply(self, plan: PreparationPlan) -> PreparationResult:
-        """Idempotente. Cria uma branch local e nunca escreve na branch base."""
+    def apply(self, plan: AdoptionPlan) -> str:
+        """Cria a branch de adoção a partir da base, com os arquivos de `files`. Devolve o SHA. Idempotente."""
+        ...
+
+    def project_map(self, project_id: str, base_sha: str | None) -> ProjectMap | None:
+        """O mapa já feito para este commit; com `base_sha` None, o mais novo de qualquer commit. Só leitura."""
+        ...
+
+    def map_project(self, repo: Path, base_sha: str, project_id: str) -> ProjectMap:
+        """Gera o mapa dos arquivos rastreados em `base_sha`, sem rede e sem gravar no projeto.
+
+        Sem o Graphify da factory: TransientError, com o conserto. Falha do Graphify: PermanentError.
+        """
+        ...
+
+    def speckit_env(self) -> Mapping[str, str]:
+        """O ambiente que os scripts de `.specify/` precisam, como SPECKIT_PYTHON_EXECUTABLE."""
         ...

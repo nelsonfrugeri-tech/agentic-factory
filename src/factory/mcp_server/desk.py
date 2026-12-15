@@ -13,6 +13,8 @@ from typing import Any, Final
 import yaml
 
 from factory.contracts import (
+    CONSTITUTION_PATH,
+    FACTORY_PRESET,
     TERMINAL_STATES,
     Clock,
     ErrorCode,
@@ -25,6 +27,7 @@ from factory.contracts import (
     InvalidContractError,
     Orca,
     PendingDecision,
+    PermanentError,
     PersonRegistry,
     PlanSnapshot,
     ProjectSetup,
@@ -35,6 +38,7 @@ from factory.contracts import (
 )
 from factory.documents import check_feature, load_team_build, plan_snapshot
 from factory.mcp_server.envelope import ToolFailure, wrong_state
+from factory.mcp_server.stage import NOT_CODE, Facts, running
 
 PROBE_CACHE_MS: Final = 60_000
 PLAN_FILES: Final = ("spec.md", "plan.md", "tasks.md", "team-build.md", "scenarios.json")
@@ -132,6 +136,49 @@ class Desk:
         pages = (folder / str(number) / "index.html" for number in rounds)
         return next((page for page in pages if page.is_file()), None)
 
+    # ----------------------------------------------------------------------- projeto
+
+    def facts(self, folder: Path) -> tuple[Path, str, Facts]:
+        """(raiz, primeiro commit, fatos). Só lê: nada aqui grava no projeto nem no banco."""
+        located = self._locate(folder)
+        if located is None or not located[1]:
+            root = folder if located is None else located[0]
+            return root, "", Facts(False, None, None, None, False, False, False, None, None, None, None)
+        root, first = located
+        project = self.registry.find_project(root, first)
+        branch = self.workspace.current_branch(root)
+        base = self.workspace.branch_head(root, branch) if branch else None
+        if branch is None or base is None:
+            return root, first, Facts(True, None, None, project, False, False, False, None, None, None, None)
+        files = self.workspace.files_at(root, base)
+        project_id = project.project_id if project else None
+        facts = Facts(
+            has_commit=True,
+            branch=branch,
+            base_sha=base,
+            project=project,
+            spec_kit=self.workspace.file_at(root, base, FACTORY_PRESET) is not None,
+            existing_code=any(not path.startswith(NOT_CODE) for path in files),
+            mapped=project_id is not None and self.setup.project_map(project_id, None) is not None,
+            committed=self.workspace.file_at(root, base, CONSTITUTION_PATH),
+            on_disk=_regular_file(root, CONSTITUTION_PATH),
+            run=running(self.registry.active_run(), project_id),
+            draft=self.registry.draft_of(project_id) if project_id else None,
+        )
+        return root, first, facts
+
+    def _locate(self, folder: Path) -> tuple[Path, str] | None:
+        """None: a pasta não é de um repositório. Subpasta de outro, ou Git com defeito, é recusada com a explicação."""
+        try:
+            return self.workspace.locate_project(folder)
+        except PermanentError:
+            if any(os.path.lexists(path / ".git") for path in (folder, *folder.parents)):
+                raise
+            return None
+
+    def write_private(self, path: Path, content: bytes) -> None:
+        _write_private(path, content)
+
     # ----------------------------------------------------------------------- discovery
 
     def next_feature(self, project: Path, idea: str) -> str:
@@ -204,6 +251,19 @@ def _copy_private(source: Path, target: Path) -> None:
         except OSError as error:
             raise InvalidContractError(f"{name}: não foi possível ler o arquivo") from error
         _write_private(target / name, content)
+
+
+def _regular_file(root: Path, relative: str) -> bytes | None:
+    """O arquivo da pasta, sem seguir link em nenhuma parte do caminho."""
+    path = root
+    for part in relative.split("/"):
+        path = path / part
+        if path.is_symlink():
+            return None
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except OSError:
+        return None
 
 
 def _write_private(path: Path, content: bytes) -> None:

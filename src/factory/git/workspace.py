@@ -70,6 +70,10 @@ class GitWorkspace:
         blob = rest.partition("\t")[0]
         return checked(self._git.run(worktree, "cat-file", "blob", blob), ("cat-file",)).out
 
+    def files_at(self, repo: Path, sha: str) -> Sequence[str]:
+        listing = self._git.text(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", sha)
+        return sorted(path for path in listing.split("\0") if path)
+
     def changed_paths(self, worktree: Path, shas: ShaPair) -> Sequence[str]:
         listing = self._git.text(
             worktree, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", f"{shas.base}...{shas.head}", "--"

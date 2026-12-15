@@ -15,6 +15,7 @@ OURS = {
     "tester-factory",
     "advisor-factory",
     "architect-factory",
+    "builder-factory",
     "architect",
     "software-engineer",
     "ai-engineer",
@@ -35,7 +36,7 @@ def test_agent_has_the_neutral_format_and_no_fixed_model_or_harness(path: Path) 
     assert check_agent(path, SKILLS, full=path.stem in OURS) == []
 
 
-def test_all_ten_agents_of_this_delivery_exist() -> None:
+def test_all_eleven_agents_of_this_delivery_exist() -> None:
     assert {p.stem for p in AGENT_FILES} >= OURS
 
 
@@ -46,19 +47,9 @@ def _scannable(path: Path) -> bool:
 
 def test_no_personal_path_or_secret_in_the_files_of_the_delivery() -> None:
     found: list[str] = []
-    roots = [SKILLS, AGENTS, REPO / "spec-factory", REPO / "project-kit"]
+    roots = [SKILLS, AGENTS, REPO / "spec-factory"]
     for root in roots:
         for path in sorted(root.rglob("*")):
             if _scannable(path):
                 found += privacy_problems(path, path.read_text(encoding="utf-8"))
     assert found == []
-
-
-def test_discovery_skill_is_loaded_by_name_and_does_not_depend_on_a_returned_guide() -> None:
-    text = (SKILLS / "discovery" / "SKILL.md").read_text(encoding="utf-8")
-    assert "names this skill in its answer" in text and "guide" not in text.lower()
-
-
-def test_conversation_agent_can_work_without_specialists() -> None:
-    text = (AGENTS / "architect-factory.md").read_text(encoding="utf-8")
-    assert "can call a specialist" in text and "do the critique yourself and say so" in text

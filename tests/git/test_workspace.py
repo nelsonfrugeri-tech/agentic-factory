@@ -146,3 +146,14 @@ def test_link_no_lugar_do_arquivo_nao_e_lido(repo: Repo, tree: Path) -> None:
     git(tree, "add", "--all")
     git(tree, "commit", "--quiet", "--message", "link")
     assert GitWorkspace().file_at(tree, git(tree, "rev-parse", "HEAD"), "uv.lock") is None
+
+
+def test_files_at_lists_every_tracked_path_of_the_commit_and_nothing_else(repo: Repo, tmp_path: Path) -> None:
+    sha = commit(repo.root, {"src/ação.py": "x\n", "specs/001-a/spec.md": "s\n"})
+    (repo.root / "solto.py").write_text("não rastreado\n")
+    (repo.root / "link").symlink_to("app.py")
+    git(repo.root, "add", "link")
+    space = GitWorkspace()
+    assert space.files_at(repo.root, sha) == ["app.py", "specs/001-a/spec.md", "src/ação.py"]
+    assert space.files_at(repo.root, repo.base) == ["app.py"]
+    assert "link" not in space.files_at(repo.root, sha)  # o índice não conta: só o commit

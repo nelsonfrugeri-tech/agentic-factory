@@ -104,7 +104,7 @@ CASES: list[tuple[str, str, str, str, str]] = [
         "sem cenário de segurança",
     ),
     ("scenarios.json", '"criterion": "AC-02"', '"criterion": "AC-01"', "AC-02", "critério sem cenário"),
-    ("scenarios.json", '"command": ["lista", "ver"]', '"command": []', "command", "main sem comando"),
+    ("scenarios.json", '"command": ["python3", "bin/lista", "ver"]', '"command": []', "command", "aceite sem comando"),
     (
         "team-build.md",
         "model: sonnet, effort: high}\n  reviewer",

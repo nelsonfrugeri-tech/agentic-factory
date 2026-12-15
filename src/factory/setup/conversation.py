@@ -1,4 +1,4 @@
-"""Os arquivos do plugin da conversa: o MCP da factory, o architect-factory e as skills que ele lista.
+"""Os arquivos do plugin da conversa: o MCP da factory, as duas personas e as skills que elas listam.
 
 Só monta o conteúdo. Quem grava, registra e confere é o instalador.
 """
@@ -17,11 +17,15 @@ from factory.setup.harnesses import SERVER
 
 MARKETPLACE: Final = "agentic-factory"
 PLUGIN: Final = "agentic-factory"  # as tools ficam mcp__plugin_<PLUGIN>_<SERVER>__<tool>
-AGENT: Final = "architect-factory"  # a persona da conversa; `architect`, sem sufixo, é um especialista
-AGENT_FILE: Final = f"team-factory/agents/{AGENT}.md"
-SCOPE_PREFIX: Final = "Only during a factory discovery. "
+# As personas da conversa. O builder-factory fala com a pessoa; o architect-factory é chamado por ele.
+# `architect`, sem sufixo, é um especialista e não entra no plugin.
+AGENTS: Final = ("builder-factory", "architect-factory")
+SCOPE_PREFIX: Final = "Only in a conversation with the agentic-factory. "
 MAX_DESCRIPTION: Final = 1024  # limite do padrão Agent Skills, o mesmo que tests/skills confere no kit
-OWN_SKILL: Final = "discovery"  # a skill da conversa não leva o prefixo
+# Os modos das personas (spec 004) vão como estão. As skills de apoio ganham SCOPE_PREFIX.
+MODE_SKILLS: Final = frozenset(
+    {"setup", "kickoff", "build", "delivery", "study", "discovery", "refinement", "specification", "guardian"}
+)
 
 _SKILL_NAME: Final = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _WIDE: Final = 1_000_000  # sem quebra de linha no YAML gerado
@@ -33,9 +37,6 @@ def plugin_files(assets: Path, command: str, home: Path, version: str) -> dict[s
         raise PermanentError("o plugin da conversa precisa do caminho completo do programa factory e de FACTORY_HOME")
     if not version.strip():
         raise PermanentError("o plugin da conversa precisa da versão do pacote")
-    header, body = _split(_read(assets / AGENT_FILE), AGENT_FILE)
-    fields = _fields(header, AGENT_FILE)
-    skills = _skill_names(fields.get("skills"))
     files = {
         ".claude-plugin/marketplace.json": _json(
             {
@@ -51,8 +52,14 @@ def plugin_files(assets: Path, command: str, home: Path, version: str) -> dict[s
         f"{PLUGIN}/.mcp.json": _json(
             {"mcpServers": {SERVER: {"command": command, "args": ["mcp"], "env": {"FACTORY_HOME": str(home)}}}}
         ),
-        f"{PLUGIN}/agents/{AGENT}.md": _agent(fields, body),
     }
+    skills: dict[str, None] = {}
+    for agent in AGENTS:
+        label = f"team-factory/agents/{agent}.md"
+        header, body = _split(_read(assets / label, label), label)
+        fields = _fields(header, label)
+        skills |= dict.fromkeys(_skill_names(fields.get("skills"), label))
+        files[f"{PLUGIN}/agents/{agent}.md"] = _agent(fields, body)
     for skill in skills:
         files |= _skill_files(assets, skill)
     return dict(sorted(files.items()))
@@ -73,7 +80,7 @@ def _skill_files(assets: Path, skill: str) -> dict[str, bytes]:
         for path in sorted(source.rglob("*"))
         if path.is_file() and _shipped(relative := path.relative_to(source))
     }
-    if skill != OWN_SKILL:
+    if skill not in MODE_SKILLS:
         files[f"{PLUGIN}/skills/{skill}/SKILL.md"] = _scoped(text, label).encode()
     return files
 
@@ -110,10 +117,10 @@ def _scoped(text: str, label: str) -> str:
     return result
 
 
-def _skill_names(value: object) -> list[str]:
+def _skill_names(value: object, label: str) -> list[str]:
     names = value if isinstance(value, list) else []
     if not names or not all(isinstance(name, str) and _SKILL_NAME.fullmatch(name) for name in names):
-        raise PermanentError(f"{AGENT_FILE}: `skills` deve listar nomes de skill; reinstale a factory")
+        raise PermanentError(f"{label}: `skills` deve listar nomes de skill; reinstale a factory")
     return [str(name) for name in dict.fromkeys(names)]
 
 

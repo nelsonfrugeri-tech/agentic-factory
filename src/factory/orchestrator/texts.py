@@ -9,7 +9,8 @@ from typing import Final
 from factory.contracts import (
     PROTECTED_PATHS,
     Delivery,
-    FactoryConfig,
+    ProjectCommand,
+    ProjectCommands,
     Run,
     Scenario,
     ScenarioStatus,
@@ -22,24 +23,42 @@ from factory.orchestrator.decide import PASSES, ROLES
 # --------------------------------------------------------------------------- pedidos ao developer-factory
 
 
-def developer_task(run: Run, team: TeamBuild, config: FactoryConfig, plan_dir: object) -> str:
+def header(goal: str, commands: ProjectCommands) -> str:
+    """O começo do pedido de todo agente que a factory abre: o objetivo confirmado e os comandos confirmados (B-06)."""
+    lines = ["# Goal of this work, confirmed by the person", "", goal or "(not given)", ""]
+    listed = command_lines(commands)
+    if listed:
+        lines += ["# Project commands confirmed by the person", "", *listed, ""]
+        lines += ["These are the only project commands. Never invent another one or change them.", ""]
+    else:
+        lines += ["# Project commands", "", "The person confirmed no project command: tests are not verified.", ""]
+    return "\n".join(lines)
+
+
+def command_lines(commands: ProjectCommands) -> list[str]:
+    named: list[tuple[str, ProjectCommand]] = [("install", commands.install)] if commands.install else []
+    named += [("test", item) for item in commands.test] + [("check", item) for item in commands.checks]
+    return [f"- {use}: `{shlex.join(item.argv)}`" for use, item in named]
+
+
+def developer_task(run: Run, team: TeamBuild, commands: ProjectCommands, plan_dir: object) -> str:
     tasks = [
         f"- {task.id}: peça a opinião de {', '.join(task.agents)} com o modelo {task.choice.model}. {task.why}"
         for task in team.tasks
     ]
-    commands = [f"- {text}" for text in (config.install, config.test, *config.checks) if text]
     return "\n".join(
         [
             "# Your task",
             "",
             f"Build feature {run.feature}. The approved plan is in {plan_dir}: spec.md, plan.md, tasks.md, "
-            "team-build.md and scenarios.json. Your working directory is your own work tree, on the right branch.",
+            "team-build.md, scenarios.json and any other file of the feature. Your working directory is your own "
+            "work tree, on the right branch.",
             "",
             "Specialists for each task of the plan:",
             *tasks,
             "",
-            "Project commands, from the root:",
-            *commands,
+            "Run the project commands of the goal above from the root, as written. Make them pass before you finish:",
+            "the tester runs exactly the same commands at your commit.",
             "",
             f"Protected paths, which stop the run for the person: {', '.join(PROTECTED_PATHS)}.",
             "",
@@ -81,15 +100,10 @@ def excerpt(paths: Sequence[str], limit: int = 20) -> str:
 MAX_GAPS: Final = 15
 
 
-def not_verified(verdicts: Iterable[Verdict], config: FactoryConfig) -> tuple[str, ...]:
-    """O que cada verificador disse que ficou de fora, com o nome de quem disse."""
-    found = list(verdicts)
-    gaps = [f"{ROLES[verdict.kind]}: {text}" for verdict in found for text in verdict.not_verified]
-    commands = [f"`{text}`" for text in (config.test, *config.checks) if text]
-    if commands and not any(verdict.commands for verdict in found):
-        names = ", ".join(commands)
-        gaps.insert(0, f"{names}: o developer-factory é orientado a rodar, mas a factory não tem prova do resultado")
-    return tuple(gaps)
+def not_verified(verdicts: Iterable[Verdict]) -> tuple[str, ...]:
+    """O que cada verificador disse que ficou de fora, com o nome de quem disse. Sem repetir a mesma frase."""
+    gaps = [f"{ROLES[verdict.kind]}: {text}" for verdict in verdicts for text in verdict.not_verified]
+    return tuple(dict.fromkeys(gaps))
 
 
 def uat_question(delivery: Delivery, main: Scenario, was_auto: bool) -> str:
@@ -103,6 +117,13 @@ def uat_question(delivery: Delivery, main: Scenario, was_auto: bool) -> str:
     ]
     if was_auto:
         lines.append("Você escolheu o aceite automático, mas há ressalvas. Por isso, a decisão é sua.")
+    if delivery.commands:
+        lines.append("Comandos confirmados, rodados pelo tester-factory neste commit:")
+        lines += [f"- {item.scenario_id}: {item.status.value}, {item.observed[:120]}" for item in delivery.commands]
+    if delivery.risks:
+        said = {"happened": "aconteceu", "not_happened": "não aconteceu", "not_verified": "não verificado"}
+        lines.append("Riscos assumidos:")
+        lines += [f"- {item.risk_id}: {said[item.outcome.value]}. {item.observed[:200]}" for item in delivery.risks]
     if delivery.not_verified:
         lines += ["Não foi verificado:", *(f"- {text[:300]}" for text in delivery.not_verified[:MAX_GAPS])]
         more = len(delivery.not_verified) - MAX_GAPS

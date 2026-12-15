@@ -28,6 +28,9 @@ GITLEAKS_SHA256: Final = {
 SPECIFY_VERSION: Final = "1.4.9"
 # As dependências do specify-cli ficam como estavam nesta data: a instalação dá o mesmo resultado sempre.
 SPECIFY_AS_OF: Final = "2026-12-09T00:00:00Z"
+GRAPHIFY_VERSION: Final = "0.9.127"
+# Publicado em 2026-12-05. A data de corte guarda a regra de idade das fontes: tudo tem ao menos 7 dias em 2026-12-14.
+GRAPHIFY_AS_OF: Final = "2026-12-07T00:00:00Z"
 MAX_DOWNLOAD: Final = 60 * 1024 * 1024
 
 
@@ -46,6 +49,14 @@ def specify_python(home: Path) -> Path:
 
 def _specify_dir(home: Path) -> Path:
     return home / "tools" / "specify" / SPECIFY_VERSION
+
+
+def graphify_path(home: Path) -> Path:
+    return _graphify_dir(home) / "bin" / "graphify"
+
+
+def _graphify_dir(home: Path) -> Path:
+    return home / "tools" / "graphify" / GRAPHIFY_VERSION
 
 
 def gitleaks_source() -> tuple[str, str]:
@@ -99,17 +110,36 @@ def specify_ready(home: Path) -> bool:
 
 def install_specify(home: Path) -> None:
     """Ambiente só da factory: não muda o `specify` que a pessoa já tenha."""
-    folder = _specify_dir(home)
+    _install_tool(home, _specify_dir(home), f"specify-cli=={SPECIFY_VERSION}", SPECIFY_AS_OF, ())
+    if not specify_ready(home):
+        raise TransientError(f"O specify-cli=={SPECIFY_VERSION} foi instalado, mas não respondeu. Veja a sua internet.")
+
+
+def graphify_ready(home: Path) -> bool:
+    done = run([str(graphify_path(home)), "--version"], timeout=60, env=graphify_env(home))
+    return done.ok and done.text.split()[-1:] == [GRAPHIFY_VERSION]
+
+
+def graphify_env(home: Path) -> dict[str, str]:
+    """Só o básico, sem chave de API: sem chave, o Graphify não tem como chamar um modelo hospedado."""
+    folder = home / "setup" / "graphify-home"
+    return {"HOME": str(folder), "PATH": "/usr/bin:/bin", "LC_ALL": "en_US.UTF-8", "TMPDIR": str(folder)}
+
+
+def install_graphify(home: Path) -> None:
+    """O mapa do modo Study. Mesma regra do spec-kit: pasta própria, versão fixa e fontes com data de corte."""
+    _install_tool(home, _graphify_dir(home), f"graphifyy=={GRAPHIFY_VERSION}", GRAPHIFY_AS_OF, ("--python", "3.14"))
+    private_dir(home / "setup")
+    private_dir(home / "setup" / "graphify-home")
+    if not graphify_ready(home):
+        raise TransientError(f"O graphifyy=={GRAPHIFY_VERSION} foi instalado, mas não respondeu. Veja a sua internet.")
+
+
+def _install_tool(home: Path, folder: Path, package: str, as_of: str, extra: tuple[str, ...]) -> None:
     for path in (*reversed(folder.parents[:2]), folder):
         private_dir(path)
     env = {**uv_env(home), "UV_TOOL_DIR": str(folder / "env"), "UV_TOOL_BIN_DIR": str(folder / "bin")}
-    package = f"specify-cli=={SPECIFY_VERSION}"
-    result = run(
-        [str(uv_path(home)), "tool", "install", "--force", "--no-config", "--exclude-newer", SPECIFY_AS_OF, package],
-        timeout=300,
-        env=env,
-    )
-    if not result.ok or not specify_ready(home):
-        raise TransientError(
-            f"Não consegui instalar o {package}: {result.error or 'ele não respondeu'}. Veja a sua internet."
-        )
+    argv = [str(uv_path(home)), "tool", "install", "--force", "--no-config", *extra, "--exclude-newer", as_of, package]
+    result = run(argv, timeout=300, env=env)
+    if not result.ok:
+        raise TransientError(f"Não consegui instalar o {package}: {result.error}. Veja a sua internet.")

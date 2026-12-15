@@ -20,7 +20,6 @@ ASSETS = (
     "defaults/gitleaks.toml",
     "infra/langfuse/compose.yaml",
     "infra/langfuse/.env.example",
-    "project-kit/factory-ci.yml",
     "spec-factory/factory-cycle/preset.yml",
     "team-factory/skills/acceptance-testing/scripts/record_scenario.py",
     "team-factory/skills/discovery/SKILL.md",

@@ -9,7 +9,6 @@ Para instalar e usar, leia o [guia](docs/guide.md).
 | [installer](installer/README.md) | o `curl` e a tela que instala, atualiza, conserta e tira | roda no Mac | a factory |
 | [team-factory](team-factory/README.md) | agentes, skills e plugin da conversa | no Mac, fora do projeto | a factory |
 | [spec-factory](spec-factory/README.md) | spec-kit do GitHub com os modelos da factory | no projeto | a factory entrega; a pessoa escreve as specs |
-| [project-kit](project-kit/README.md) | `factory.yml`, CI e bloco no `AGENTS.md` | no projeto | a pessoa |
 | [engine](src/factory/README.md) | MCP `builder-factory`, executor, registro, adaptadores e verificações | no Mac, fora do projeto | a factory |
 | hub | login, versões e skills por MCP remoto | nuvem | entrega futura |
 

@@ -16,7 +16,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parents[2]))  # fora do pytest, a raiz não está no caminho
 
 import anyio
-from factory_agents import Cast, act, write_line
+from factory_agents import Cast, Shell, act, write_bash, write_line
 from mcp import Client, StdioServerParameters
 
 
@@ -32,7 +32,12 @@ def main(args: list[str]) -> None:
     transcript = Path.home() / ".claude" / "projects" / "falso" / f"{session}.jsonl"
 
     write_line(transcript, session, folder, "user", prompt)
-    answer = act(Cast(), step_id, prompt, folder, lambda: anyio.run(_finish, Path(_option(args, "--mcp-config"))))
+
+    def ran(command: str, output: str) -> None:
+        write_bash(transcript, session, folder, command, output)
+
+    shell = Shell(folder, dict(os.environ), ran)
+    answer = act(Cast(), step_id, prompt, shell, lambda: anyio.run(_finish, Path(_option(args, "--mcp-config"))))
     write_line(transcript, session, folder, "assistant", "Pronto.")
     result = {"type": "result", "subtype": "success", "is_error": False, "session_id": session}
     print(json.dumps(result | {"structured_output": answer}), flush=True)

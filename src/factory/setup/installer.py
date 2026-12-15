@@ -29,7 +29,14 @@ from factory.setup.program import (
 from factory.setup.register import apply_change, plan_change, remove_server
 from factory.setup.state import DATA, State, home_names, load_state, record, save_state, state_path
 from factory.setup.texts import OLD_COMMAND, PROGRAM, TEAM
-from factory.setup.tools import gitleaks_path, install_gitleaks, install_specify, specify_ready
+from factory.setup.tools import (
+    gitleaks_path,
+    graphify_ready,
+    install_gitleaks,
+    install_graphify,
+    install_specify,
+    specify_ready,
+)
 
 _BUSY: Final = "Há um trabalho em andamento. Na conversa, termine ou cancele esse trabalho antes."
 
@@ -105,6 +112,8 @@ def _team_actions(home: Path, state: State) -> list[Action]:
         actions.append(Action(TEAM, lambda: record(home, state, path, install_gitleaks(home))))
     if not specify_ready(home):
         actions.append(Action(TEAM, lambda: install_specify(home)))
+    if not graphify_ready(home):
+        actions.append(Action(TEAM, lambda: install_graphify(home)))
     return actions
 
 

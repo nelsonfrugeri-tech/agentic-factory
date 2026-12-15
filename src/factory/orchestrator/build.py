@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from factory.contracts import (
+    AccessKind,
     AdviceOutcome,
     AdvisorAction,
     AgentFinish,
     AgentRole,
     AgentTask,
     DecisionKind,
+    FetchStatus,
     LaunchMode,
     PermanentError,
     Run,
@@ -23,13 +25,13 @@ from factory.contracts import (
     StepName,
     StepStatus,
 )
-from factory.documents import load_factory_config
 from factory.orchestrator import texts
 from factory.orchestrator.agents import ACTIVE, Agents, Life, new_session
 from factory.orchestrator.consult import QUOTA_REASON, Consult
 from factory.orchestrator.decide import FOR_DEVELOPER, needs_round, next_attempt
-from factory.orchestrator.folder import slug, write_private
+from factory.orchestrator.folder import slug
 from factory.orchestrator.session import Session
+from factory.orchestrator.toolkit import PACKAGES_REASON
 
 
 class Build:
@@ -104,14 +106,7 @@ class Build:
             base = {"branch": run.base_branch, "sha": sha}
             self.s.folder.save("base", base)
         name = f"{run.run_id}-build"
-        path = self.s.ports.orca.ensure_worktree(run.repo_path, run.branch, base["sha"], name)
-        config = load_factory_config(path / "factory.yml")
-        target = self.s.folder.root / "base"
-        write_private(target / "factory.yml", (path / "factory.yml").read_bytes())
-        lock = path / config.lockfile
-        if config.lockfile and lock.is_file() and not lock.is_symlink():
-            write_private(target / "lockfile", lock.read_bytes())
-        return path
+        return self.s.ports.orca.ensure_worktree(run.repo_path, run.branch, base["sha"], name)
 
     # ----------------------------------------------------------------------- tentativa
 
@@ -140,8 +135,25 @@ class Build:
             guidance, fresh = judged.guidance, judged.execute is AdvisorAction.RESTART_WITH_HANDOFF
         if attempt is None:
             return True
+        if not self._dependencies(run, worktree, head):
+            return True
         self.agents.start(self._task(run, attempt, worktree, guidance, reason, fresh), head)
         return True
+
+    def _dependencies(self, run: Run, worktree: Path, head: str) -> bool:
+        """Antes de abrir o developer-factory, o código baixa o que o manifesto deste commit pede (Go).
+
+        Servidor fora do ar pausa e volta sozinho. Recusa pergunta à pessoa: tentar, mudar o plano ou encerrar.
+        """
+        fetched = self.s.tools.fetch(run, worktree, head)
+        if fetched is None or fetched.status is FetchStatus.READY:
+            return True
+        if fetched.status is FetchStatus.OFFLINE:
+            self.s.go(RunEvent.DEPENDENCY_DOWN, RunState.PAUSED, PACKAGES_REASON)
+            return False
+        title = "O download das dependências do projeto foi recusado"
+        self.s.ask(DecisionKind.UNFORESEEN, f"deps-{head}-{fetched.manifest_sha256}", title, fetched.log)
+        return False
 
     def _task(self, run: Run, attempt: int, worktree: Path, guidance: str, reason: Any, fresh: bool) -> AgentTask:
         step_id = f"{run.run_id}/{StepName.BUILD}/{run.round_no}/{attempt}/main"
@@ -151,7 +163,7 @@ class Build:
         session_id = None if fresh or (handoff["fresh"] and attempt == 1) else self._last_session(run)
         parts = []
         if session_id is None:
-            parts = [brief, texts.developer_task(run, team, self.s.config(), self.s.frozen(run))]
+            parts = [brief, texts.developer_task(run, team, self.s.tools.commands(run), self.s.frozen(run))]
         parts += [f"# Correção pedida\n\n{handoff['text']}" if handoff["text"] else ""]
         parts += [f"A pessoa escreveu: {handoff['comment']}" if handoff["comment"] else ""]
         parts += [f"A tentativa anterior não valeu: {reason['text']}" if reason else ""]
@@ -171,7 +183,14 @@ class Build:
             extra_access=self.agents.granted(AgentRole.DEVELOPER),
             session_id=session_id or new_session(step_id),
             resume=session_id is not None,
+            toolchain=self.s.tools.toolchain(
+                run, StepName.BUILD, self.s.ports.workspace.head(worktree), self._online()
+            ),
         )
+
+    def _online(self) -> bool:
+        """Só o developer-factory, e só depois de a pessoa liberar um registro de pacotes, baixa dependência nova."""
+        return any(item.kind is AccessKind.REGISTRY for item in self.agents.granted(AgentRole.DEVELOPER))
 
     def _last_session(self, run: Run) -> str | None:
         """A conversa do developer-factory é uma só no run, se ela chegou a existir."""

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Final
 
 from factory.contracts import (
     POLL_SECONDS,
@@ -12,6 +12,7 @@ from factory.contracts import (
     VERIFICATION_STEPS,
     DecisionKind,
     DependencyStatus,
+    FetchStatus,
     InvalidContractError,
     PermanentError,
     Run,
@@ -27,8 +28,7 @@ from factory.orchestrator.build import Build
 from factory.orchestrator.decide import digest
 from factory.orchestrator.folder import write_private
 from factory.orchestrator.session import Session
-
-PACKAGES_REASON: Final = "dependency:packages Não foi possível verificar as dependências. O run volta sozinho."
+from factory.orchestrator.toolkit import PACKAGES_REASON
 
 
 class Checking:
@@ -45,6 +45,8 @@ class Checking:
                 f"A pasta de trabalho saiu da branch `{run.branch}`, e só o que está nela é entregue. Volte a ela, "
                 "leve os seus commits e encerre de novo."
             )
+        # Nenhum agente vivo na hora da junção: ele poderia trocar a branch do run por uma referência para a base.
+        self.build.agents.close_all(run)
         base = self._tip(run, run.base_branch)
         head = workspace.merge_base_into(worktree, base)
         if head is None:
@@ -136,20 +138,38 @@ class Checking:
             if subject not in allowed:
                 title = "A mudança toca em arquivos protegidos"
                 self.s.ask(DecisionKind.PROTECTED_PATH, subject, title, f"Arquivos: {texts.excerpt(protected, 50)}.")
-        lockfile = self.s.config().lockfile
-        return lockfile in changed and self._check_lock(worktree, shas, lockfile, allowed)
+        return self._dependencies(worktree, shas, changed, allowed)
 
-    def _check_lock(self, worktree: Path, shas: ShaPair, name: str, allowed: list[str]) -> bool:
-        """Vale o lockfile do commit, e não o que está solto na pasta."""
-        content = self.s.ports.workspace.file_at(worktree, shas.head, name)
-        if content is None:
+    def _dependencies(self, worktree: Path, shas: ShaPair, changed: Sequence[str], allowed: list[str]) -> bool:
+        """Vale o manifesto do commit, e não o que está solto na pasta.
+
+        O download roda sempre: os verificadores leem o que o código baixou para este commit, e a pasta pronta volta
+        sem rede. A regra só roda quando a raiz mudou, porque é lá que ficam os manifestos.
+        """
+        run = self.s.run
+        lockfile = self.s.tools.lockfile(run)
+        if lockfile and lockfile in changed:
+            content = self.s.ports.workspace.file_at(worktree, shas.head, lockfile)
+            if content is None:
+                return self._refuse(
+                    f"No commit {shas.head[:12]}, o {lockfile} não existe ou é um link. Ele precisa ser um arquivo "
+                    "comum."
+                )
+            write_private(self.s.folder.dir("work", f"lock-{shas.head[:12]}") / lockfile, content)  # o que foi visto
+        fetched = self.s.tools.fetch(run, worktree, shas.head)
+        if fetched is not None and fetched.status is FetchStatus.OFFLINE:
+            self.s.go(RunEvent.DEPENDENCY_DOWN, RunState.PAUSED, PACKAGES_REASON)
+            return True
+        if fetched is not None and fetched.status is FetchStatus.REFUSED:
             return self._refuse(
-                f"No commit {shas.head[:12]}, o {name} não existe ou é um link. Ele precisa ser um arquivo comum."
+                f"O download das dependências do commit {shas.head[:12]} foi recusado. Corrija o manifesto, rode os "
+                f"testes e faça o commit.\n{fetched.log}"
             )
-        lock = self.s.folder.dir("work", f"lock-{shas.head[:12]}") / Path(name).name
-        write_private(lock, content)
-        base = self.s.folder.root / "base" / "lockfile"
-        report = self.s.ports.dependencies.check(lock, base if base.is_file() else None)
+        if not any("/" not in path for path in changed):
+            return False
+        report = self.s.tools.check(run, worktree, shas.head, shas.base)
+        if report is None:
+            return False
         if report.status is DependencyStatus.UNVERIFIABLE:
             self.s.go(RunEvent.DEPENDENCY_DOWN, RunState.PAUSED, PACKAGES_REASON)
             return True
