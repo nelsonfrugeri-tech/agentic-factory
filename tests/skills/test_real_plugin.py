@@ -159,14 +159,9 @@ def test_the_init_event_shows_what_is_not_the_factory() -> None:
     assert real_plugin.foreign_in_init("") == ["sem evento init"]
 
 
-def test_the_runner_is_skipped_without_the_variable_and_stops_while_test_version_is_active(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_runner_is_skipped_without_the_variable(capsys: pytest.CaptureFixture[str]) -> None:
     assert real_plugin.main([], {}) == 0 and "Pulado" in capsys.readouterr().out
     assert real_plugin.main([], {real_plugin.ENABLE: "0"}) == 0
-    monkeypatch.setattr(real_plugin, "version_lock", lambda: "trava")
-    assert real_plugin.main([], {real_plugin.ENABLE: "1", "PATH": os.environ["PATH"]}) == 2
-    assert "TEST_VERSION" in capsys.readouterr().out
 
 
 # --------------------------------------------------------------------------- projetos

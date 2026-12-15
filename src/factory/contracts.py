@@ -22,10 +22,6 @@ MEASUREMENT_SCHEMA: Final = "factory.measurement/1"
 TEAM_BUILD_SCHEMA: Final = 1
 # O único endereço da factory para a pessoa: instala, atualiza, conserta e tira.
 INSTALL_COMMAND: Final = "curl -fsSL https://nelsonfrugeri-tech.github.io/agentic-factory | sh"
-# Trava da versão de teste (spec 004): o MCP não prepara projeto nem começa feature. Para tirá-la, troque por None.
-TEST_VERSION: Final[str | None] = (
-    "Nesta versão de teste, só a instalação está pronta. Criar projeto e construir feature chegam nas próximas versões."
-)
 CLAUDE_MIN_VERSION: Final = (2, 1, 319)  # denyInsteadOfPrompting; --restricted e onFailure são anteriores
 
 DEFAULT_MAX_ROUNDS: Final = 5
@@ -907,6 +903,7 @@ class IsolationReport:
     passed: bool
     checks: Mapping[str, bool]
     measurement: StepMeasurement | None
+    advice: str | None = None  # o que a pessoa faz para a conferência passar, escrito pelo adaptador do harness
 
 
 @dataclass(frozen=True, slots=True)
@@ -1176,6 +1173,10 @@ class PersonRegistry(RunReader, Protocol):
 
     def draft_of(self, project_id: str) -> Run | None:
         """O rascunho mais novo do projeto. None: não há."""
+        ...
+
+    def last_ended(self, project_id: str) -> Run | None:
+        """O run mais novo do projeto que já terminou: entregue, não entregue ou cancelado. None: não há."""
         ...
 
     def open_plan_decision(self, run_id: str, plan: PlanSnapshot) -> PendingDecision: ...

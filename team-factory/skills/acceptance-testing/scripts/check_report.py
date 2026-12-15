@@ -121,9 +121,16 @@ def omitted_attempts(root: Path, sid: str, listed: list[str]) -> list[str]:
     )
 
 
+# The same closed shape the factory enforces when it reads the report (src/factory/verify/evidence.py).
+REPORT_KEYS = frozenset({"sha", "scenarios_sha256", "contract_gaps", "results"})
+RESULT_KEYS = frozenset({"id", "status", "expected", "observed", "reason", "records"})
+
+
 def check(scenarios: dict[str, dict], scen_hash: str, report: dict, root: Path) -> tuple[list[str], list[str]]:
     bad: list[str] = []
     warn: list[str] = []
+    if extra := sorted(set(report) - REPORT_KEYS):
+        bad.append(f"report has a field outside the shape: {', '.join(extra)}; put notes in contract_gaps")
     sha = report.get("sha")
     if not isinstance(sha, str) or not sha.strip():
         bad.append("report has no 'sha' (the revision under test)")
@@ -147,6 +154,8 @@ def check(scenarios: dict[str, dict], scen_hash: str, report: dict, root: Path) 
             bad.append(f"{sid}: appears more than once in the report")
         else:
             seen[sid] = entry
+        if isinstance(entry, dict) and (extra := sorted(set(entry) - RESULT_KEYS)):
+            bad.append(f"{sid}: field outside the shape: {', '.join(extra)}")
     for sid in scenarios:
         if sid not in seen:
             bad.append(

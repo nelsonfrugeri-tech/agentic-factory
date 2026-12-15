@@ -241,7 +241,8 @@ class Agents:
                 DecisionKind.ISOLATION_FAILED,
                 step.step_id,
                 f"O agente {step.role} não abriu: a proteção falhou no teste",
-                f"Conferências que falharam: {failed}. Nenhum agente trabalha sem essa proteção.",
+                f"Conferências que falharam: {failed}. Nenhum agente trabalha sem essa proteção."
+                + (f" {report.advice}" if report.advice else ""),
             )
         self.s.folder.save(note, {"passed": [*known["passed"], spec.config_sha256]})
 

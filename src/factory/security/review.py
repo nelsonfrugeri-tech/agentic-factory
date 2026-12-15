@@ -24,6 +24,7 @@ from factory.contracts import (
 )
 from factory.documents.commands import LIMIT_TEXT
 from factory.documents.outcome import Attempt, Outcome, RecorderCall, classify, proof_problem
+from factory.documents.scenarios import with_dependencies
 from factory.security.facts import strings
 from factory.security.scan import finding, write_atomic
 from factory.security.schema import load_schema, problems
@@ -47,6 +48,14 @@ class CheckedReview:
 
 def security_scenarios(scenarios: Sequence[Scenario]) -> tuple[Scenario, ...]:
     return tuple(s for s in scenarios if s.kind is ScenarioKind.SECURITY)
+
+
+def security_runs(scenarios: Sequence[Scenario]) -> tuple[Scenario, ...]:
+    """Os testes de segurança e, antes de cada um, os cenários de que ele depende (o build, por exemplo).
+
+    A etapa roda num worktree próprio: sem a dependência, o teste acha o programa ausente e falha por fora do produto.
+    """
+    return with_dependencies(scenarios, security_scenarios(scenarios))
 
 
 def check_review(
@@ -101,7 +110,7 @@ def failed_scenarios(criteria: Sequence[CriterionEvidence]) -> tuple[Finding, ..
 def _criteria(
     results: Sequence[Mapping[str, Any]], ctx: VerificationContext, secrets: Secrets, calls: Sequence[RecorderCall]
 ) -> list[tuple[CriterionEvidence, Outcome]]:
-    planned = security_scenarios(ctx.scenarios)
+    planned = security_runs(ctx.scenarios)
     by_id = {result["id"]: result for result in results}
     if len(by_id) != len(results) or set(by_id) != {scenario.id for scenario in planned}:
         raise InvalidOutputError("os testes do resultado não são os testes de segurança previstos no plano")
@@ -124,7 +133,11 @@ def _criteria(
             )
             outcome = Outcome.NOT_RUN
         checked.append((c, outcome))
-    return checked
+    return [
+        (c, outcome)
+        for scenario, (c, outcome) in zip(planned, checked, strict=True)
+        if scenario.kind is ScenarioKind.SECURITY
+    ]
 
 
 def _criterion(

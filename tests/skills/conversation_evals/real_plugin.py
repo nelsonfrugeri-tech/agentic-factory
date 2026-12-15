@@ -2,7 +2,7 @@
 
 Uso (só roda com FACTORY_EVAL_REAL=1):
     FACTORY_EVAL_REAL=1 uv run python tests/skills/conversation_evals/real_plugin.py \
-        [--root PASTA] [--case ID ...] [--reps 1] [--model sonnet] [--budget 3] [--allow-test-version]
+        [--root PASTA] [--case ID ...] [--reps 1] [--model sonnet] [--budget 3]
 
 O que faz, nesta ordem:
 1. Cria uma raiz da factory temporária, FORA da HOME da pessoa (--root). A HOME real fica como está: é dela que o
@@ -335,12 +335,6 @@ def foreign_in_init(stream: str) -> list[str]:
     return ["sem evento init"]
 
 
-def version_lock() -> str | None:
-    from factory.contracts import TEST_VERSION
-
-    return TEST_VERSION
-
-
 # --------------------------------------------------------------------------- principal
 
 
@@ -352,7 +346,6 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = 
     parser.add_argument("--reps", type=int, default=1)
     parser.add_argument("--model", default="sonnet")
     parser.add_argument("--budget", type=float, default=3.0)
-    parser.add_argument("--allow-test-version", action="store_true", help="roda mesmo com TEST_VERSION ativo")
     args = parser.parse_args(argv)
     if not enabled(environ):
         print(f"Pulado: ponha {ENABLE}=1 para rodar. Gasta tokens e rede.")
@@ -370,10 +363,6 @@ def _run(args: argparse.Namespace, environ: Mapping[str, str]) -> int:
     claude = shutil.which("claude", path=environ.get("PATH"))
     if claude is None:
         raise Stop("Não achei o claude no PATH.")
-    if (lock := version_lock()) and not args.allow_test_version:
-        raise Stop(
-            f"TEST_VERSION trava as tools que mudam estado ({lock}). Com --allow-test-version o caso roda assim mesmo."
-        )
     real_home = Path(environ.get("HOME", str(Path.home())))
     box = Box(check_root(args.root or Path(tempfile.mkdtemp(prefix="factory-eval-")), real_home))
     prepare(box)

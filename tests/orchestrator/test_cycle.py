@@ -279,6 +279,7 @@ def test_teste_de_fuga_com_falha_impede_o_agente(make: Make) -> None:
     world.execute()
     assert state_of(world) == waiting(DecisionKind.ISOLATION_FAILED)
     assert world.started("review") == []
+    assert world.person.open_decisions(world.run_id)[0].context.endswith("Faça isto antes.")  # o que a pessoa faz
     world.decide("tentar de novo")
     assert world.execute().state is RunState.DELIVERED
 

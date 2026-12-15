@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from factory.contracts import LimitKind, Scenario, ScenarioKind
@@ -18,6 +19,22 @@ _RESERVED = ("CMD-", "ENV-")
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh"})
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _CRITERION = re.compile(r"^AC-\d+$")
+
+
+def with_dependencies(scenarios: Sequence[Scenario], chosen: Sequence[Scenario]) -> tuple[Scenario, ...]:
+    """Os escolhidos e, antes de cada um, os cenários de que ele depende (o build, por exemplo), sem repetir."""
+    by_id = {s.id: s for s in scenarios}
+    ordered: dict[str, Scenario] = {}
+
+    def add(scenario: Scenario, seen: frozenset[str]) -> None:
+        for dep in scenario.depends_on:
+            if dep in by_id and dep not in ordered and dep not in seen:
+                add(by_id[dep], seen | {scenario.id})
+        ordered.setdefault(scenario.id, scenario)
+
+    for scenario in chosen:
+        add(scenario, frozenset())
+    return tuple(ordered.values())
 
 
 def load_scenarios(path: Path) -> tuple[Scenario, ...]:

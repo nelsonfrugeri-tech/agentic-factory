@@ -177,9 +177,6 @@ O executável `factory` é interno e não fica no PATH: `setup`, que o `install.
 instalar, `FACTORY_UV`, o uv baixado, e `FACTORY_SYSTEM`, o nome do sistema. Os outros três põem o uv da raiz no começo do
 PATH.
 
-`contracts.TEST_VERSION` é a trava da versão de teste: com ela, as tools que começam algo no projeto (seção 5) recusam
-antes do form e dizem que só a instalação está pronta. `None` a desliga.
-
 ### Quem pode importar quem
 
 | Módulo | Pode importar |
@@ -669,7 +666,7 @@ a resposta é `stale_subject`.
 
 | Tool | Entrada | Saída | Form | Erros próprios |
 |---|---|---|---|---|
-| `project_status` | `project_path` | etapa (`onboarding` ou `development`), estado da constitution, spec-kit, código existente, mapa, run, histórico, `next_step` e `speckit_env` | não | |
+| `project_status` | `project_path` | etapa (`onboarding` ou `development`), estado da constitution, spec-kit, código existente, mapa, run (o ativo, o rascunho ou, sem eles, o último que terminou), histórico, `next_step` e `speckit_env` | não | |
 | `start_git` | `project_path` | `root_commit` e branch | sim: iniciar o Git com um commit vazio | `wrong_state`, `not_confirmed` |
 | `adopt_spec_kit` | `project_path` | branch `factory/adopt-<base12>`, `merge_command`, arquivos novos, arquivos mantidos e `diff_file`; `waiting_merge` se a branch já existe | sim, só a primeira vez para a mesma base | `wrong_state`, `not_confirmed`, `stale_subject` |
 | `map_project` | `project_path` | pasta do mapa, grafo, relatório e consultas que só leem o mapa | não | `wrong_state`, `unavailable` |

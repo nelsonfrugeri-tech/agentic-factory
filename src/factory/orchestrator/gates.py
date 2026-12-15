@@ -79,9 +79,10 @@ class Gates:
         if auto:
             self.s.registry.auto_gate(self.s.lease, kind, shas)
         elif self.accepted != shas:
-            main = next(item for item in load_scenarios(self.s.frozen(run) / "scenarios.json") if item.main)
+            scenarios = load_scenarios(self.s.frozen(run) / "scenarios.json")
+            main = next(item for item in scenarios if item.main)
             title = "Você já testou? Aceitar encerra o run com a branch pronta"
-            self.s.open_gate(kind, run, title, texts.uat_question(delivery, main, mode is GateMode.AUTO))
+            self.s.open_gate(kind, run, title, texts.uat_question(delivery, main, mode is GateMode.AUTO, scenarios))
             return False
         self.auxiliary.close(run)
         self.s.go(RunEvent.GATE_ACCEPTED, RunState.DELIVERED, f"A branch {run.branch} está pronta.")

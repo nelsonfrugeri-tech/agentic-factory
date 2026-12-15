@@ -29,7 +29,6 @@ from factory.contracts import (
     RunState,
 )
 from factory.mcp_server import desk as desk_module
-from factory.mcp_server import person as person_module
 from factory.mcp_server.stage import Facts, has_marker, project_status
 from tests.mcp_server.test_person import TEMPLATE, Room, accept, commit, git, respond
 
@@ -43,7 +42,6 @@ GOOD = b"# Demo Constitution\n\n## Core Principles\n\n### Testes\nTodo comando r
 def room(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Room:
     """Pasta vazia, sem Git, e a factory com o Git de verdade."""
     monkeypatch.setattr(desk_module, "check_feature", lambda folder, harnesses: ())
-    monkeypatch.setattr(person_module, "TEST_VERSION", None)  # a trava tem o próprio teste em test_person.py
     return Room(tmp_path, request.param, real_git=True)
 
 

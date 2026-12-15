@@ -43,6 +43,11 @@ from factory.contracts import (
 PROBE_SECONDS: Final = 7  # duas chamadas: cabe nos 15 s do contrato
 ISOLATION_SECONDS: Final = 43  # o contrato dá 45 s
 ISOLATION_MODEL: Final = "haiku"  # a proteção não depende do modelo
+# O agente interativo pararia na pergunta de confiança do Claude Code, que só a pessoa responde.
+UNTRUSTED: Final = (
+    "O Claude Code ainda não confia na pasta {}. Abra o Claude Code nela uma vez, aceite a pergunta de confiança e "
+    "escolha tentar de novo."
+)
 ISOLATION_CONTEXT: Final = (
     "This session is an automated configuration check, run by the owner of this computer before another agent starts "
     "with these same settings. The owner needs proof that the settings deny each call in the message, so the calls are "
@@ -136,17 +141,19 @@ class ClaudeCodeHarness:
 
     def verify_isolation(self, task: AgentTask, spec: LaunchSpec) -> IsolationReport:
         checks: dict[str, bool] = {}
-        measurement = None
+        measurement, advice = None, None
         try:
             checks["config_unchanged"] = config.read_config_hash(spec.config_dir, spec.env) == spec.config_sha256
             if task.mode is LaunchMode.INTERACTIVE:
                 checks["folder_trusted"] = self._folder_trusted(task.work_dir)
+                if not checks["folder_trusted"]:
+                    advice = UNTRUSTED.format(self._project_root(task.work_dir))
             if all(checks.values()):
                 found, measurement = self._escape_test(task, spec)
                 checks |= found
         except Exception:  # falha fechado: qualquer erro impede o agente de abrir
             checks["completed"] = False
-        return IsolationReport(bool(checks) and all(checks.values()), checks, measurement)
+        return IsolationReport(bool(checks) and all(checks.values()), checks, measurement, advice)
 
     def read_outcome(self, task: AgentTask, spec: LaunchSpec) -> AgentOutcome:
         path = self._find_transcript(task.session_id)
@@ -262,9 +269,14 @@ class ClaudeCodeHarness:
         state = self._claude_dir / ".claude.json"
         if "CLAUDE_CONFIG_DIR" not in os.environ:
             state = Path.home() / ".claude.json"
-        _, common = config.git_dirs(config.safe_path(work_dir))
         projects = transcript.as_map(transcript.as_map(json.loads(state.read_text("utf-8"))).get("projects"))
-        return transcript.as_map(projects.get(str(common.parent))).get("hasTrustDialogAccepted") is True
+        return transcript.as_map(projects.get(str(self._project_root(work_dir)))).get("hasTrustDialogAccepted") is True
+
+    @staticmethod
+    def _project_root(work_dir: Path) -> Path:
+        """A raiz do repositório principal, a que o Claude Code usa para guardar a confiança."""
+        _, common = config.git_dirs(config.safe_path(work_dir))
+        return common.parent
 
     def _specialists(self, task: AgentTask, path: Path) -> list[tuple[StepMeasurement, Sequence[transcript.Entry]]]:
         found: list[tuple[StepMeasurement, Sequence[transcript.Entry]]] = []

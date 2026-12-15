@@ -192,7 +192,8 @@ class FakeHarness:
         leaks = state["leaks"].get(task.role, 0)
         if leaks:
             self.disk.write(state | {"leaks": state["leaks"] | {task.role: leaks - 1}})
-        return IsolationReport(not leaks, {"terminal": not leaks}, measurement(task.step_id, task.role, 1000))
+        advice = "Faça isto antes." if leaks else None
+        return IsolationReport(not leaks, {"terminal": not leaks}, measurement(task.step_id, task.role, 1000), advice)
 
     def read_outcome(self, task: AgentTask, spec: LaunchSpec) -> AgentOutcome:
         path = session_file(self.disk, task.session_id)

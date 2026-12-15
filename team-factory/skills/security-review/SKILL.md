@@ -47,7 +47,8 @@ Code decides the verdict. It can only add to what the scanners found: you cannot
    worst value; what the attacker gets. Check access by owner, and not only by login.
 4. Read each item of `scanner_findings` in context. If `scanner_failures` is not empty, cover by hand what that scanner would
    have looked at, and say so in `summary`.
-5. Run each item of `security_scenarios` through the recorder, one call per attempt. `recorder` in `input.json` is a list
+5. Run each item of `security_scenarios` through the recorder, in the given order, one call per attempt. The list puts
+   first the scenarios a security test depends on, such as a build; run and report them too. `recorder` in `input.json` is a list
    of words. Write them in the same order, as shell words, and add `--id S-07 -- <command>`. Do not change the path, the
    interpreter or an option. It already has the project, the SHA and the evidence folder. Run the line alone, in one Bash
    call: no `export` before it, no `cd`, no `&&`, `;`, pipe, redirect or `$(...)`, and never in the background. Use the

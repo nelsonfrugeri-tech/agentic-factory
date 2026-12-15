@@ -23,7 +23,6 @@ from factory.contracts import (
     ADOPTION_PREFIX,
     INSTALL_COMMAND,
     POLL_SECONDS,
-    TEST_VERSION,
     AdoptionPlan,
     AgentRole,
     Clock,
@@ -60,16 +59,6 @@ from factory.mcp_server.stage import Facts
 
 ASK_TIMEOUT_S: Final = 120
 CHAT_ROLES: Final = (AgentRole.DEVELOPER, AgentRole.TESTER)  # os outros não recebem texto durante o trabalho
-# O que a versão de teste ainda não faz. Conferido antes de qualquer form.
-STARTERS: Final = (
-    "start_git",
-    "adopt_spec_kit",
-    "map_project",
-    "sign_constitution",
-    "start_feature",
-    "review_spec",
-    "enable_history",
-)
 FIRST_COMMIT: Final = "Início do projeto"
 # Comandos do Graphify que só leem graph.json. Os outros escrevem, buscam na rede ou chamam modelo.
 MAP_QUERIES: Final = ("god-nodes", "cycles", "outline <arquivo>", "def <nome>", "callers <nome>", "importers <arquivo>")
@@ -134,8 +123,6 @@ class PersonServer(FactoryServer):
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
-        if TEST_VERSION and name in STARTERS:  # antes do form: a pessoa não confirma o que será recusado
-            return failed(ToolFailure(ErrorCode.UNAVAILABLE, TEST_VERSION))
         run_id = arguments.get("run_id")
         await to_thread.run_sync(self._desk.wake, run_id if isinstance(run_id, str) else None)
         return await super().call_tool(name, arguments, context)
@@ -187,8 +174,8 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
         Só lê. Não use para saber do andamento de uma feature: isso é run_status.
         """
         folder = _folder(project_path) if project_path else None
-        items = desk.setup.diagnose(None if TEST_VERSION else folder)
-        return ok(ready=all(item.ok for item in items), items=items, message=TEST_VERSION)
+        items = desk.setup.diagnose(folder)
+        return ok(ready=all(item.ok for item in items), items=items)
 
     @server.tool()
     def project_status(project_path: ProjectPath) -> Data:
@@ -201,7 +188,8 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
         root, _, facts = desk.facts(_folder(project_path))
         status = stage.project_status(facts)
         found = desk.setup.project_map(status.project.project_id, None) if status.project else None
-        run = facts.run or facts.draft
+        ended = desk.registry.last_ended(status.project.project_id) if status.project else None
+        run = facts.run or facts.draft or ended  # o que terminou leva à entrega por run_status (B-25)
         return ok(
             project_path=root,
             project_id=status.project.project_id if status.project else None,
@@ -215,7 +203,6 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
             run={"run_id": run.run_id, "state": run.state, "feature": run.feature} if run else None,
             next_step=status.next_step,
             speckit_env=desk.setup.speckit_env(),
-            message=TEST_VERSION,
         )
 
     # ------------------------------------------------------------------- start_git

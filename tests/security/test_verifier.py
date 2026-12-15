@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from factory.contracts import (
     Finding,
     LaunchMode,
     Scenario,
+    ScenarioKind,
     ScenarioStatus,
     SessionClass,
     SessionReading,
@@ -418,12 +420,15 @@ def shell_runs(ctx: VerificationContext) -> tuple[ShellRun, ...]:
     return tuple(ShellRun(item["command"], item["output"], False) for item in items)
 
 
-def collect_test(project: Project, ctx: VerificationContext, **changes: object) -> VerdictRecord:
+def collect_test(
+    project: Project, ctx: VerificationContext, extra: Mapping[str, object] | None = None, **changes: object
+) -> VerdictRecord:
     result = {
         "id": "S-07", "status": "passed", "expected": "nega e sai com 3", "observed": "negou", "reason": None,
         "records": ["S-07/attempt-1.json"], **changes,
     }  # fmt: skip
-    record, _ = run_agents(project, ctx, edit=lambda t, a: {**a, "results": [result]} if "results" in a else a)
+    results = [result] if extra is None else [extra, result]
+    record, _ = run_agents(project, ctx, edit=lambda t, a: {**a, "results": results} if "results" in a else a)
     return record
 
 
@@ -521,6 +526,32 @@ def test_passed_with_another_exit_code_is_a_failure(project: Project, failing: V
 def test_tampered_log_is_invalid(project: Project, tested: VerificationContext) -> None:
     (tested.work_dir / ".factory-out" / "S-07" / "stdout-1.log").write_text("outro")
     assert collect_test(project, tested).status is VerdictStatus.INVALID
+
+
+def test_the_scenario_a_security_test_depends_on_runs_first_and_is_not_counted(
+    project: Project, scenario: Scenario
+) -> None:
+    """Ciclo real de 2026-12-15: S-07 dependia do build S-10, que não ia para a etapa, e o programa não existia."""
+    build = Scenario("S-10", "AC-01", ScenarioKind.ACCEPTANCE, "Compilar", "Compilar o programa.", "compila")
+    other = Scenario("S-01", "AC-01", ScenarioKind.ACCEPTANCE, "Usar", "Usar o programa.", "funciona")
+    project.scenarios = (other, replace(scenario, depends_on=("S-10",)), build)
+    add_sessions(project)
+    ctx = project.context()
+    security = verifier()
+    assert [t for t in security.next_tasks(ctx, []).tasks if "security-review" in t.skills]
+    given = json.loads((ctx.input_dir / "code" / "input.json").read_text())
+    assert [item["id"] for item in given["security_scenarios"]] == ["S-10", "S-07"]
+    record_attempt(ctx, code=0, scenario="S-10", text="compilou")
+    record_attempt(ctx)
+    built = {
+        "id": "S-10", "status": "passed", "expected": "compila", "observed": "compilou", "reason": None,
+        "records": ["S-10/attempt-1.json"],
+    }  # fmt: skip
+    record = collect_test(project, ctx, extra=built)
+    assert decision(record) is Decision.APPROVE and record.verdict is not None
+    assert [c.scenario_id for c in record.verdict.criteria] == ["S-07"]
+    assert "que passaram: 1 de 1." in record.verdict.summary
+    assert collect_test(project, ctx, extra=None).status is VerdictStatus.INVALID  # faltou o build no resultado
 
 
 def test_missing_scenario_is_invalid(project: Project, tested: VerificationContext) -> None:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from factory.contracts import INSTALL_COMMAND, TEST_VERSION, PermanentError
+from factory.contracts import INSTALL_COMMAND, PermanentError
 from factory.setup import program, screen, texts
 from factory.setup.state import load_state
 from tests.setup.conftest import seal
@@ -74,12 +74,11 @@ def test_enter_in_every_question_installs_with_the_defaults(mac):
         "✓ Time",
         "✓ Claude Code\r",
         "Sua factory está pronta.",
-        str(TEST_VERSION),
     ]
     at = 0
     for text in order:
         at = seen.index(text, at) + len(text)
-    assert "GitHub" not in seen and "istórico" not in seen
+    assert "GitHub" not in seen and "istórico" not in seen and "versão de teste" not in seen
 
     after = mac.snapshot()
     outside = {name for name in after if not name.startswith("agentic-factory") and after[name] != before.get(name)}

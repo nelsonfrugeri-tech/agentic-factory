@@ -168,6 +168,14 @@ class SqlitePersonRegistry(Reader):
         )
         return None if row is None else self.get_run(row[0])
 
+    def last_ended(self, project_id: str) -> Run | None:
+        row = self._db.maybe_one(
+            "SELECT run_id FROM runs WHERE project_id = ? AND state IN ('delivered', 'not_delivered', 'cancelled')"
+            " ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+            project_id,
+        )
+        return None if row is None else self.get_run(row[0])
+
     def open_plan_decision(self, run_id: str, plan: PlanSnapshot) -> PendingDecision:
         # Os gates ficam fora do assunto: a pessoa os escolhe no mesmo form em que aprova.
         subject = sha256(dump(replace(plan, gates=Gates())))

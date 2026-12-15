@@ -5,9 +5,6 @@ Você traz a ideia. A gente monta o time.
 Você conversa, e a factory entrega a feature revisada e testada em uma branch do seu projeto. A entrega fica no seu
 repositório local: a factory não envia nada para um remoto e não tem login próprio.
 
-> **Versão de teste.** Por enquanto, só a instalação está pronta. Criar projeto e construir feature chegam nas próximas
-> versões, e o resto deste guia mostra como vai ser.
-
 ## Instalar
 
 Você precisa de um Mac com [Claude Code](https://code.claude.com/docs/en/setup) e [Orca](https://orca.dev). Abra o terminal

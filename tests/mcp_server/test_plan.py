@@ -18,7 +18,6 @@ from mcp_types import Implementation
 from factory.contracts import INSTALL_COMMAND, InboxKind, Limit, LimitKind, RiskKind
 from factory.documents import critique as critiques
 from factory.mcp_server import desk as desk_module
-from factory.mcp_server import person as person_module
 from factory.mcp_server.person import build_refusal_server
 from factory.registry import open_executor_registry, open_person_registry
 from tests.mcp_server.test_person import APPROVED, PLAN, TEAM, FakeClock, Room, accept, criticize, respond
@@ -45,7 +44,6 @@ ALL_RISKS = {"assumo_r_01": True, "assumo_r_02": True}
 @pytest.fixture(params=["legacy", "2026-07-28"])
 def room(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Room:
     monkeypatch.setattr(desk_module, "check_feature", lambda folder, harnesses: ())
-    monkeypatch.setattr(person_module, "TEST_VERSION", None)
     return Room(tmp_path, request.param)
 
 

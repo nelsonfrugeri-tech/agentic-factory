@@ -84,7 +84,7 @@ A person can confirm all of this from the delivery report, without trusting the 
 
 `{"sha", "scenarios_sha256", "contract_gaps": [...], "results": [{"id", "status", "expected",
 "observed", "reason", "records": ["S-01/attempt-1.json"]}]}`. `reason` is required for `blocked`
-and `not_run`. Open the first lines of the report with the counts per status.
+and `not_run`. No other field: a summary or note goes in `contract_gaps`, or the factory refuses the report.
 
 ## Assumed risks
 

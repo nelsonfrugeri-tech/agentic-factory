@@ -22,7 +22,6 @@ from factory.contracts import (
     CONSTITUTION_PATH,
     FACTORY_PRESET,
     INSTALL_COMMAND,
-    TEST_VERSION,
     AdoptionPlan,
     AgentChoice,
     AgentRole,
@@ -53,7 +52,6 @@ from factory.documents import feature_files, render_team_build
 from factory.documents.snapshot import FEATURE_FILES
 from factory.git import GitWorkspace
 from factory.mcp_server import desk as desk_module
-from factory.mcp_server import person as person_module
 from factory.mcp_server.desk import Desk
 from factory.mcp_server.hooks import PLUGIN_SERVER_NAME, SERVER_NAME, HookSettings
 from factory.mcp_server.person import build_person_server
@@ -377,7 +375,6 @@ def respond(action: Any, content: Mapping[str, Any] | None = None) -> Person:
 def room(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Room:
     """Os dois jeitos de o SDK levar o form: pedido no meio da chamada e chamada repetida com a resposta."""
     monkeypatch.setattr(desk_module, "check_feature", lambda folder, harnesses: ())
-    monkeypatch.setattr(person_module, "TEST_VERSION", None)  # a trava tem o próprio teste
     return Room(tmp_path, request.param)
 
 
@@ -702,27 +699,25 @@ def test_diagnose(room: Room) -> None:
     assert missing["error"]["code"] == "invalid_input" and "/nao/existe" in missing["error"]["message"]
 
 
-def test_the_test_version_only_says_that_the_install_is_ready(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(person_module, "TEST_VERSION", TEST_VERSION)
+STARTERS = (
+    "start_git", "adopt_spec_kit", "map_project", "sign_constitution", "start_feature", "review_spec", "enable_history",
+)  # fmt: skip
+
+
+def test_no_tool_is_locked_as_a_test_version(room: Room) -> None:
+    """Sem trava: quem começa algo no projeto chega à própria regra, e nada fala em versão de teste."""
     path = {"project_path": str(room.project)}
-    before = git(room.project, "for-each-ref")
     listed = set(_tool_names(room))
-    starters = [name for name in person_module.STARTERS if name in listed]
-    assert set(starters) == set(person_module.STARTERS) - {"start_discovery"}
-    assert set(starters) == {
-        "start_git", "adopt_spec_kit", "map_project", "sign_constitution", "start_feature", "review_spec",
-        "enable_history",
-    }  # fmt: skip
-    for tool in starters:
+    assert set(STARTERS) <= listed
+    for tool in STARTERS:
         arguments = path | ({"goal": "listar os runs"} if tool == "start_feature" else {})
-        error = room.call(tool, arguments, accept(confirmar=True))["error"]
-        assert error == {"code": "unavailable", "message": TEST_VERSION, "retryable": False}, tool
-    assert room.forms == [] and room.setup.applied == [] and room.setup.mapped == []
-    assert room.registry.active_run() is None and room.registry.find_project(room.workspace.main, SHA) is None
-    assert git(room.project, "for-each-ref") == before
-    data = room.call("diagnose", path)["data"]  # o projeto ainda não conta: nada nele está pronto
-    assert data["ready"] is True and data["message"] == TEST_VERSION
-    assert room.call("project_status", path)["data"]["message"] == TEST_VERSION
+        if tool == "review_spec":
+            arguments = {"run_id": "r-nada"}
+        body = room.call(tool, arguments, respond("decline"))
+        assert body.get("error", {}).get("code") != "unavailable", (tool, body)
+    for tool in ("project_status", "diagnose"):
+        text = json.dumps(room.call(tool, path), ensure_ascii=False)
+        assert "versão de teste" not in text and "só a instalação" not in text, tool
 
 
 def _tool_names(room: Room) -> list[str]:
@@ -861,6 +856,18 @@ def test_start_feature_waits_for_the_active_run_and_then_proposes_its_team_and_c
     data = feature(room, "outra ideia")["data"]
     assert data["last_team"]["stages"]["developer-factory"]["model"] == "opus"
     assert data["commands_proposal"] == {"install": None, "test": [], "checks": [], "programs": []}
+
+
+def test_project_status_still_shows_the_last_run_after_it_ends(room: Room) -> None:
+    """Uma conversa nova, depois do fim, acha o run pelo projeto e pede a entrega a run_status (B-25)."""
+    run_id = room.building()
+    assert room.call("control_run", {"run_id": run_id, "action": "cancel"}, accept(encerrar=True))["ok"]
+    room.executor.transition(room.lease, RunState.BUILDING, RunEvent.CANCEL_CONFIRMED, RunState.CANCELLED, None)
+    data = room.call("project_status", {"project_path": str(room.project)})["data"]
+    assert (data["run"]["run_id"], data["run"]["state"], data["next_step"]) == (run_id, "cancelled", "new_feature")
+    started = feature(room, "outra ideia")["data"]  # o rascunho novo vem antes do run que terminou
+    again = room.call("project_status", {"project_path": str(room.project)})["data"]
+    assert again["run"]["run_id"] == started["run_id"]
 
 
 # --------------------------------------------------------------------------- consultar

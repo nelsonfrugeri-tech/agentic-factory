@@ -217,7 +217,10 @@ def test_changed_config_or_untrusted_folder_never_reaches_the_agent(fake: Fake, 
     task = fake.lab.developer()
     spec = fake.harness.prepare(task, fake.lab.config_dir(task))
     (tmp_path / "claude-home/.claude.json").write_text("{}")
-    assert fake.harness.verify_isolation(task, spec).checks == {"config_unchanged": True, "folder_trusted": False}
+    report = fake.harness.verify_isolation(task, spec)
+    assert report.checks == {"config_unchanged": True, "folder_trusted": False}
+    # A pessoa lê o que fazer: abrir o Claude Code na raiz do projeto e aceitar a pergunta de confiança.
+    assert report.advice is not None and f"{fake.lab.repo.resolve()}" in report.advice and "confia" in report.advice
     (spec.config_dir / "settings.json").write_text("{}")
     assert fake.harness.verify_isolation(task, spec).checks["config_unchanged"] is False
     assert not (fake.root / "argv.json").exists()

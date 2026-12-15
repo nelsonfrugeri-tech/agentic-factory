@@ -1,4 +1,6 @@
-"""Ciclo mínimo em Go com o Claude Code de verdade. Só roda com `FACTORY_REAL=1`.
+"""Ciclo mínimo em Go com o Claude Code de verdade. Só roda com `FACTORY_REAL=1`:
+
+    FACTORY_REAL=1 uv run pytest tests/integration/test_real_go.py -s
 
 Sem Orca: o tester-factory roda sem interação, com o pedido de verdade do TestVerifier. O código baixa os módulos pela
 tabela de pacotes, o agente roda as linhas do gravador, e o código confere cada registro na conversa que o próprio

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Final
 
 from factory.assets import kit_problems
-from factory.contracts import TEST_VERSION, CheckItem, FactoryError, PermanentError
+from factory.contracts import CheckItem, FactoryError, PermanentError
 from factory.setup import harnesses, texts
 from factory.setup.checks import claude_program, machine_checks, needed_programs
 from factory.setup.files import REINSTALL
@@ -201,8 +201,6 @@ def _change(verb: str, home: Path, actions: Sequence[Action]) -> int:
     except (FactoryError, OSError) as error:
         return _halfway(str(error), home)
     _say(texts.DONE[verb], texts.NEXT)
-    if TEST_VERSION:
-        _say(TEST_VERSION)
     return 0
 
 

@@ -17,7 +17,6 @@ from factory_world import PLAN, World
 from test_languages import GO_ROWS, go_files, go_project, needs, plan, toolbox
 
 from factory.contracts import CONSTITUTION_PATH, RunState
-from factory.mcp_server import person as person_module
 from tests.git.git_samples import git
 from tests.mcp_server.test_person import GOOD, FakeSetup
 
@@ -28,12 +27,6 @@ APP = "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n\nargs = sy
     "if args[:1] != ['ver'] or any('..' in arg for arg in args):\n    print('recusado', file=sys.stderr)\n"
     "    sys.exit(2)\nprint(Path('dados/itens.txt').read_text(encoding='utf-8'), end='')\n"
 )
-
-
-@pytest.fixture(autouse=True)
-def full_version(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A versão de teste recusa os iniciadores; o caminho inteiro é o da versão que vai a público."""
-    monkeypatch.setattr(person_module, "TEST_VERSION", None)
 
 
 def status(world: World) -> dict[str, Any]:

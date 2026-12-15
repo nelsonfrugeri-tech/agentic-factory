@@ -270,6 +270,16 @@ class CheckReportTests(unittest.TestCase):
         for text in ("unknown scenario 'S-99'", "more than once", "not one of"):
             self.assertIn(text, proc.stdout)
 
+    def test_field_outside_the_report_shape_is_rejected(self):
+        """The factory refuses any extra field; the checker says so before the tester hands the report in."""
+        rep = self.good_report()
+        rep["summary"] = "2 passed"
+        rep["results"][0]["notes"] = "x"
+        proc = self.check(rep)
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("report has a field outside the shape: summary", proc.stdout)
+        self.assertIn("S-01: field outside the shape: notes", proc.stdout)
+
     def test_passed_needs_matching_exit_code_and_sha(self):
         rep = self.good_report()
         rep["results"][0]["records"] = [self.record("S-01", code=1)]

@@ -52,6 +52,7 @@ from factory.security.review import (
     InvalidOutputError,
     check_review,
     failed_scenarios,
+    security_runs,
     security_scenarios,
 )
 from factory.security.scan import (
@@ -173,7 +174,7 @@ class SecurityVerifier:
             "scanner_notes": list(result.notes),
             "security_scenarios": [
                 {key: value for key, value in asdict(scenario).items() if key in fields}
-                for scenario in security_scenarios(ctx.scenarios)
+                for scenario in security_runs(ctx.scenarios)
             ],
             "project_dir": str(ctx.work_dir),
             "evidence_dir": str(out),

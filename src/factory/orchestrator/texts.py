@@ -18,6 +18,7 @@ from factory.contracts import (
     Verdict,
     VerdictRecord,
 )
+from factory.documents.scenarios import with_dependencies
 from factory.orchestrator.decide import PASSES, ROLES
 
 # --------------------------------------------------------------------------- pedidos ao developer-factory
@@ -106,11 +107,19 @@ def not_verified(verdicts: Iterable[Verdict]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(gaps))
 
 
-def uat_question(delivery: Delivery, main: Scenario, was_auto: bool) -> str:
-    """O que a pessoa lê antes de aceitar: onde está, como testar e o que ninguém verificou."""
+def uat_question(delivery: Delivery, main: Scenario, was_auto: bool, scenarios: Sequence[Scenario] = ()) -> str:
+    """O que a pessoa lê antes de aceitar: onde está, como testar e o que ninguém verificou.
+
+    `scenarios`: todos os do plano. O que o principal pede antes (o build, por exemplo) vem antes dele no texto.
+    """
+    before = [s for s in with_dependencies(scenarios, (main,)) if s.id != main.id]
+    first = "".join(f"Antes, rode {_how(s)}. " for s in before)
     lines = [
         f"A branch `{delivery.branch}` está no seu repositório, no commit {delivery.shas.head[:12]}.",
-        f"Para testar, abra a pasta {delivery.worktree} e rode `{shlex.join(main.command)}`. "
+        f"Para testar, abra a pasta {delivery.worktree}. {first}Depois, rode `{shlex.join(main.command)}`. "
+        f"O esperado: {main.expected}"
+        if before
+        else f"Para testar, abra a pasta {delivery.worktree} e rode `{shlex.join(main.command)}`. "
         f"O esperado: {main.expected}",
         "Aceitar encerra o run e deixa a branch para você juntar. Recusar devolve ao developer-factory, com o seu "
         "comentário.",
@@ -129,3 +138,7 @@ def uat_question(delivery: Delivery, main: Scenario, was_auto: bool) -> str:
         more = len(delivery.not_verified) - MAX_GAPS
         lines += [f"- e mais {more}"] if more > 0 else []
     return "\n".join(lines)
+
+
+def _how(scenario: Scenario) -> str:
+    return f"`{shlex.join(scenario.command)}`" if scenario.command else f"o passo {scenario.id}: {scenario.steps[:200]}"
