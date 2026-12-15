@@ -39,27 +39,14 @@ abre, e a factory avisa o que fazer.
 
 ## Como funciona
 
-```mermaid
-flowchart TD
-    A["Você conversa no Claude Code"] --> B["architect-factory: objetivo, spec e plano"]
-    B --> C["advisor-factory critica a spec"]
-    C --> D{"Você aprova o plano no form?"}
-    D -- "sim" --> E["developer-factory constrói, no próprio worktree"]
-    E --> F["Conferência: base, segredos, dependências e caminhos protegidos"]
-    F --> G["reviewer, tester e security verificam"]
-    G -- "reprovado" --> E
-    G -- "aprovado" --> H{"Gates de review e UAT"}
-    H -- "recusado" --> E
-    H -- "aceito" --> I["Branch factory/run pronta, com o relatório"]
-    I --> J["Você faz o merge"]
-```
-
 1. **Conversa.** O `builder-factory` conduz. Ele confere em que etapa o projeto está e diz o próximo passo.
 2. **Spec antes do código.** O `architect-factory` faz uma pergunta por vez e propõe o objetivo em uma frase. Você
    confirma o objetivo. Depois vêm a spec, o plano, as tarefas e os cenários de teste.
 3. **Crítica e aprovação.** Outro agente critica a spec. Você aprova o plano em um form: os comandos de instalar,
    testar e checar, os riscos, o time e os gates.
-4. **Construção.** Os agentes trabalham no Orca. Se algo sair do previsto, a factory para, explica e pergunta.
+4. **Construção e verificação.** O `developer-factory` constrói. O `reviewer-factory`, o `tester-factory` e o
+   `security-factory` verificam, cada um por conta própria. O que for reprovado volta para o developer. Tudo roda no
+   Orca. Se algo sair do previsto, a factory para, explica e pergunta.
 5. **Entrega.** A feature fica pronta na branch `factory/<run>`, com o que foi provado e o que não foi verificado. A
    mensagem traz o comando para juntar, por exemplo `git merge factory/<run>`.
 
