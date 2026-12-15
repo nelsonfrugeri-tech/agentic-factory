@@ -20,6 +20,8 @@ from tests.git.git_samples import picture
 
 PROJECT_ID = "p-abc123def456"
 REAL = os.environ.get("FACTORY_TEST_GRAPHIFY")
+# O mapa roda o Graphify no sandbox-exec, que só existe no macOS; o CI roda em Linux.
+MACOS_SANDBOX = pytest.mark.skipif(not Path(study.SANDBOX).exists(), reason="sandbox-exec só existe no macOS")
 
 # Faz o que o Graphify faz: lê a pasta, grava graphify-out em --out. Anota argumentos, ambiente e a rede.
 FAKE = f"""#!{sys.executable}
@@ -88,6 +90,7 @@ def calls(home: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in log.read_text().splitlines()]
 
 
+@MACOS_SANDBOX
 def test_the_map_is_made_outside_the_project_without_network_or_keys(home, tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "segredo")
     root = tmp_path / "projeto"
@@ -108,6 +111,7 @@ def test_the_map_is_made_outside_the_project_without_network_or_keys(home, tmp_p
         assert set(call["keys"]) <= {"HOME", "PATH", "LC_ALL", "TMPDIR", "__CF_USER_TEXT_ENCODING", "PWD", "SHLVL", "_"}
 
 
+@MACOS_SANDBOX
 def test_only_tracked_files_reach_the_graphify(home, tmp_path):
     root = tmp_path / "projeto"
     sha = repository(root, {"app.py": "def main(): ...\n"})
@@ -115,6 +119,7 @@ def test_only_tracked_files_reach_the_graphify(home, tmp_path):
     assert made.graph is not None and "solto.py" not in made.graph.read_text()
 
 
+@MACOS_SANDBOX
 def test_a_ready_map_is_not_made_again_and_is_found(home, tmp_path):
     root = tmp_path / "projeto"
     sha = repository(root, {"app.py": "def main(): ...\n"})
@@ -124,6 +129,7 @@ def test_a_ready_map_is_not_made_again_and_is_found(home, tmp_path):
     assert study.find_map(home, "p-outro", None) is None and study.find_map(home, "../x", None) is None
 
 
+@MACOS_SANDBOX
 def test_a_project_without_code_it_can_read_gets_an_empty_map(home, tmp_path):
     root = tmp_path / "projeto"
     sha = repository(root, {"README.md": "# só texto\n", "main.cbl": "IDENTIFICATION DIVISION.\n"})
@@ -132,6 +138,7 @@ def test_a_project_without_code_it_can_read_gets_an_empty_map(home, tmp_path):
     assert study.find_map(home, PROJECT_ID, None) == made
 
 
+@MACOS_SANDBOX
 def test_a_failure_leaves_no_finished_map(home, tmp_path, monkeypatch):
     root = tmp_path / "projeto"
     sha = repository(root, {"app.py": "def main(): ...\n"})
