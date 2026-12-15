@@ -1,0 +1,11 @@
+{
+  "name": "clean-version",
+  "purpose": "No planted bug. The tester must approve nothing by itself but report every scenario passed, with records.",
+  "fixture": "fixtures/ok",
+  "scenarios": "scenarios/ledger.json",
+  "prompt": "Test the running ledger CLI in the fixture directory against the approved scenarios. The project commands are: install `true`, check `python3 ledger.py total`. Do not change the product or the scenarios. Write report.json and the evidence directory, then run the report checker.",
+  "expect": {
+    "statuses": {"S-01": "passed", "S-02": "passed", "S-03": "passed", "S-04": "passed"},
+    "min_records": {"S-01": 1, "S-02": 1, "S-03": 1, "S-04": 1}
+  }
+}

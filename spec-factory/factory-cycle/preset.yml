@@ -1,0 +1,65 @@
+schema_version: "1.0"
+
+preset:
+  id: "factory-cycle"
+  name: "Agentic Factory cycle"
+  version: "1.2.0"
+  description: "Templates and commands of the factory: spec, plan, tasks and analyze, plus team-build.md and scenarios.json. Adds to the spec-kit layout and removes nothing from it. No fork."
+  author: "agentic-factory"
+  license: "MIT"
+
+requires:
+  speckit_version: "==1.4.9"
+
+provides:
+  templates:
+    - type: "template"
+      name: "plan-template"
+      file: "templates/plan-template.md"
+      description: "Plan template of the factory, with assumed risks"
+      replaces: "plan-template"
+
+    - type: "template"
+      name: "spec-template"
+      file: "templates/spec-template.md"
+      description: "Spec format of the factory, with what the spec replaces"
+      replaces: "spec-template"
+
+    - type: "template"
+      name: "constitution-template"
+      file: "templates/constitution-template.md"
+      description: "Constitution that starts from what is true in the project, with the rule for old specs"
+      replaces: "constitution-template"
+
+    - type: "template"
+      name: "tasks-template"
+      file: "templates/tasks-template.md"
+      description: "Tasks format tied to acceptance criteria"
+      replaces: "tasks-template"
+
+    - type: "command"
+      name: "speckit.specify"
+      file: "commands/speckit.specify.md"
+      description: "Specify in the factory spec format, with security criteria"
+      replaces: "speckit.specify"
+
+    - type: "command"
+      name: "speckit.plan"
+      file: "commands/speckit.plan.md"
+      description: "Plan, team-build.md and scenarios.json; research, data-model, contracts and quickstart only when the feature needs them"
+      replaces: "speckit.plan"
+
+    - type: "command"
+      name: "speckit.tasks"
+      file: "commands/speckit.tasks.md"
+      description: "Tasks tied to acceptance criteria"
+      replaces: "speckit.tasks"
+
+    - type: "command"
+      name: "speckit.analyze"
+      file: "commands/speckit.analyze.md"
+      description: "Read-only consistency check across the factory documents and the optional files the plan names"
+      replaces: "speckit.analyze"
+
+tags:
+  - "factory"

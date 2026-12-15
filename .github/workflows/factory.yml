@@ -1,0 +1,47 @@
+# CI deste repositório. O check "factory" é exigido antes do merge na main dele.
+# Roda os tipos, o lint e os testes, com o motivo de cada teste pulado.
+name: factory
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  factory:
+    name: factory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Baixar o commit exato do PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Preparar o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.32"
+      - name: Instalar
+        run: uv sync --locked
+      - name: Tipos
+        run: uv run mypy
+      - name: Lint
+        run: |
+          uv run ruff check
+          uv run ruff format --check
+      # -rs mostra o motivo de cada teste pulado: no Linux ficam de fora os que precisam de um Mac ou de programa real.
+      - name: Testar, com cobertura
+        run: uv run python -m pytest -rs --cov=src --cov-report=json:coverage.json
+      - name: Guardar a cobertura
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-json
+          path: coverage.json
+          if-no-files-found: error
+          retention-days: 14

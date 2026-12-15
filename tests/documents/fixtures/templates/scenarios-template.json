@@ -1,0 +1,28 @@
+{
+  "scenarios": [
+    {
+      "id": "S-01",
+      "criterion": "AC-01",
+      "kind": "acceptance",
+      "title": "O que o cenário mostra, em uma frase",
+      "steps": "O que fazer, como uma pessoa faria.",
+      "expected": "O que deve acontecer, com valores exatos.",
+      "expect_exit": 0,
+      "depends_on": [],
+      "main": true,
+      "command": ["programa", "argumento"]
+    },
+    {
+      "id": "S-02",
+      "criterion": "AC-02",
+      "kind": "security",
+      "title": "O que o teste de segurança prova",
+      "steps": "O abuso que o teste tenta.",
+      "expected": "O sistema recusa, e nada é gravado ou executado.",
+      "expect_exit": 2,
+      "depends_on": ["S-01"],
+      "main": false,
+      "command": []
+    }
+  ]
+}
