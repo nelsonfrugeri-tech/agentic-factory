@@ -27,6 +27,7 @@ from factory.orchestrator.auxiliary import Auxiliary
 from factory.orchestrator.build import Build
 from factory.orchestrator.checking import Checking
 from factory.orchestrator.consult import Consult
+from factory.orchestrator.critique import Critique
 from factory.orchestrator.decide import time_kind
 from factory.orchestrator.gates import Gates
 from factory.orchestrator.ports import Ports
@@ -71,6 +72,7 @@ class Executor:
         self.gates = Gates(session, self.checking, self.auxiliary)
         self.answers = Answers(session, self.gates, self.auxiliary)
         self.time = Timekeeper(session)
+        self.critique = Critique(session, self.agents)
         self._failing_since: int | None = None
         self._export_after = 0
         self._measured: set[str] = set()
@@ -79,6 +81,8 @@ class Executor:
         while True:
             self.answers.take()  # um erro aqui encerra o processo: a caixa de entrada volta na próxima vez
             run = self.s.run
+            if run.state is RunState.DRAFT and self._criticize(run):
+                continue
             if run.state is RunState.DRAFT or run.state in TERMINAL_STATES:
                 self._leave(run)
                 return
@@ -90,6 +94,24 @@ class Executor:
                 self.time.tick(kind)
             else:
                 self.time.wait(CYCLE_S, kind)
+
+    def _criticize(self, run: Run) -> bool:
+        """A crítica da spec no rascunho. Falha passageira espera; o resto vira crítica falha, e nunca aprovação."""
+        try:
+            self.agents.tidy(run)
+            pending = self.critique.advance(run)
+        except (TransientError, UnknownOutcomeError) as error:
+            _LOG.warning("a crítica da spec espera: %s", error)
+            pending = True
+        except LeaseLostError:
+            raise
+        except Exception:
+            _LOG.exception("a crítica da spec falhou no run %s", run.run_id)
+            self.critique.give_up("erro interno da factory; o log do executor tem os detalhes")
+            return bool(self.critique.pending())
+        if pending:
+            self.time.wait(CYCLE_S, time_kind(run.state, self.agents.working))
+        return pending
 
     def _leave(self, run: Run) -> None:
         self.time.tick(time_kind(run.state, False))

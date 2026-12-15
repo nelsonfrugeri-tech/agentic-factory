@@ -12,25 +12,27 @@ Fonte dos tipos: [`src/factory/contracts.py`](../src/factory/contracts.py). Moti
 | `src/factory/git/` | T3 | git local: ler o repositório da pessoa, criar branch `factory/*`, worktree e cópia da mudança | `Workspace` |
 | `src/factory/orchestrator/` | T3 | estados, conferência, limites, retomada, advisor-factory e entrega em branch | `ExecutorLauncher`, `run_executor(ports, run_id)` |
 | `src/factory/adapters/` | T4 | Claude Code, Orca e Langfuse | `Harness`, `Orca`, `History` |
-| `src/factory/guards/` | T4 | acessos, sites, dependências, segredos | `DependencyGuard`, `SecretScanner`, `Redactor`, regra de acesso |
-| `src/factory/mcp_server/` | T4 | `person.py`, `agent.py` e forms | os dois servidores MCP |
-| `src/factory/setup/` | T5 | a tela que instala, atualiza, conserta e tira; diagnosticar, preparar projeto | `open_screen`, `diagnose`, `prepare_project` |
-| `src/factory/documents/` | T6 | validar spec, plano, tarefas, time e cenários | `load_team_build`, `load_factory_config`, `load_scenarios`, `check_feature` |
+| `src/factory/guards/` | T4 | acessos, sites, dependências de cada linguagem, segredos | `LockfileGuard`, `PackageGuard`, `GitleaksScanner`, `TextRedactor`, `access_rule` |
+| `src/factory/mcp_server/` | T4 | `person.py`, `agent.py`, `stage.py` e forms | os dois servidores MCP |
+| `src/factory/setup/` | T5 | a tela que instala, atualiza, conserta e tira; diagnosticar a máquina; adotar o spec-kit e mapear o projeto | `open_screen`, `FactorySetup` |
+| `src/factory/documents/` | T6 | validar spec, plano, tarefas, time, cenários, comandos e riscos | `load_team_build`, `load_scenarios`, `load_commands`, `load_assumed_risks`, `check_feature`, `plan_snapshot` |
 | `src/factory/verify/` | T7 | reviewer-factory e tester-factory: entrada, schema e veredito | dois `Verifier` |
 | `src/factory/security/` | T10 | scanners, sessões e relatório web | um `Verifier` |
-| `src/factory/cli.py` | T8 | junta as peças; único lugar que cria adaptadores | comando `factory` |
+| `src/factory/wiring.py` | T8 | junta as peças; único lugar que cria adaptadores | `Ports` e os servidores prontos |
+| `src/factory/cli.py` | T8 | escolhe o subcomando interno | executável interno `factory`, fora do PATH |
 
 | Fora do pacote | Dona |
 |---|---|
 | `team-factory/`, `src/factory/setup/conversation.py` | ai-engineer |
-| `installer/`, `spec-factory/`, `project-kit/`, `defaults/`, `infra/` | software-engineer |
+| `installer/`, `spec-factory/`, `defaults/`, `infra/` | software-engineer |
 | `docs/guide.md` | T5 |
-| `pyproject.toml`, `uv.lock`, `factory.yml`, `.github/`, `.gitignore`, `AGENTS.md`, `docs/contracts.md`, `docs/decisions.md` | T8 |
+| `pyproject.toml`, `uv.lock`, `.github/`, `.gitignore`, `AGENTS.md`, `docs/contracts.md`, `docs/decisions.md` | T8 |
 | `tests/<módulo>/` | a dona do módulo |
 | `tests/integration/`, `tests/conftest.py` | T8 |
 
 A T8 cria `pyproject.toml` e `uv.lock` **antes** de abrir as tarefas paralelas. Quem precisar de outra
-dependência pede à T8. Os modelos que vão para o projeto da pessoa ficam em `project-kit/`.
+dependência pede à T8. O que vai para o projeto da pessoa fica em `spec-factory/`: o spec-kit oficial e o preset da
+factory, e nada fora do layout dele.
 
 ### Assinaturas entre módulos
 
@@ -60,7 +62,7 @@ class Ports:
     history: History
     clock: Clock
     verifiers: Mapping[StepName, Verifier]
-    dependencies: DependencyGuard
+    packages: Packages
     secrets: SecretScanner
     redactor: Redactor
     access_rule: Callable[[AccessKind, str, Sequence[ExtraAccess]], AccessStatus]
@@ -99,6 +101,10 @@ class LockfileGuard:
     def __init__(self, policy_file: Path, clock: Clock) -> None: ...
 
 
+class PackageGuard:  # Packages
+    def __init__(self, lockfiles: LockfileGuard, clock: Clock) -> None: ...  # e o Go, com valores padrão
+
+
 class GitleaksScanner:
     def __init__(self, executable: Path, config: Path) -> None: ...
 
@@ -135,7 +141,8 @@ def open_screen(
 # documents: erro de formato levanta InvalidContractError, com arquivo e campo
 def load_team_build(path: Path) -> TeamBuild: ...
 def render_team_build(team: TeamBuild, status: str) -> str: ...
-def load_factory_config(path: Path) -> FactoryConfig: ...
+def load_commands(plan_text: str) -> ProjectCommands: ...
+def load_assumed_risks(plan_text: str) -> tuple[AssumedRisk, ...]: ...
 def load_scenarios(path: Path) -> tuple[Scenario, ...]: ...
 def check_feature(
     feature_dir: Path, harnesses: Sequence[HarnessInfo]
@@ -158,9 +165,9 @@ class SecurityVerifier:
 
 Cada pacote exporta esses nomes no próprio `__init__.py`.
 
-`factory.assets.assets_dir()` devolve a pasta com `team-factory/`, `spec-factory/`, `project-kit/`, `defaults/` e
-`infra/`, tanto no repositório quanto instalado. `factory.assets.kit_problems(assets)` compara os arquivos instalados
-com o `RECORD` do wheel; vazio quer dizer íntegro. Quem restaura é a tela, em Consertar.
+`factory.assets.assets_dir()` devolve a pasta com `team-factory/`, `spec-factory/`, `defaults/` e `infra/`, tanto no
+repositório quanto instalado. `factory.assets.kit_problems(assets)` compara os arquivos instalados com o `RECORD` do
+wheel; vazio quer dizer íntegro. Quem restaura é a tela, em Consertar.
 `factory.assets.own_root()` devolve a raiz em que o programa está instalado, ou None no uvx e no repositório aberto.
 `setup.conversation.plugin_files(assets, command, home, version)` devolve os arquivos do plugin da conversa, sem gravar
 nada.
@@ -170,8 +177,8 @@ O executável `factory` é interno e não fica no PATH: `setup`, que o `install.
 instalar, `FACTORY_UV`, o uv baixado, e `FACTORY_SYSTEM`, o nome do sistema. Os outros três põem o uv da raiz no começo do
 PATH.
 
-`contracts.TEST_VERSION` é a trava da versão de teste: com ela, `prepare_project` e `start_discovery` recusam, `diagnose`
-não confere o projeto, e os três dizem que só a instalação está pronta. `None` a desliga.
+`contracts.TEST_VERSION` é a trava da versão de teste: com ela, as tools que começam algo no projeto (seção 5) recusam
+antes do form e dizem que só a instalação está pronta. `None` a desliga.
 
 ### Quem pode importar quem
 
@@ -187,7 +194,7 @@ Todo o resto é proibido e chega por parâmetro. Em especial:
 
 - `orchestrator` não importa adaptador nem cita `claude`, `orca` ou `langfuse`.
 - `mcp_server/agent.py` não importa `mcp_server/person.py` nem usa `PersonRegistry`.
-- Nenhum módulo usa credencial do GitHub nem fala com o remoto do projeto.
+- Nenhum módulo usa credencial de um serviço Git nem fala com o remoto do projeto.
 - Nenhum módulo executa código do projeto fora da proteção do harness.
 
 A T8 põe essas regras em um teste de importação.
@@ -456,7 +463,7 @@ O tester-factory escreve em `.factory-out/`, no próprio worktree. O código cop
 }
 ```
 
-`scenarios.json` nasce na discovery e é aprovado com o plano. É o formato da skill, mais `kind`, `main` e `command`:
+`scenarios.json` nasce com o plano e é aprovado com ele. É o formato da skill, mais `kind`, `main` e `command`:
 
 ```json
 {
@@ -585,29 +592,19 @@ tasks:
 O arquivo nunca aprova nada: `status` é só texto gerado. Vale a resposta no registro, presa ao hash.
 Um developer-factory conduz todas as tarefas do run; `agents` são os especialistas que ele chama, com o modelo dela.
 
-### 3.8 `factory.yml`
+### 3.8 Comandos e riscos do plano
 
-Mantém as chaves que a skill do tester-factory já lê. Comandos rodam sem shell, da raiz do projeto.
+Não existe arquivo de configuração da factory no projeto. O `plan.md` é a fonte, e o form do plano é a confirmação.
 
-```yaml
-schema: 1
-language: python
-base_branch: main
-install: "uv sync"
-start: ""                  # vazio: não há serviço para subir
-health: "uv run app --version"
-test: "uv run pytest"
-stop: ""
-checks: ["uv run mypy src", "uv run ruff check"]
-lockfile: uv.lock
-coverage_artifact: coverage-json
-protected_paths: [".github/**", ".factory/**", ".claude/**", ".mcp.json", "factory.yml", "AGENTS.md", "CLAUDE.md"]
-delivery: {install: "", smoke: "", uninstall: ""}
-```
-
-- Todos os campos são obrigatórios. `""` significa "não há"; campo ausente é erro.
-- O run usa o `factory.yml` da base, e nunca o da branch dele.
-- `protected_paths`, `coverage_artifact` e `delivery` não mudam nada no run: valem só até o arquivo sair, no commit 5b.
+- **Comandos.** Seção `## Ambiente e verificação`, com a tabela `Uso | Comando | Precisa de`. `install` aparece no
+  máximo uma vez; `test` e `check`, zero ou mais. O comando vai entre crases e não aceita operador de shell. Sem
+  comando, o corpo é `Nenhum.`, e o resultado é "não verificado". Leitor: `documents.load_commands`.
+- **Riscos assumidos.** Subseção `### Riscos assumidos`, dentro de `## Riscos`. Cada linha traz ID, tipo, decisão, quem
+  decidiu, data, evidência contra, o que pode acontecer e como conferir. O tipo é `security`, `data_loss` ou `other`. Sem
+  risco, o corpo é `Nenhum.`. Leitor: `documents.load_assumed_risks`.
+- Os comandos e riscos confirmados entram no `PlanSnapshot`, no banco, fora do projeto. Só conta como prova o comando
+  confirmado; registro com outro comando é inválido.
+- Os caminhos protegidos são a constante `PROTECTED_PATHS`, igual em todo projeto.
 
 ## 4. Interfaces
 
@@ -662,23 +659,38 @@ São dois servidores, em dois processos:
 
 Limite: um programa com acesso total à conta da pessoa pode alterar o registro. A factory não protege contra isso.
 
-Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "message", "retryable"}}`.
+Resposta: `{"ok": true, "data": {...}}` ou `{"ok": false, "error": {"code", "message", "retryable", "next_step"?}}`.
 
 ### Servidor `builder-factory`
 
+São 17 tools. As que mudam estado conferem a etapa do projeto antes e depois do form. Fora de ordem, devolvem
+`wrong_state` com `next_step`, sem form e sem mudança. Depois do form, o hash do assunto é calculado de novo; se mudou,
+a resposta é `stale_subject`.
+
 | Tool | Entrada | Saída | Form | Erros próprios |
 |---|---|---|---|---|
-| `diagnose` | `project_path?` | itens, situação e como resolver | não | |
-| `prepare_project` | `project_path` | branch local criada e o que falta a pessoa fazer | sim, com o que vai mudar | `not_confirmed` |
-| `start_discovery` | `project_path`, `idea` | `run_id`, pasta, harnesses e modelos disponíveis, último time aprovado, versão dos acessos, `project_ready`, `skill` (`agentic-factory:discovery`, o roteiro que a conversa segue) e `message`, quando o projeto ainda precisa ser preparado | não | `wrong_state` se já há run |
-| `check_plan` | `run_id` | problemas por arquivo | não | |
-| `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: aprovar, time e dois gates | `not_confirmed`, `stale_subject` |
-| `run_status` | `run_id?` | 3.1, decisões abertas, limites e links; no fim, `delivery`, com a mensagem para a pessoa | não | |
+| `project_status` | `project_path` | etapa (`onboarding` ou `development`), estado da constitution, spec-kit, código existente, mapa, run, histórico, `next_step` e `speckit_env` | não | |
+| `start_git` | `project_path` | `root_commit` e branch | sim: iniciar o Git com um commit vazio | `wrong_state`, `not_confirmed` |
+| `adopt_spec_kit` | `project_path` | branch `factory/adopt-<base12>`, `merge_command`, arquivos novos, arquivos mantidos e `diff_file`; `waiting_merge` se a branch já existe | sim, só a primeira vez para a mesma base | `wrong_state`, `not_confirmed`, `stale_subject` |
+| `map_project` | `project_path` | pasta do mapa, grafo, relatório e consultas que só leem o mapa | não | `wrong_state`, `unavailable` |
+| `sign_constitution` | `project_path` | `sha256` da constitution em commit, código e etapa | sim: aprovar a constitution da base | `wrong_state`, `not_confirmed`, `stale_subject` |
+| `start_feature` | `project_path`, `goal` | `run_id`, pasta da feature, objetivo, harnesses, último time aprovado, versão dos acessos, comandos propostos e `speckit_env` | sim: confirmar o objetivo, que a pessoa pode editar | `wrong_state`, `not_confirmed` |
+| `check_plan` | `run_id` | problemas por arquivo, objetivo, comandos e riscos | não | |
+| `review_spec` | `run_id` | crítica do advisor-factory sobre a cópia congelada: `started`, `running` ou `done`, com os achados | não | `wrong_state` |
+| `confirm_plan` | `run_id` | `confirmed`, gates e hash | sim: objetivo, comandos, riscos, crítica, time e gates; uma caixa por risco `security` ou `data_loss` | `wrong_state`, `not_confirmed`, `stale_subject` |
+| `run_status` | `run_id?` | 3.1, objetivo, comandos, decisões abertas, limites e links; no fim, `delivery`, com a mensagem para a pessoa | não | |
 | `decide` | `run_id` | decisão gravada | sim; mostra o que está pendente | `not_confirmed`, `stale_subject` |
 | `control_run` | `run_id`, `pause`, `resume` ou `cancel` | estado pedido | só `cancel` | `wrong_state` |
 | `talk_to_agent` | `run_id`, `step_id`, `message` | resposta, ou "entregue ao agente ativo" | não | `session_not_found`, `timeout` |
-| `search_history` | `query`, `run_id?`, `limit` até 50 | linhas ou `unavailable` | não | `unavailable` |
 | `security_report` | `run_id`, `round_no?` | abriu no Orca | não | `not_found` |
+| `search_history` | `query`, `run_id?`, `limit` até 50 | linhas, ou `unavailable` com a indicação de `enable_history` | não | `unavailable` |
+| `enable_history` | nenhuma | `history`: `no_docker`, `on`, `starting` ou `keys_rejected`; sem senhas, o comando que o liga, como `argv`, e as saídas | sim, só se as senhas ainda não existem | |
+| `diagnose` | nenhuma | itens da máquina, situação e como resolver | não | |
+
+O caminho curto (B-05) não tem tool própria: a spec curta passa pelas mesmas conferências.
+
+Os forms aparecem só na conversa principal. O servidor não distingue a conversa de um subagente dela, então essa regra
+fica nas skills e nas personas. A aprovação continua só no form, e nenhuma tool recebe a resposta como parâmetro.
 
 O que o servidor grava para o orquestrador: recado a agente ativo em `{"step_id", "message"}`; em `PersonAnswer.fields`,
 `comment` sempre que houver, e `rounds` e `agent_minutes` só em `limit`. `confirm_plan` copia os arquivos para
@@ -713,8 +725,10 @@ $FACTORY_HOME/
 ├── secrets/langfuse.env               chaves do histórico
 ├── backups/                           cópias do instalador e do registro antigo, `factory.db.v1-<data>-<sufixo>`
 ├── install.json                       o que o instalador pôs, com hash
-├── tools/                             uv, Gitleaks e specify-cli
+├── tools/                             uv, Gitleaks, specify-cli e Graphify
 ├── setup/                             pasta temporária em que o spec-kit gera os arquivos do projeto
+├── maps/<project_id>/<base_sha12>/   mapa do código em commit, feito no modo Study
+├── cache/<run_id>/steps/<etapa>/      o que cada etapa baixou ou compilou; sai com os runs
 ├── claude-plugin/                     marketplace local e plugin da conversa, gerados
 └── runs/<run_id>/
     ├── executor.lock
@@ -955,4 +969,4 @@ de relógio da etapa; no relatório, continua "não informado".
 | Medição | etapa sem tokens mostra "não informado", e nunca 0 |
 | Verificador | saída de outro SHA, texto solto e campo extra viram `invalid` |
 | Importação | as proibições da seção 1 |
-| Integridade | arquivo do kit mudado, ausente ou a mais: nenhum agente abre, e a mensagem traz o comando |
+| Integridade | arquivo do kit mudado, ausente ou a mais: nenhum agente abre, e a mensagem manda consertar pela tela do `curl` |

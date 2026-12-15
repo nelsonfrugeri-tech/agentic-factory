@@ -16,7 +16,7 @@ seguem a licença original, listada abaixo.
 
 | Skill daqui | Origem no `oh-my-harness` 5.0.0 | O que ficou | O que saiu |
 |---|---|---|---|
-| `discovery` | `discoverer` (workflow) e `manage` | entender antes de propor; uma pergunta por vez; plano só com aprovação explícita | gravação na base de conhecimento, modos de sessão, OKR; entrou o uso das tools `start_discovery`, `check_plan` e `confirm_plan`, o time recomendado e os gates propostos |
+| `discovery` | `discoverer` (workflow) e `manage` | entender antes de propor; uma pergunta por vez; plano só com aprovação explícita | gravação na base de conhecimento, modos de sessão, OKR; entrou o uso das tools `start_feature`, `check_plan`, `review_spec` e `confirm_plan`, o time recomendado e os gates propostos |
 | `architecture` | `design`, com ideias de `api-design` | alternativas reais, passo reversível, resultado que prova o erro | modelo de ADR longo e referências; sondas de módulo reduzidas a um passo. A origem credita Matt Pocock, `codebase-design`, licença MIT, revisão `3cca18b`, nas sondas de profundidade e de borda de módulo |
 | `implement` | `implement` | teste que falha antes, uma mudança por vez, gates do projeto, autoverificação sem veredito | máquina de estados longa, regras de greenfield e referências |
 | `python` | `python` | descobrir antes de decidir, validar na borda, vida dos recursos, gates do projeto | referência de limites do projeto |

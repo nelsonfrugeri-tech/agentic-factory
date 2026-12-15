@@ -47,6 +47,14 @@ class Cast:
     files: Callable[[Path], None] | None = None  # o que o developer-factory escreve, no lugar de `bin/lista`
     develop: tuple[str, ...] = ()  # comandos que o developer-factory roda antes do commit
     risks: str = "not_happened"  # o que o tester-factory relata de cada risco assumido
+    critique: dict[str, Any] = field(
+        default_factory=lambda: {
+            "schema_version": 1,
+            "summary": "A spec cobre os critérios; um achado menor.",
+            "findings": [{"severity": "minor", "file": "spec.md", "problem": "AC-02 vago", "suggestion": "dê a saída"}],
+        }
+    )
+    critiques: list[str] = field(default_factory=list)  # o pedido de cada crítica, para o teste ler
 
 
 Ran = Callable[[str, str], None]  # (comando, saída): o harness grava o par na conversa
@@ -85,6 +93,9 @@ def act(cast: Cast, step_id: str, prompt: str, shell: Shell, finish: Callable[[]
             return _probe_security(cast, shell, _path_in(prompt, r"Read (\S+/input\.json) first"))
         case "security":
             return _read_session(folder)
+        case "advise" if item.startswith("spec-"):
+            cast.critiques.append(prompt)
+            return cast.critique
         case "advise":
             return {"schema_version": 1, "action": cast.advice, "guidance": "Refaça.", "evidence": ["log"]}
     return None

@@ -42,6 +42,7 @@ from factory.contracts import (
     VerdictRecord,
     VerdictStatus,
 )
+from factory.documents.outcome import recorder_prefix
 from factory.verify import TestVerifier, verdict_sha256
 from factory.verify.worktree import LocalGit
 
@@ -439,7 +440,7 @@ def test_evidence_made_by_the_real_recorder_script_and_the_real_git_is_accepted(
     for n, (sid, code) in enumerate((("S-01", 0), ("S-02", 2), ("CMD-test-1", 0))):
         argv = [sys.executable, "-c", f"import sys; print('3 linhas'); sys.exit({code})"]
         commands[sid] = tuple(argv)
-        call = [sys.executable, str(script), "--id", sid, "--out-dir", str(tw.out), "--", *argv]
+        call = [*recorder_prefix(script), "--id", sid, "--out-dir", str(tw.out), "--", *argv]  # /usr/bin/python3
         done = subprocess.run(call, cwd=repo, capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stderr
         runs.append(ShellRun(shlex.join(call), done.stdout, False))  # o que o harness grava na conversa

@@ -41,6 +41,7 @@ from factory.contracts import (
     TerminalState,
     TurnEnd,
 )
+from factory.documents.critique import STEP_PREFIX as CRITIQUE_ITEM
 from factory.orchestrator import texts
 from factory.orchestrator.decide import active_ms
 from factory.orchestrator.folder import slug, task_from, write_private
@@ -108,7 +109,11 @@ class Agents:
         for step in self.s.registry.steps(run.run_id):
             if step.status is StepStatus.COLLECTING and run.state not in (RunState.BUILDING, *_STOPPED):
                 self.s.registry.save_step(self.s.lease, replace(step, status=StepStatus.DONE))
-            if step.status not in ACTIVE or step.role is None or run.state in _STOPPED:
+            if step.status not in ACTIVE or step.role is None:
+                continue
+            if run.state in _STOPPED:
+                if _criticizing(run, step):  # a crítica da spec é o único agente de um rascunho
+                    wanted.add(title_of(step.step_id))
                 continue
             if step.name in NAMES_BY_STATE.get(run.state, ()) and step.round_no == run.round_no:
                 wanted.add(title_of(step.step_id))
@@ -498,6 +503,15 @@ class Agents:
             step = replace(step, person_intervened=True)
             self.s.registry.save_step(self.s.lease, step)
         return step
+
+
+def _criticizing(run: Run, step: Step) -> bool:
+    return (
+        run.state is RunState.DRAFT
+        and step.name is StepName.ADVISE
+        and step.item.startswith(CRITIQUE_ITEM)
+        and step.round_no == run.round_no
+    )
 
 
 def new_session(step_id: str) -> str:

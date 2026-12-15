@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import ElicitResult, ErrorData, Implementation
 
 from factory.contracts import (
+    CONSTITUTION_PATH,
     FACTORY_PRESET,
     INSTALL_COMMAND,
     TEST_VERSION,
@@ -31,9 +33,11 @@ from factory.contracts import (
     HistoryEntry,
     HistoryResult,
     InboxKind,
+    Limit,
     Limits,
     PendingDecision,
     PermanentError,
+    ProjectCommands,
     ProjectMap,
     RunEvent,
     RunState,
@@ -44,7 +48,9 @@ from factory.contracts import (
     TeamTask,
     TransientError,
 )
-from factory.documents import render_team_build
+from factory.documents import critique as critiques
+from factory.documents import feature_files, render_team_build
+from factory.documents.snapshot import FEATURE_FILES
 from factory.git import GitWorkspace
 from factory.mcp_server import desk as desk_module
 from factory.mcp_server import person as person_module
@@ -116,6 +122,9 @@ class FakeHistory:
 
 
 TEMPLATE = b"# [PROJECT_NAME] Constitution\n"
+GOOD = b"# Demo Constitution\n\n## Core Principles\n\n### Testes\nTodo comando roda com `go test ./...`.\n\n" + (
+    b"## Specs antigas\n\n- Spec aprovada n\xc3\xa3o \xc3\xa9 apagada.\n"
+)
 PLAN = "# Plano\n\n## Ambiente e verificação\n\nNenhum.\n\n## Riscos\n\n### Riscos assumidos\n\nNenhum.\n"
 
 
@@ -159,6 +168,55 @@ class FakeSetup:
     def _map(self, sha: str) -> ProjectMap:
         folder = Path("/opt/factory/maps") / sha[:12]
         return ProjectMap(folder, folder / "graph.json", folder / "GRAPH_REPORT.md", "0.9.127", 3, Path("/g/graphify"))
+
+
+@dataclass
+class FakePackages:
+    """A tabela de pacotes: só os limites importam ao servidor da pessoa."""
+
+    found: list[Limit] = field(default_factory=list)
+
+    def limits(self, commands: ProjectCommands, files: Sequence[str]) -> tuple[Limit, ...]:
+        return tuple(self.found)
+
+
+@dataclass
+class FakeHistorySetup:
+    """O Langfuse deste Mac, sem Docker de verdade."""
+
+    has_docker: bool = True
+    written: bool = False
+    state: str = "starting"
+
+    def docker(self) -> bool:
+        return self.has_docker
+
+    def has_secrets(self) -> bool:
+        return self.written
+
+    def write_secrets(self) -> None:
+        self.written = True
+
+    def start_argv(self) -> tuple[str, ...]:
+        return ("docker", "compose", "--env-file", "/f/secrets/langfuse.env", "-f", "/a/compose.yaml", "up", "-d")
+
+    def status(self) -> str:
+        return self.state
+
+    def ways_out(self) -> str:
+        return "Para apagar o histórico antigo, rode: docker compose -p historico down --volumes"
+
+
+def criticize(home: Path, run_id: str, folder: Path, result: dict[str, Any] | None = None) -> str:
+    """O que o executor grava quando o advisor-factory termina a crítica dos arquivos como estão agora."""
+    hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in feature_files(folder).items()}
+    key = critiques.files_key(hashes)
+    place = critiques.folder_of(home / "runs" / run_id, key)
+    place.mkdir(parents=True, exist_ok=True)
+    (place / critiques.ASKED).write_text(json.dumps({"files_sha256": key}), encoding="utf-8")
+    data = {"files_sha256": key, "status": "done", "summary": "Nada material.", "findings": [], "error": None}
+    (place / critiques.RESULT).write_text(json.dumps(data | (result or {})), encoding="utf-8")
+    return key
 
 
 class FakeWorkspace(GitWorkspace):
@@ -225,12 +283,12 @@ class Room:
         self.launcher = FakeLauncher()
         self.orca = FakeOrca()
         self.history = FakeHistory()
+        self.packages = FakePackages()
+        self.history_setup = FakeHistorySetup()
         self.hooks = HookSettings(tmp_path / "conta", self.project, tmp_path / "empresa")
         desk: Any = (self.home, assets, self.registry, self.launcher, {"claude-code": FakeHarness()}, self.orca)
-        self.server = build_person_server(
-            Desk(*desk, self.history, self.setup, self.workspace, self.clock),  # type: ignore[arg-type]
-            self.hooks.deciding_hook,
-        )
+        self.desk = Desk(*desk, self.history, self.setup, self.workspace, self.clock, self.packages, self.history_setup)  # type: ignore[arg-type]
+        self.server = build_person_server(self.desk, self.hooks.deciding_hook)
         self.forms: list[Any] = []
 
     def call(self, tool: str, arguments: dict[str, Any], person: Person | None = None) -> dict[str, Any]:
@@ -253,15 +311,25 @@ class Room:
 
     # ------------------------------------------------------------------- cenário
 
-    def draft(self) -> str:
+    def ready(self) -> str:
+        """O projeto em `development`: spec-kit e constitution em commit, mapa feito e a constitution aprovada."""
+        base = commit(self.project, {FACTORY_PRESET: "preset\n", CONSTITUTION_PATH: GOOD})
         self.project_id = self.registry.save_project(self.workspace.main, SHA).project_id
+        self.registry.approve_constitution(self.project_id, hashlib.sha256(GOOD).hexdigest(), "claude-code")
+        self.setup.mapped.append((self.project_id, base))
+        return base
+
+    def draft(self, plan: str = PLAN, criticized: bool = True) -> str:
+        self.ready()
         run = self.registry.create_draft(self.project_id, self.project, TEAM.feature, "listar os runs", "main")
         folder = self.project / "specs" / run.feature
         folder.mkdir(parents=True, exist_ok=True)
         for name in ("spec.md", "plan.md", "tasks.md", "scenarios.json"):
             (folder / name).write_text(f"{name}\n", encoding="utf-8")
-        (folder / "plan.md").write_text(PLAN, encoding="utf-8")
+        (folder / "plan.md").write_text(plan, encoding="utf-8")
         (folder / "team-build.md").write_text(render_team_build(TEAM, "draft"), encoding="utf-8")
+        if criticized:
+            criticize(self.home, run.run_id, folder)
         return run.run_id
 
     def building(self) -> str:
@@ -326,8 +394,9 @@ def test_no_tool_takes_the_answer_of_the_person(room: Room) -> None:
         "adopt_spec_kit": {"project_path"},
         "map_project": {"project_path"},
         "sign_constitution": {"project_path"},
-        "start_discovery": {"project_path", "idea"},
+        "start_feature": {"project_path", "goal"},
         "check_plan": {"run_id"},
+        "review_spec": {"run_id"},
         "confirm_plan": {"run_id"},
         "run_status": {"run_id"},
         "decide": {"run_id"},
@@ -335,6 +404,7 @@ def test_no_tool_takes_the_answer_of_the_person(room: Room) -> None:
         "talk_to_agent": {"run_id", "step_id", "message"},
         "search_history": {"query", "run_id", "limit"},
         "security_report": {"run_id", "round_no"},
+        "enable_history": set(),
     }
     prefix = f"mcp__plugin_{PLUGIN}_{SERVER_NAME}__"
     assert prefix == "mcp__plugin_agentic-factory_builder-factory__"
@@ -364,8 +434,23 @@ def test_accepted_form_approves_and_starts(room: Room) -> None:
     assert approved(room, run_id)
     assert run_id in room.launcher.started
     frozen = room.home / "runs" / run_id / "frozen" / "1"
-    assert {item.name for item in frozen.iterdir()} == set(desk_module.PLAN_FILES)
+    assert {item.name for item in frozen.iterdir()} == set(FEATURE_FILES)
     assert (frozen / "spec.md").stat().st_mode & 0o777 == 0o600
+
+
+def test_the_optional_files_of_the_spec_kit_are_frozen_too(room: Room) -> None:
+    run_id = room.draft(criticized=False)
+    folder = room.project / "specs" / TEAM.feature
+    (folder / "research.md").write_text("pesquisa\n", encoding="utf-8")
+    (folder / "contracts").mkdir()
+    (folder / "contracts" / "api.md").write_text("contrato\n", encoding="utf-8")
+    criticize(room.home, run_id, folder)
+    assert room.call("confirm_plan", {"run_id": run_id}, accept(**APPROVED))["ok"]
+    frozen = room.home / "runs" / run_id / "frozen" / "1"
+    assert (frozen / "research.md").read_text() == "pesquisa\n"
+    assert (frozen / "contracts" / "api.md").read_text() == "contrato\n"
+    run = room.registry.get_run(run_id)
+    assert run is not None and run.plan is not None and "contracts/api.md" in run.plan.files_sha256
     (answer,) = room.executor.take_answers(room.executor.acquire(run_id))
     assert (answer.client_name, answer.answered_at) == ("claude-code", NOW)
 
@@ -474,8 +559,9 @@ def test_plan_that_changes_under_the_form_is_not_approved(room: Room) -> None:
     assert not approved(room, run_id)
     if room.mode == "legacy":
         assert body["error"]["code"] == "stale_subject"
-    else:  # a chamada repetida já mostra o plano novo, e a resposta antiga não vale para ele
-        assert len(shown) == 2 and shown[0] != shown[1]
+    else:  # a chamada repetida vê a spec nova, que ainda não tem crítica: volta para review_spec, sem form novo
+        assert (body["error"]["code"], body["error"]["next_step"]) == ("wrong_state", "review_spec")
+        assert len(shown) == 1
 
 
 def test_approved_plan_is_not_asked_again(room: Room) -> None:
@@ -622,9 +708,13 @@ def test_the_test_version_only_says_that_the_install_is_ready(room: Room, monkey
     before = git(room.project, "for-each-ref")
     listed = set(_tool_names(room))
     starters = [name for name in person_module.STARTERS if name in listed]
-    assert set(starters) == {"start_git", "adopt_spec_kit", "map_project", "sign_constitution", "start_discovery"}
+    assert set(starters) == set(person_module.STARTERS) - {"start_discovery"}
+    assert set(starters) == {
+        "start_git", "adopt_spec_kit", "map_project", "sign_constitution", "start_feature", "review_spec",
+        "enable_history",
+    }  # fmt: skip
     for tool in starters:
-        arguments = path | ({"idea": "listar os runs"} if tool == "start_discovery" else {})
+        arguments = path | ({"goal": "listar os runs"} if tool == "start_feature" else {})
         error = room.call(tool, arguments, accept(confirmar=True))["error"]
         assert error == {"code": "unavailable", "message": TEST_VERSION, "retryable": False}, tool
     assert room.forms == [] and room.setup.applied == [] and room.setup.mapped == []
@@ -643,86 +733,134 @@ def _tool_names(room: Room) -> list[str]:
     return [tool.name for tool in anyio.run(listed)]
 
 
-def test_discovery_creates_the_next_feature(room: Room) -> None:
+YES_GOAL: Any = object()
+
+
+def feature(room: Room, goal: str = "listar os runs", person: Any = YES_GOAL, **extra: str) -> dict[str, Any]:
+    arguments = {"project_path": str(room.project), "goal": goal, **extra}
+    answer = accept(objetivo=goal, confirmar=True) if person is YES_GOAL else person
+    return room.call("start_feature", arguments, answer)
+
+
+def test_start_feature_asks_for_the_goal_and_creates_the_next_feature(room: Room) -> None:
+    room.ready()
     (room.project / "specs" / "007-antiga").mkdir(parents=True)
-    arguments = {"project_path": str(room.project), "idea": "Listar os runs, até os já concluídos!"}
-    data = room.call("start_discovery", arguments)["data"]
-    assert data["feature"] == "008-listar-os-runs-ate-os"
+    goal = "Listar os runs, até os já concluídos!"
+    data = feature(room, goal)["data"]
+    (form,) = room.forms
+    assert goal in form.message and "200 caracteres" in form.message
+    fields = form.requested_schema["properties"]
+    assert fields["objetivo"]["default"] == goal and fields["objetivo"]["maxLength"] == 200
+    assert fields["confirmar"]["default"] is False
+    assert (data["feature"], data["goal"], data["next_step"]) == ("008-listar-os-runs-ate-os", goal, "plan")
     assert data["folder"].endswith("specs/008-listar-os-runs-ate-os")
     assert data["harnesses"][0]["models"] == ["opus"]
-    assert data["access_version"] == 3 and data["last_approved_team"] is None
+    assert data["access_version"] == 3 and data["last_team"] is None and data["commands_proposal"] is None
+    assert data["speckit_env"] == room.setup.speckit_env() and "skill" not in data
+    run = room.registry.get_run(data["run_id"])
+    assert run is not None and (run.goal, run.base_branch, run.project_id) == (goal, "main", room.project_id)
 
 
-def test_discovery_records_the_project_the_goal_and_the_base(room: Room) -> None:
-    arguments = {"project_path": str(room.project), "idea": "listar os runs"}
-    run = room.registry.get_run(room.call("start_discovery", arguments)["data"]["run_id"])
+def test_the_goal_the_person_writes_in_the_form_is_the_one_that_counts(room: Room) -> None:
+    room.ready()
+    data = feature(room, "listar runs", accept(objetivo="  Listar só os runs entregues  ", confirmar=True))["data"]
+    assert data["goal"] == "Listar só os runs entregues" and data["feature"] == "001-listar-so-os-runs-entregues"
+    again = feature(room, "outra coisa", accept(objetivo="Listar os runs entregues e cancelados", confirmar=True))
+    assert again["data"]["run_id"] == data["run_id"] and again["data"]["feature"] == data["feature"]
+    run = room.registry.get_run(data["run_id"])
+    assert run is not None and run.goal == "Listar os runs entregues e cancelados"
+
+
+@pytest.mark.parametrize(
+    ("person", "code"),
+    [
+        (respond("decline"), "not_confirmed"),
+        (accept(objetivo="listar os runs"), "not_confirmed"),
+        (accept(objetivo="listar os runs", confirmar=False), "not_confirmed"),
+        (accept(objetivo="x" * 201, confirmar=True), "not_confirmed"),  # o próprio form recusa
+        (accept(objetivo="duas\nlinhas", confirmar=True), "invalid_input"),
+        (accept(objetivo="  ", confirmar=True), "not_confirmed"),
+        (None, "form_unavailable"),
+    ],
+)
+def test_without_a_confirmed_goal_nothing_is_created(room: Room, person: Person | None, code: str) -> None:
+    room.ready()
+    assert feature(room, "listar os runs", person)["error"]["code"] == code
+    assert room.registry.draft_of(room.project_id) is None
+
+
+@pytest.mark.parametrize("goal", ["x" * 201, "duas\nlinhas", "ab"])
+def test_a_goal_that_is_not_one_short_sentence_never_reaches_the_form(room: Room, goal: str) -> None:
+    room.ready()
+    assert feature(room, goal)["error"]["code"] == "invalid_input"
+    assert room.forms == []
+
+
+def test_start_feature_before_the_constitution_is_out_of_order(room: Room) -> None:
+    error = feature(room)["error"]
+    assert (error["code"], error["next_step"]) == ("wrong_state", "adopt_spec_kit")
+    commit(room.project, {FACTORY_PRESET: "preset\n", CONSTITUTION_PATH: GOOD})
+    room.setup.mapped.append((room.registry.save_project(room.workspace.main, SHA).project_id, "x"))
+    assert feature(room)["error"]["next_step"] == "sign_constitution"
+    assert room.forms == [] and room.registry.active_run() is None
+
+
+def test_start_feature_records_the_project_where_it_is_now(room: Room) -> None:
+    room.ready()
+    run = room.registry.get_run(feature(room)["data"]["run_id"])
     project = room.registry.find_project(room.workspace.main, SHA)
-    assert run is not None and project is not None
-    assert (run.project_id, run.goal, run.base_branch) == (project.project_id, "listar os runs", "main")
-
+    assert run is not None and project is not None and run.project_id == project.project_id
     room.project.rename(room.project.with_name("movido"))
-    room.setup.project = room.workspace.main = room.workspace.main.with_name("movido")
-    data = room.call("start_discovery", arguments | {"project_path": str(room.setup.project)})["data"]
+    room.project = room.setup.project = room.workspace.main = room.workspace.main.with_name("movido")
+    data = feature(room)["data"]
     moved = room.registry.get_run(data["run_id"])
-    assert moved is not None and moved.project_id == project.project_id
+    assert moved is not None and moved.project_id == project.project_id and moved.repo_path == room.workspace.main
     assert str(project.path) in data["message"] and str(room.workspace.main) in data["message"]
 
 
-def test_discovery_refuses_a_subfolder_and_leaves_nothing(room: Room) -> None:
+def test_start_feature_refuses_a_subfolder_and_leaves_nothing(room: Room) -> None:
     (room.project / "src").mkdir()
-    body = room.call("start_discovery", {"project_path": str(room.project / "src"), "idea": "listar os runs"})
+    body = feature(room, project_path=str(room.project / "src"))
     assert body["error"]["code"] == "invalid_input" and str(room.workspace.main) in body["error"]["message"]
     assert room.registry.find_project(room.workspace.main, SHA) is None
 
 
-def test_the_approved_plan_carries_the_goal_and_the_base(room: Room) -> None:
+def test_the_approved_plan_carries_the_goal_the_base_and_the_constitution(room: Room) -> None:
     run_id = room.draft()
     assert room.call("confirm_plan", {"run_id": run_id}, accept(**APPROVED))["ok"]
     run = room.registry.get_run(run_id)
     assert run is not None and run.plan is not None
     assert (run.plan.goal, run.plan.base_branch) == ("listar os runs", "main")
+    assert run.plan.constitution_sha256 == hashlib.sha256(GOOD).hexdigest()
+    assert run.plan.commands == ProjectCommands(None, (), (), ()) and run.plan.risks == ()
 
 
-def test_discovery_names_the_skill_and_hands_over_no_text(room: Room) -> None:
-    arguments = {"project_path": str(room.project), "idea": "listar os runs"}
-    data = room.call("start_discovery", arguments)["data"]
-    assert data["skill"] == "agentic-factory:discovery" and "guide" not in data
-    assert data["project_ready"] is False and "adopt_spec_kit" in data["message"]
-    commit(room.project, {FACTORY_PRESET: "preset\n"})
-    data = room.call("start_discovery", arguments)["data"]
-    assert data["project_ready"] is True and data["message"] is None
-
-
-def test_discovery_needs_no_skill_file_on_disk(room: Room) -> None:
-    assert not (room.home.parent / "assets" / "team-factory").exists()
-    assert room.call("start_discovery", {"project_path": str(room.project), "idea": "listar os runs"})["ok"]
-
-
-def test_instructions_send_the_person_to_install_when_the_skill_is_off(room: Room) -> None:
+def test_instructions_name_the_feature_path_and_the_install_command(room: Room) -> None:
     async def read() -> tuple[str, str]:
         async with Client(room.server) as client:
             tools = (await client.list_tools()).tools
-            docstring = next(tool.description or "" for tool in tools if tool.name == "start_discovery")
+            docstring = next(tool.description or "" for tool in tools if tool.name == "start_feature")
             return client.instructions or "", docstring
 
     instructions, docstring = anyio.run(read)
-    for text in (instructions, docstring):
-        assert "Consertar" in text and "guide" not in text
-    assert INSTALL_COMMAND in instructions
-    assert "skill indicada em skill" in instructions and "Não improvise o roteiro" in instructions
+    assert INSTALL_COMMAND in instructions and "Consertar" in instructions and "Não improvise o roteiro" in instructions
     assert "project_status" in instructions and "next_step" in instructions
+    for name in ("start_feature", "check_plan", "review_spec", "confirm_plan"):
+        assert name in instructions
+    assert "start_discovery" not in instructions and "skill de skill" not in instructions
     assert "SPECKIT_PYTHON_EXECUTABLE=/opt/factory/tools/specify/1.4.9/env/specify-cli/bin/python" in instructions
-    assert "skill de skill" in docstring and "sem improvisar o roteiro" in docstring
+    assert "200 caracteres" in docstring and "folder" in docstring
 
 
-def test_discovery_waits_for_the_active_run_and_then_reuses_its_team(room: Room) -> None:
+def test_start_feature_waits_for_the_active_run_and_then_proposes_its_team_and_commands(room: Room) -> None:
     run_id = room.building()
-    arguments = {"project_path": str(room.project), "idea": "outra ideia"}
-    assert room.call("start_discovery", arguments)["error"]["code"] == "wrong_state"
+    error = feature(room, "outra ideia")["error"]
+    assert (error["code"], error["next_step"]) == ("wrong_state", "building")
     assert room.call("control_run", {"run_id": run_id, "action": "cancel"}, accept(encerrar=True))["ok"]
     room.executor.transition(room.lease, RunState.BUILDING, RunEvent.CANCEL_CONFIRMED, RunState.CANCELLED, None)
-    team = room.call("start_discovery", arguments)["data"]["last_approved_team"]
-    assert team["stages"]["developer-factory"]["model"] == "opus"
+    data = feature(room, "outra ideia")["data"]
+    assert data["last_team"]["stages"]["developer-factory"]["model"] == "opus"
+    assert data["commands_proposal"] == {"install": None, "test": [], "checks": [], "programs": []}
 
 
 # --------------------------------------------------------------------------- consultar
@@ -834,6 +972,7 @@ SERVER = """
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from factory.git import GitWorkspace
 from factory.mcp_server import desk, serve_person
 from factory.registry import open_person_registry
 
@@ -846,10 +985,20 @@ class Launcher:
 
 class Setup:
     def speckit_env(self): return {"SPECKIT_PYTHON_EXECUTABLE": "/x/python"}
+    def project_map(self, project_id, base_sha): return object()
+
+class Packages:
+    def limits(self, commands, files): return ()
+
+class Workspace(GitWorkspace):
+    def locate_project(self, path): return path, "a" * 40
 
 desk.check_feature = lambda folder, harnesses: ()
 home, assets = Path(sys.argv[1]), Path(sys.argv[2])
-serve_person(home, assets, open_person_registry(home, Clock()), Launcher(), {}, None, None, Setup(), None, Clock())
+serve_person(
+    home, assets, open_person_registry(home, Clock()), Launcher(), {}, None, None, Setup(), Workspace(), Clock(),
+    Packages(), None,
+)
 """
 
 

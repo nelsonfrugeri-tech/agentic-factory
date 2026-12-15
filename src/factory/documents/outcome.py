@@ -14,7 +14,12 @@ gravada pelo harness e classifica:
 O sinal de ambiente só encaminha à pessoa; ele nunca absolve, porque um teste pode imprimir o mesmo texto.
 
 Prova de que rodou (B-19): cada registro casa com um comando da conversa gravada que é só o gravador, sem operador de
-shell, com o trecho depois de `--` igual ao confirmado, e cuja saída traz o mesmo `attempt` e `exit_code`.
+shell, com o trecho depois de `--` igual ao confirmado, e cuja saída traz o mesmo `attempt` e `exit_code`. O começo do
+comando é exatamente o que o código mandou: `/usr/bin/python3 -I <caminho absoluto do gravador da factory>`. Outro
+interpretador, ou um arquivo com o mesmo nome em outra pasta, não prova nada.
+
+O interpretador é o `python3` da Apple: existe em todo Mac com as ferramentas de linha de comando, que a instalação já
+exige para o git, e fica fora das pastas que a proteção dos agentes não deixa ler. O gravador roda nele (3.9 ou mais).
 """
 
 from __future__ import annotations
@@ -30,6 +35,9 @@ from typing import Final
 from factory.contracts import Decision, EvidenceRecord, Limit, LimitKind, Scenario, ScenarioStatus, ShellRun
 
 RECORDER: Final = "record_scenario.py"
+RECORDER_PYTHON: Final = "/usr/bin/python3"
+# -I: o Python ignora PYTHONPATH, PYTHONSTARTUP e o site da pessoa. O gravador acha o _common.py ao lado dele sozinho.
+RECORDER_FLAGS: Final = ("-I",)
 # O começo de cada linha é o que o Go, o sandbox do macOS e a rede da proteção escrevem. Minúsculas.
 SIGNALS: Final[tuple[tuple[str, LimitKind], ...]] = (
     ("operation not permitted", LimitKind.LOCAL_PORT),
@@ -120,13 +128,26 @@ def environment_signal(text: str) -> tuple[str, LimitKind] | None:
     return None
 
 
-def recorder_calls(runs: Sequence[ShellRun]) -> list[RecorderCall]:
-    """Só o que o harness gravou como comando rodado, e só chamada limpa do gravador. O resto não prova nada."""
+def recorder_prefix(recorder: Path) -> tuple[str, ...]:
+    """O começo de toda linha do gravador: interpretador e gravador, pelo caminho exato."""
+    if not recorder.is_absolute():
+        raise ValueError(f"o gravador precisa de caminho absoluto: {recorder}")
+    return (RECORDER_PYTHON, *RECORDER_FLAGS, str(recorder))
+
+
+def recorder_line(recorder: Path, scenario_id: str, out_dir: str, command: Sequence[str]) -> str:
+    """A linha pronta que o agente copia. É a mesma forma que `recorder_calls` aceita como prova."""
+    return shlex.join([*recorder_prefix(recorder), "--id", scenario_id, "--out-dir", out_dir, "--", *command])
+
+
+def recorder_calls(runs: Sequence[ShellRun], recorder: Path) -> list[RecorderCall]:
+    """Só o que o harness gravou como comando rodado, e só chamada limpa do gravador da factory. O resto não prova."""
+    prefix = recorder_prefix(recorder)
     calls = []
     for run in runs:
         if run.failed:
             continue
-        asked = _parse(run.command)
+        asked = _parse(run.command, prefix)
         answer = _answer(run.output)
         if asked is not None and answer is not None:
             calls.append(RecorderCall(asked[0], asked[1], *answer))
@@ -179,17 +200,16 @@ def _attempt_of(path: str) -> int:
     return int(path.rsplit("attempt-", 1)[1].removesuffix(".json"))
 
 
-def _parse(command: str) -> tuple[str, tuple[str, ...]] | None:
+def _parse(command: str, prefix: tuple[str, ...]) -> tuple[str, tuple[str, ...]] | None:
     if not _plain(command):
         return None
     try:
         tokens = shlex.split(command)
     except ValueError:
         return None
-    start = 1 if tokens and Path(tokens[0]).name.startswith("python") else 0
-    if len(tokens) <= start or Path(tokens[start]).name != RECORDER or "--" not in tokens[start:]:
+    if tuple(tokens[: len(prefix)]) != prefix or "--" not in tokens[len(prefix) :]:
         return None
-    rest = tokens[start + 1 :]
+    rest = tokens[len(prefix) :]
     split = rest.index("--")
     options, argv = rest[:split], tuple(rest[split + 1 :])
     found: dict[str, str] = {}

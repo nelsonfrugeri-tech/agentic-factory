@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import os
 import re
 import secrets
 import shutil
 import uuid
+from collections.abc import Callable
 from http.client import HTTPException
 from pathlib import Path
 from typing import Final
@@ -18,7 +20,7 @@ import yaml
 from factory.contracts import PermanentError
 from factory.setup.commands import run
 from factory.setup.files import private_dir, sha256, write
-from factory.setup.state import State, record
+from factory.setup.state import State, load_state, record
 
 ENV_NAME = "secrets/langfuse.env"
 LANGFUSE_URL: Final = "http://127.0.0.1:3000"  # a porta que o compose.yaml abre, só neste Mac
@@ -38,6 +40,11 @@ def langfuse_env(home: Path) -> Path:
 
 def start_command(home: Path, assets: Path) -> str:
     return f'docker compose --env-file "{langfuse_env(home)}" -f "{_compose(assets)}" up -d'
+
+
+def start_argv(home: Path, assets: Path) -> tuple[str, ...]:
+    """O mesmo comando, sem shell: a conversa o roda pelo terminal dela, e a pessoa vê a permissão."""
+    return ("docker", "compose", "--env-file", str(langfuse_env(home)), "-f", str(_compose(assets)), "up", "-d")
 
 
 def delete_command(assets: Path) -> str:
@@ -112,7 +119,7 @@ def new_secrets(assets: Path) -> bytes:
 
 
 def write_secrets(home: Path, assets: Path, state: State) -> None:
-    """Prepara o histórico. Quem o oferece é a conversa, e não a instalação: nada daqui chama esta função ainda.
+    """Prepara o histórico. Quem o oferece é a conversa (enable_history), e não a instalação.
 
     O hash vem antes do arquivo: uma parada no meio não faz a factory tomar as senhas por editadas.
     """
@@ -129,3 +136,39 @@ def _secret(key: str) -> str:
     if key == "LANGFUSE_SECRET_KEY":
         return f"sk-lf-{uuid.uuid4()}"
     return secrets.token_hex(32)
+
+
+class LocalHistory:
+    """O que enable_history usa. Liga nada: só grava as senhas e devolve o comando que a conversa roda."""
+
+    def __init__(self, home: Path, assets: Path, learned: Callable[[Path], None]) -> None:
+        self._home = home
+        self._assets = assets
+        self._learned = learned  # o redator da conversa passa a esconder as senhas novas
+
+    def docker(self) -> bool:
+        return shutil.which("docker") is not None
+
+    def has_secrets(self) -> bool:
+        return os.path.lexists(langfuse_env(self._home))
+
+    def write_secrets(self) -> None:
+        state = load_state(self._home)
+        if state is None:
+            raise PermanentError("A instalação da factory está incompleta. Rode o instalador e escolha Consertar.")
+        write_secrets(self._home, self._assets, state)
+        self._learned(langfuse_env(self._home))
+
+    def start_argv(self) -> tuple[str, ...]:
+        return start_argv(self._home, self._assets)
+
+    def status(self) -> str:
+        if not langfuse_running():
+            return "starting"
+        accepted = keys_accepted(self._home)
+        if accepted is None:
+            return "starting"
+        return "on" if accepted else "keys_rejected"
+
+    def ways_out(self) -> str:
+        return ways_out(self._home, self._assets)

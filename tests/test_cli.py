@@ -205,7 +205,8 @@ def test_person_server_speaks_only_the_protocol_on_stdout(factory_home: Path) ->
     replies = [json.loads(line) for line in done.stdout.splitlines()]
     assert [reply["id"] for reply in replies] == [1, 2, 3]
     names = {tool["name"] for tool in replies[1]["result"]["tools"]}
-    assert {"confirm_plan", "decide", "start_discovery"} <= names
+    assert {"confirm_plan", "decide", "start_feature", "review_spec", "enable_history"} <= names
+    assert "start_discovery" not in names
     assert replies[2]["result"]["structuredContent"]["error"]["code"] == "not_found"
 
 

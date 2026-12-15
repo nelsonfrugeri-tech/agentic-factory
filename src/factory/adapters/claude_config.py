@@ -80,8 +80,6 @@ FACTORY_ITEMS: Final = (
     "setup",
     "claude-plugin",
     "runs",
-    "deliveries",
-    "mirrors",
     "maps",  # o mapa de cada projeto (setup/study.py): nenhum agente escreve nele
     "factory.db",
     "factory.db-wal",

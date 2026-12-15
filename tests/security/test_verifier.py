@@ -34,6 +34,7 @@ from factory.contracts import (
     VerdictStatus,
     VerificationContext,
 )
+from factory.documents.outcome import recorder_prefix
 from factory.security import report_dir
 from factory.security.scan import MAX_FINDINGS
 from factory.security.verifier import decide, verdict_sha256
@@ -399,7 +400,7 @@ def record_attempt(ctx: VerificationContext, code: int = 3, scenario: str = "S-0
     """Roda o gravador de verdade e guarda o que a conversa gravada mostraria (B-19)."""
     script = f"import sys; print({text!r}); sys.exit({code})"
     out = ctx.work_dir / ".factory-out"
-    command = [sys.executable, str(RECORDER), "--id", scenario, "--out-dir", str(out), "--sha", ctx.shas.head]
+    command = [*recorder_prefix(RECORDER), "--id", scenario, "--out-dir", str(out), "--sha", ctx.shas.head]
     command += ["--cwd", str(ctx.work_dir), "--", sys.executable, "-c", script]
     done = subprocess.run(command, check=True, capture_output=True, text=True)
     saved = conversation_file(ctx)

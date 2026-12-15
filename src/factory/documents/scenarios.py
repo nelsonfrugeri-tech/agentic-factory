@@ -22,7 +22,7 @@ _CRITERION = re.compile(r"^AC-\d+$")
 
 def load_scenarios(path: Path) -> tuple[Scenario, ...]:
     name = path.name
-    text = read_text(path, "o plano aprovado precisa de `scenarios.json`; peça à discovery para gerá-lo.")
+    text = read_text(path, "o plano aprovado precisa de `scenarios.json`; peça ao architect-factory para gerá-lo.")
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:

@@ -92,7 +92,7 @@ Acessos herdados: padrão da factory, versão 3. Aqui aparece só o que vai alé
 Acessos extras: nenhum.
    ```
 
-   - `access.inherits` uses the access version that `start_discovery` reported, in the form `factory-defaults@N`. Never
+   - `access.inherits` uses the access version that `start_feature` reported, in the form `factory-defaults@N`. Never
      copy a version from an old file or from the example above. If none was given, stop and say so.
    - Take harness, model and effort only from the available list given to you. Never write `session`. If nothing is
      available, stop and tell the person.

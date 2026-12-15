@@ -1,5 +1,7 @@
 """O trabalho por trás das tools da pessoa, sem nada de MCP."""
 
+import hashlib
+import json
 import logging
 import os
 import re
@@ -8,7 +10,7 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 import yaml
 
@@ -24,25 +26,100 @@ from factory.contracts import (
     Harness,
     HarnessInfo,
     History,
+    InboxKind,
     InvalidContractError,
+    Limit,
+    NextStep,
     Orca,
+    Packages,
     PendingDecision,
     PermanentError,
     PersonRegistry,
     PlanSnapshot,
+    ProjectCommands,
     ProjectSetup,
+    ProjectStage,
+    ProjectStatus,
     Run,
     RunState,
+    StaleShaError,
+    StepStatus,
     TeamBuild,
     Workspace,
 )
-from factory.documents import check_feature, load_team_build, plan_snapshot
+from factory.documents import (
+    check_feature,
+    feature_files,
+    load_assumed_risks,
+    load_commands,
+    load_team_build,
+    plan_snapshot,
+    program_limits,
+)
+from factory.documents import critique as critiques
 from factory.mcp_server.envelope import ToolFailure, wrong_state
-from factory.mcp_server.stage import NOT_CODE, Facts, running
+from factory.mcp_server.stage import NOT_CODE, Facts, project_status, running
 
 PROBE_CACHE_MS: Final = 60_000
-PLAN_FILES: Final = ("spec.md", "plan.md", "tasks.md", "team-build.md", "scenarios.json")
+NO_COMMANDS: Final = ProjectCommands(None, (), (), ())
 _LOG: Final = logging.getLogger(__name__)
+WHY: Final = {
+    NextStep.START_GIT: "Esta pasta ainda não tem Git com um primeiro commit.",
+    NextStep.PICK_BRANCH: "O projeto não está em uma branch (HEAD solto). Volte para uma branch e peça de novo.",
+    NextStep.ADOPT_SPEC_KIT: "O spec-kit da factory ainda não está em commit na branch atual.",
+    NextStep.STUDY: "O projeto tem código e ainda não foi estudado.",
+    NextStep.WRITE_CONSTITUTION: "A constitution em commit ainda não existe ou é só o modelo.",
+    NextStep.COMMIT_CONSTITUTION: "A constitution da pasta é diferente da que está em commit: falta o commit dela.",
+    NextStep.SIGN_CONSTITUTION: "A constitution em commit espera a aprovação da pessoa.",
+    NextStep.NEW_FEATURE: "A constitution já está aprovada.",
+    NextStep.PLAN: "A constitution já está aprovada, e há um plano em rascunho.",
+    NextStep.BUILDING: "Há um trabalho em andamento neste projeto.",
+    NextStep.REVIEW_SPEC: "A spec ainda não tem a crítica do advisor-factory sobre estes mesmos arquivos.",
+}
+
+
+def wrong(status: ProjectStatus) -> ToolFailure:
+    """Fora de ordem: sem form e sem mudança, com o passo certo para a skill seguir."""
+    text = f"Não dá para fazer isto agora. {WHY[status.next_step]}"
+    return ToolFailure(ErrorCode.WRONG_STATE, text, next_step=status.next_step)
+
+
+class HistorySetup(Protocol):
+    """O Langfuse deste Mac, oferecido pela conversa depois da primeira entrega. Nada aqui apaga histórico."""
+
+    def docker(self) -> bool: ...
+
+    def has_secrets(self) -> bool: ...
+
+    def write_secrets(self) -> None:
+        """Grava senhas novas, só para esta conta, e o redator da factory passa a escondê-las."""
+        ...
+
+    def start_argv(self) -> tuple[str, ...]: ...
+
+    def status(self) -> str:
+        """on, starting ou keys_rejected."""
+        ...
+
+    def ways_out(self) -> str: ...
+
+
+@dataclass(frozen=True, slots=True)
+class CritiqueState:
+    key: str  # files_sha256 da cópia criticada
+    status: critiques.Status
+    result: critiques.Result | None
+    file: Path
+
+
+@dataclass(frozen=True, slots=True)
+class PlanCheck:
+    """O que check_plan mostra. commands e risks None: o plano ainda tem problema nessa parte."""
+
+    problems: tuple[str, ...]
+    commands: ProjectCommands | None
+    risks: tuple[Any, ...] | None
+    limits: tuple[Limit, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +131,8 @@ class PlanSubject:
     snapshot: PlanSnapshot
     team: TeamBuild
     decision: PendingDecision
+    critique: critiques.Result
+    limits: tuple[Limit, ...]
 
 
 @dataclass(slots=True)
@@ -68,6 +147,8 @@ class Desk:
     setup: ProjectSetup
     workspace: Workspace
     clock: Clock
+    packages: Packages
+    history_setup: HistorySetup
     _probed: tuple[int, tuple[HarnessInfo, ...]] | None = field(default=None, init=False)
 
     # ----------------------------------------------------------------------- executor
@@ -76,9 +157,10 @@ class Desk:
         """Religa o executor que morreu."""
         try:
             run = self.registry.active_run()
-            if run is None and run_id is not None:  # plano confirmado que nenhum executor leu ainda
+            if run is None and run_id is not None:  # plano confirmado, ou crítica pedida, que nenhum executor leu
                 named = self.registry.get_run(run_id)
-                run = named if named and named.state is RunState.DRAFT and named.plan else None
+                draft = named is not None and named.state is RunState.DRAFT
+                run = named if draft and named and (named.plan or self._critique_pending(named.run_id)) else None
         except FactoryError as error:
             _LOG.warning("não foi possível consultar o run: %s", error)
             return
@@ -179,7 +261,7 @@ class Desk:
     def write_private(self, path: Path, content: bytes) -> None:
         _write_private(path, content)
 
-    # ----------------------------------------------------------------------- discovery
+    # ----------------------------------------------------------------------- feature
 
     def next_feature(self, project: Path, idea: str) -> str:
         """NNN-nome, com o número seguinte ao maior que já existe em specs/."""
@@ -215,6 +297,17 @@ class Desk:
             raise ToolFailure(ErrorCode.WRONG_STATE, text)
         return run
 
+    def developing(self, run_id: str) -> tuple[Run, Facts]:
+        """O rascunho de um projeto em `development`: constitution aprovada, em commit e igual à da pasta."""
+        run = self.draft(run_id)
+        facts = self.facts(run.repo_path)[2]
+        status = project_status(facts)
+        if status.stage is not ProjectStage.DEVELOPMENT or status.uncommitted or facts.base_sha is None:
+            raise wrong(status)
+        if facts.run is not None:
+            raise wrong(status)
+        return run, facts
+
     def plan_problems(self, folder: Path) -> tuple[str, ...]:
         problems = check_feature(folder, self.harness_infos())
         if problems:
@@ -224,9 +317,78 @@ class Desk:
             return ()
         return (f"team-build.md: access.inherits usa a versão {chosen}; troque por factory-defaults@{current}.",)
 
+    def plan_check(self, run: Run, facts: Facts) -> PlanCheck:
+        """Problemas, comandos, riscos e o que não será verificado neste Mac (B-09, B-18, B-21)."""
+        folder = self.feature_folder(run)
+        problems = self.plan_problems(folder)
+        try:
+            text = (folder / "plan.md").read_text(encoding="utf-8")
+            commands = load_commands(text)
+            risks: tuple[Any, ...] | None = load_assumed_risks(text)
+        except OSError, UnicodeDecodeError, InvalidContractError:
+            return PlanCheck(problems or ("plan.md: não foi possível ler os comandos e os riscos.",), None, None, ())
+        return PlanCheck(problems, commands, risks, self.limits(run.repo_path, facts.base_sha or "", commands))
+
+    def limits(self, root: Path, sha: str, commands: ProjectCommands) -> tuple[Limit, ...]:
+        files = list(self.workspace.files_at(root, sha)) if sha else []
+        found = [*self.packages.limits(commands, files), *program_limits(commands, reachable=(self.home / "tools",))]
+        return tuple(dict.fromkeys(found))
+
+    # ----------------------------------------------------------------------- crítica da spec (B-13)
+
+    def critique(self, run: Run) -> CritiqueState:
+        """A crítica dos arquivos como estão agora. Sem pedido ou sem resultado, pede ao executor."""
+        hashes = _hashes(self.feature_folder(run))
+        key = critiques.files_key(hashes)
+        place = critiques.folder_of(self.home / "runs" / run.run_id, key)
+        result = critiques.load_result(place / critiques.RESULT)
+        if result is not None and result.files_sha256 == key and result.status is critiques.Status.DONE:
+            return CritiqueState(key, result.status, result, place / critiques.RESULT)
+        if result is not None or critiques.asked_key(place) != key:  # nunca pedida, ou falhou: pede de novo
+            self._ask_critique(run, place, key)
+            self.start(run.run_id)
+            return CritiqueState(key, critiques.Status.STARTED, result, place / critiques.RESULT)
+        self.start(run.run_id)
+        step = critiques.STEP_PREFIX + key[: critiques.KEY_LENGTH]
+        attempt, live = critiques.request_no(place), (StepStatus.PENDING, StepStatus.RUNNING, StepStatus.COLLECTING)
+        working = any(
+            (item.item, item.attempt) == (step, attempt) and item.status in live
+            for item in self.registry.steps(run.run_id)
+        )
+        status = critiques.Status.RUNNING if working else critiques.Status.STARTED
+        return CritiqueState(key, status, None, place / critiques.RESULT)
+
+    def finished_critique(self, run: Run, files_sha256: Mapping[str, str]) -> critiques.Result | None:
+        """A crítica pronta desta mesma cópia. None: falta pedir, esperar ou pedir de novo."""
+        key = critiques.files_key(files_sha256)
+        place = critiques.folder_of(self.home / "runs" / run.run_id, key)
+        result = critiques.load_result(place / critiques.RESULT)
+        done = result is not None and result.files_sha256 == key and result.status is critiques.Status.DONE
+        return result if done else None
+
+    def _ask_critique(self, run: Run, place: Path, key: str) -> None:
+        """Cada pedido tem um número: o executor abre uma etapa nova por pedido, e não relê a resposta antiga."""
+        number = critiques.request_no(place) + 1 if (place / critiques.ASKED).exists() else 1
+        (place / critiques.RESULT).unlink(missing_ok=True)
+        (place / critiques.ASKED).unlink(missing_ok=True)
+        _copy_private(self.feature_folder(run), place / critiques.FILES)
+        if critiques.files_key(_hashes(place / critiques.FILES)) != key:
+            raise StaleShaError("os documentos mudaram durante a cópia")
+        _write_private(place / critiques.ASKED, json.dumps({"files_sha256": key, "request": number}).encode())
+        with wrong_state():
+            self.registry.post(run.run_id, InboxKind.SPEC_REVIEW, {"files_sha256": key})
+
+    def _critique_pending(self, run_id: str) -> bool:
+        for place in (self.home / "runs" / run_id / "critique").glob("*"):
+            if critiques.asked_key(place) is not None and not (place / critiques.RESULT).exists():
+                return True
+        return False
+
+    # ----------------------------------------------------------------------- aprovação
+
     def plan_subject(self, run_id: str) -> PlanSubject:
         """Congela os arquivos e abre a decisão sobre a cópia. Assim, o que é mostrado é o que é aprovado."""
-        run = self.draft(run_id)
+        run, facts = self.developing(run_id)
         folder = self.feature_folder(run)
         if problems := self.plan_problems(folder):
             text = "O plano ainda não pode ser aprovado:\n- " + "\n- ".join(problems)
@@ -234,20 +396,35 @@ class Desk:
         revision = run.plan.revision + 1 if run.plan else 1
         frozen = self.frozen(run_id, revision)
         _copy_private(folder, frozen)
-        snapshot = replace(plan_snapshot(frozen, revision, Gates()), goal=run.goal, base_branch=run.base_branch)
+        snapshot = plan_snapshot(frozen, revision, Gates())
+        found = self.finished_critique(run, snapshot.files_sha256)
+        if found is None:
+            raise wrong(replace(project_status(facts), next_step=NextStep.REVIEW_SPEC))
+        approved = facts.project.constitution_sha256 if facts.project else None
+        snapshot = replace(snapshot, goal=run.goal, base_branch=run.base_branch, constitution_sha256=approved)
+        limits = self.limits(run.repo_path, facts.base_sha or "", snapshot.commands or NO_COMMANDS)
         with wrong_state():
             decision = self.registry.open_plan_decision(run_id, snapshot)
-        return PlanSubject(run, folder, snapshot, load_team_build(frozen / "team-build.md"), decision)
+        team = load_team_build(frozen / "team-build.md")
+        return PlanSubject(run, folder, snapshot, team, decision, found, limits)
 
     def plan_changed(self, subject: PlanSubject) -> bool:
         now = plan_snapshot(subject.folder, subject.snapshot.revision, Gates())
         return now.files_sha256 != subject.snapshot.files_sha256
 
 
+def _hashes(folder: Path) -> dict[str, str]:
+    try:
+        return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in feature_files(folder).items()}
+    except OSError as error:
+        raise InvalidContractError(f"não foi possível ler os arquivos da feature: {error}") from error
+
+
 def _copy_private(source: Path, target: Path) -> None:
-    for name in PLAN_FILES:
+    """Todos os arquivos da feature, também os opcionais do spec-kit: o que a pessoa leu é o que fica congelado."""
+    for name, path in feature_files(source).items():
         try:
-            content = (source / name).read_bytes()
+            content = path.read_bytes()
         except OSError as error:
             raise InvalidContractError(f"{name}: não foi possível ler o arquivo") from error
         _write_private(target / name, content)

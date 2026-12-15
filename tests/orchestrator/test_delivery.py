@@ -307,7 +307,7 @@ def test_caminho_protegido_e_dependencia_ruim_param_na_pessoa(make: Make, act: s
 
 
 def test_os_caminhos_protegidos_sao_da_factory_e_nao_do_projeto(make: Make) -> None:
-    """O `factory.yml` deste mundo não protege nada."""
+    """O projeto não acrescenta nem tira caminho protegido: a lista é da factory."""
     assert PROTECTED_PATHS == (".github/**", ".specify/**", ".claude/**", ".mcp.json", "AGENTS.md", "CLAUDE.md")
     world = make(script={"developer-factory": ["protected"]})
     world.execute()

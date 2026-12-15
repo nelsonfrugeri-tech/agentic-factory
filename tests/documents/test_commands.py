@@ -8,7 +8,6 @@ import pytest
 
 from factory.contracts import InvalidContractError, LimitKind, ScenarioKind
 from factory.documents import command_scenarios, load_commands, program_limits
-from factory.documents.commands import recorder_python
 
 HEAD = "# Plano\n\n## Ambiente e verificação\n\n"
 TABLE = "| Uso | Comando | Precisa de |\n|---|---|---|\n"
@@ -107,17 +106,3 @@ def test_a_program_missing_or_out_of_reach_of_the_agents_is_a_program_limit(tmp_
     system = {"make": "/usr/bin/make"}.get  # o agente acha o do sistema, que vem depois no PATH dele
     again = program_limits(found, reachable=(tools,), which=places.get, home=tmp_path / "home", system=system)
     assert [item.detail for item in again] == [missing.detail]
-
-
-@pytest.mark.parametrize(("code", "chosen"), [(0, "novo"), (1, None)])
-def test_the_recorder_gets_a_python_that_runs_it_or_the_plain_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, chosen: str | None
-) -> None:
-    """O `python3` do sistema do Mac é 3.9, e o gravador não roda nele: sem um 3.11 ao alcance, o registro não sai."""
-    fake = tmp_path / "novo"
-    fake.write_text(f"#!/bin/sh\nexit {code}\n")
-    fake.chmod(0o755)
-    monkeypatch.setattr("factory.documents.commands.shutil.which", lambda name, path=None: None)
-    monkeypatch.setattr("factory.documents.commands.PYTHON_PLACES", (str(fake),))
-    found = recorder_python.__wrapped__()  # sem o cache do processo
-    assert found == (str(fake) if chosen else "python3")

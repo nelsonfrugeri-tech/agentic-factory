@@ -37,8 +37,7 @@ from factory.contracts import (
     VerdictRecord,
     VerificationContext,
 )
-from factory.documents.commands import recorder_python
-from factory.documents.outcome import Outcome, recorder_calls
+from factory.documents.outcome import RECORDER, Outcome, recorder_calls, recorder_line
 from factory.documents.outcome import decide as decide_outcomes
 from factory.verify.evidence import (
     OUT_DIR,
@@ -97,7 +96,7 @@ class TestVerifier:
 
     @property
     def recorder(self) -> Path:
-        return self._assets / "team-factory" / "skills" / SKILL / "scripts" / "record_scenario.py"
+        return self._assets / "team-factory" / "skills" / SKILL / "scripts" / RECORDER
 
     def next_tasks(self, ctx: VerificationContext, done: Sequence[AgentOutcome]) -> NextTasks:
         step_id = step_id_of(ctx, StepName.TEST)
@@ -151,17 +150,7 @@ class TestVerifier:
         )
 
     def line(self, scenario: Scenario) -> str:
-        argv = [
-            recorder_python(),
-            str(self.recorder),
-            "--id",
-            scenario.id,
-            "--out-dir",
-            OUT_DIR,
-            "--",
-            *scenario.command,
-        ]
-        return f"`{shlex.join(argv)}`"
+        return f"`{recorder_line(self.recorder, scenario.id, OUT_DIR, scenario.command)}`"
 
     def collect(self, ctx: VerificationContext, done: Sequence[AgentOutcome]) -> VerdictRecord:
         step_id = step_id_of(ctx, StepName.TEST)
@@ -172,7 +161,7 @@ class TestVerifier:
             outcome = pick_outcome(step_id, done)
             copy_evidence(ctx.work_dir, copy)
             self._check_worktree(ctx)
-            calls = recorder_calls(outcome.shell_runs)
+            calls = recorder_calls(outcome.shell_runs, self.recorder)
             checked = check_report(ctx, copy, base, self._redactor, calls)
             commands = tuple(self._command(ctx, copy, base, s, calls) for s in ctx.commands)
             risks = self._risks(ctx, copy)

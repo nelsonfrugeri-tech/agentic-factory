@@ -1,7 +1,7 @@
 # agentic-factory
 
 Fábrica de software com agentes de IA. Leia antes de mudar: `docs/contracts.md`, `docs/decisions.md`,
-`src/factory/contracts.py` e `specs/002-primeiro-ciclo/`.
+`src/factory/contracts.py` e `specs/004-builder-e-architect/`, que substitui em parte as specs 001 a 003.
 
 ## Comandos
 

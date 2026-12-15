@@ -10,9 +10,20 @@ from pathlib import Path
 import pytest
 
 from factory.contracts import Decision, EvidenceRecord, LimitKind, Scenario, ScenarioKind, ScenarioStatus, ShellRun
-from factory.documents.outcome import Attempt, Outcome, classify, decide, proof_problem, recorder_calls
+from factory.documents.outcome import (
+    RECORDER_PYTHON,
+    Attempt,
+    Outcome,
+    RecorderCall,
+    classify,
+    decide,
+    proof_problem,
+    recorder_line,
+)
+from factory.documents.outcome import recorder_calls as read_calls
 
 RECORDER = "/assets/team-factory/skills/acceptance-testing/scripts/record_scenario.py"
+PREFIX = f"{RECORDER_PYTHON} -I {RECORDER}"
 OUT = Path("/work/.factory-out")
 NOW = datetime(2026, 12, 14, tzinfo=UTC)
 ACTIVE = {LimitKind.LOCAL_PORT: "a proteção dos agentes não deixa abrir porta local"}
@@ -30,10 +41,14 @@ def record(attempt: int = 1, code: int | None = 0, timed_out: bool = False, spaw
 
 def run(argv: tuple[str, ...] = ("go", "test", "./..."), attempt: int = 1, code: int = 0, sid: str = "CMD-test-1",
         prefix: str = "", failed: bool = False) -> ShellRun:  # fmt: skip
-    line = shlex.join(["python3", RECORDER, "--id", sid, "--out-dir", ".factory-out", "--", *argv])
+    line = recorder_line(Path(RECORDER), sid, ".factory-out", argv)
     answer = {"record": str(OUT / sid / f"attempt-{attempt}.json"), "exit_code": code, "timed_out": False,
               "attempt": attempt}  # fmt: skip
     return ShellRun(prefix + line, json.dumps(answer), failed)
+
+
+def recorder_calls(runs: list[ShellRun]) -> list[RecorderCall]:
+    return read_calls(runs, Path(RECORDER))
 
 
 # --------------------------------------------------------------------------- classificação
@@ -118,10 +133,10 @@ def test_a_record_backed_by_the_saved_conversation_is_proof() -> None:
     [
         run(prefix="cd /tmp && "),
         run(argv=("go", "test", "./...", ">", "x")),  # já entre aspas pelo join: é só argumento, e não o confirmado
-        ShellRun("python3 " + RECORDER + " --id CMD-test-1 --out-dir .factory-out -- go test ./... | tee x", "", False),
-        ShellRun("python3 " + RECORDER + " --id CMD-test-1 --out-dir $OUT -- go test ./...", "", False),
-        ShellRun("python3 " + RECORDER + " --id CMD-test-1 --id S-01 --out-dir o -- go test ./...", "", False),
-        ShellRun("python3 " + RECORDER + " --id CMD-test-1 --out-dir o --evil 1 -- go test ./...", "", False),
+        ShellRun(f"{PREFIX} --id CMD-test-1 --out-dir .factory-out -- go test ./... | tee x", "", False),
+        ShellRun(f"{PREFIX} --id CMD-test-1 --out-dir $OUT -- go test ./...", "", False),
+        ShellRun(f"{PREFIX} --id CMD-test-1 --id S-01 --out-dir o -- go test ./...", "", False),
+        ShellRun(f"{PREFIX} --id CMD-test-1 --out-dir o --evil 1 -- go test ./...", "", False),
         run(failed=True),
     ],
 )
@@ -168,3 +183,33 @@ def test_a_record_out_of_the_evidence_folder_is_refused() -> None:
 def test_without_a_confirmed_command_only_the_run_is_checked() -> None:
     calls = recorder_calls([run(argv=("python3", "-m", "pytest"), sid="CMD-test-1")])
     assert proof_problem("CMD-test-1", None, [record(1, 0)], calls, OUT) is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "python3 -I " + RECORDER,  # o nome do interpretador, e não o caminho que o código mandou usar
+        "/opt/homebrew/bin/python3 -I " + RECORDER,
+        f"{RECORDER_PYTHON} " + RECORDER,  # sem -I: o ambiente do terminal entraria no gravador
+        f"{RECORDER_PYTHON} -I -S " + RECORDER,
+        f"{RECORDER_PYTHON} -I /tmp/x/record_scenario.py",  # gravador falso, com o mesmo nome, em outra pasta
+        f"{RECORDER_PYTHON} -I ./record_scenario.py",
+        f"{RECORDER_PYTHON} -I /assets/team-factory/skills/acceptance-testing/scripts/../scripts/record_scenario.py",
+        RECORDER,  # sem interpretador: a primeira linha do arquivo escolheria
+    ],
+)
+def test_only_the_exact_interpreter_and_recorder_of_the_factory_prove(line: str) -> None:
+    shell = ShellRun(f"{line} --id CMD-test-1 --out-dir .factory-out -- go test ./...", answer(), False)
+    assert recorder_calls([shell]) == []
+    exact = ShellRun(f"{PREFIX} --id CMD-test-1 --out-dir .factory-out -- go test ./...", answer(), False)
+    assert len(recorder_calls([exact])) == 1
+
+
+def answer() -> str:
+    return json.dumps({"record": str(OUT / "CMD-test-1" / "attempt-1.json"), "exit_code": 0, "attempt": 1})
+
+
+def test_the_line_given_to_the_agent_is_the_one_that_proves() -> None:
+    line = recorder_line(Path(RECORDER), "S-01", ".factory-out", ("go", "run", ".", "ver"))
+    assert shlex.split(line)[:3] == [RECORDER_PYTHON, "-I", RECORDER]
+    assert recorder_calls([ShellRun(line, answer(), False)])[0].argv == ("go", "run", ".", "ver")

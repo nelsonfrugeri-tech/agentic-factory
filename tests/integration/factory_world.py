@@ -15,6 +15,8 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -30,6 +32,8 @@ from factory import wiring
 from factory.adapters.claude_transcript import shell_runs
 from factory.assets import assets_dir
 from factory.contracts import (
+    CONSTITUTION_PATH,
+    FACTORY_PRESET,
     AgentFinish,
     AgentOutcome,
     AgentRole,
@@ -61,8 +65,12 @@ from factory.orchestrator import Ports, run_executor
 from factory.registry import open_agent_registry, open_executor_registry, open_person_registry
 from factory.setup import gitleaks_path
 from tests.git.git_samples import commit, git, loose_commit, picture
+from tests.mcp_server.test_person import criticize
 
 FEATURE = "003-listar-itens"
+CONSTITUTION = b"# Lista\n\n## Core Principles\n\n### Testes\nTodo comando roda pelo gravador.\n\n" + (
+    b"## Specs antigas\n\n- Spec aprovada fica.\n"
+)
 PLAN = Path(__file__).parents[1] / "documents" / "fixtures" / "feature"
 SEEN = CriterionEvidence("AC-01", None, AgentRole.DEVELOPER, ScenarioStatus.PASSED, "3 linhas", "3 linhas", None, ())
 
@@ -70,10 +78,38 @@ ADD_ONLY = "#!/usr/bin/env python3\nprint('uso: lista add')\n"
 
 
 class NoSetup:
-    """O ciclo não adota spec-kit nem faz mapa; o servidor só lê o ambiente do spec-kit para as instruções."""
+    """O ciclo não adota spec-kit nem faz mapa: o projeto já chega pronto, com o mapa feito."""
 
     def speckit_env(self) -> dict[str, str]:
         return {"SPECKIT_PYTHON_EXECUTABLE": "/opt/factory/tools/specify/1.4.9/env/specify-cli/bin/python"}
+
+    def project_map(self, project_id: str, base_sha: str | None) -> object:
+        return object()
+
+
+def ready_project(root: Path) -> None:
+    """O spec-kit e a constitution em commit na `main`, sem mexer no índice nem na pasta da pessoa além deles."""
+    files = {FACTORY_PRESET: b"preset\n", CONSTITUTION_PATH: CONSTITUTION}
+    env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "HOME": str(root)}
+    who = {"GIT_AUTHOR_NAME": "P", "GIT_AUTHOR_EMAIL": "p@example.org", "GIT_COMMITTER_NAME": "P"}
+    who |= {"GIT_COMMITTER_EMAIL": "p@example.org"}
+    with tempfile.TemporaryDirectory() as folder:
+        index = {**env, **who, "GIT_INDEX_FILE": str(Path(folder) / "index")}
+
+        def plumbing(*args: str, stdin: bytes = b"") -> str:
+            done = subprocess.run(["git", "-C", str(root), *args], input=stdin, capture_output=True, env=index)
+            assert done.returncode == 0, done.stderr
+            return done.stdout.decode().strip()
+
+        head = plumbing("rev-parse", "refs/heads/main")
+        plumbing("read-tree", head)
+        for name, content in files.items():
+            blob = plumbing("hash-object", "-w", "--stdin", stdin=content)
+            plumbing("update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(content)
+        made = plumbing("commit-tree", plumbing("write-tree"), "-p", head, "-m", "spec-kit e constitution")
+        plumbing("update-ref", "refs/heads/main", made, head)
 
 
 class Parked(BaseException):
@@ -274,13 +310,18 @@ class World:
         clock: Clock | None = None,
         launcher: ExecutorLauncher | None = None,
         project: Callable[[Path], None] | None = None,
-        plan: Path = PLAN,
+        plan: Path | None = PLAN,
+        setup: object | None = None,
+        mode: str = "auto",
     ) -> None:
         """Com relógio e lançador reais, o executor roda em outro processo, e `work` não é usado.
 
-        `project` faz o primeiro commit do projeto; `plan` é a pasta da feature, solta no projeto.
+        `project` faz a pasta do projeto; `plan` é a pasta da feature, solta no projeto. Com `plan` None, nada é
+        preparado: o projeto começa em project_status, e a conversa faz tudo pelo MCP, com `setup` no lugar do
+        spec-kit e do Graphify. `mode` é o jeito de o SDK levar o form.
         """
         self.home = home
+        self.mode = mode
         self.clock = FakeClock()
         self.cast = Cast()
         self.repo = tmp / "projeto"
@@ -292,18 +333,25 @@ class World:
         self.history = FakeHistory()
         self.bell = Doorbell()
         self.person = open_person_registry(home, clock or self.clock)
-        shutil.copytree(plan, self.repo / "specs" / FEATURE)
+        packages = wiring.executor_ports(home, assets_dir()).packages
         self._desk = Desk(
             home, assets_dir(), self.person, launcher or self.bell, {"claude-code": self.claude}, self.orca,
-            self.history, NoSetup(), GitWorkspace(), clock or self.clock,  # type: ignore[arg-type]  # adoção: tests/setup
+            self.history, setup or NoSetup(), GitWorkspace(), clock or self.clock, packages,
+            None,  # type: ignore[arg-type]
         )  # fmt: skip
         hooks = HookSettings(tmp / "conta", self.repo, tmp / "empresa")
         self._server = build_person_server(self._desk, hooks.deciding_hook)
         self.forms: list[str] = []
-        project = self.person.save_project(*self._desk.workspace.locate_project(self.repo))
-        run = self.person.create_draft(project.project_id, self.repo, FEATURE, "listar os itens", "main")
-        self.run_id = run.run_id
-        self.before = picture(self.repo)
+        self.run_id = ""
+        if plan is not None:
+            ready_project(self.repo)
+            shutil.copytree(plan, self.repo / "specs" / FEATURE)
+            project_id = self.person.save_project(*self._desk.workspace.locate_project(self.repo)).project_id
+            approved = hashlib.sha256(CONSTITUTION).hexdigest()
+            self.person.approve_constitution(project_id, approved, "claude-code")
+            run = self.person.create_draft(project_id, self.repo, FEATURE, "listar os itens", "main")
+            self.run_id = run.run_id
+        self.before = picture(self.repo) if self.repo.exists() else {}
 
     @property
     def run(self) -> Run:
@@ -332,7 +380,11 @@ class World:
         return self.run
 
     def call(self, tool: str, extra: dict[str, str] | None = None, **answers: object) -> dict[str, Any]:
-        """Uma tool pelo cliente MCP real. `answers` é o que a pessoa marca no form."""
+        """Uma tool do run pelo cliente MCP real. `answers` é o que a pessoa marca no form."""
+        return self.ask(tool, {"run_id": self.run_id, **(extra or {})}, **answers)
+
+    def ask(self, tool: str, arguments: dict[str, str], **answers: object) -> dict[str, Any]:
+        """Uma tool qualquer pelo cliente MCP real, no modo do SDK deste mundo."""
 
         async def answer(_: object, params: Any) -> ElicitResult:
             self.forms.append(params.message)
@@ -340,13 +392,15 @@ class World:
 
         async def talk() -> Any:
             info = Implementation(name="claude-code", version="1")  # B-27: só o cliente provado abre form
-            async with Client(self._server, elicitation_callback=answer, client_info=info) as client:
-                return await client.call_tool(tool, {"run_id": self.run_id, **(extra or {})})
+            async with Client(self._server, mode=self.mode, elicitation_callback=answer, client_info=info) as client:  # type: ignore[arg-type]
+                return await client.call_tool(tool, arguments)
 
         body: dict[str, Any] = anyio.run(talk).structured_content
         return body
 
     def confirm(self, review_gate: str = "manual", uat_gate: str = "manual") -> None:
+        """A crítica da spec, como o executor a grava, e o form do plano. O caminho inteiro está em test_flow.py."""
+        criticize(self.home, self.run_id, self.repo / "specs" / FEATURE)
         body = self.call(
             "confirm_plan", aprovar_plano=True, aprovar_time=True, review_gate=review_gate, uat_gate=uat_gate
         )

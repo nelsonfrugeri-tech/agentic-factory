@@ -33,7 +33,7 @@ _NOT_A_CHOICE = "session"
 
 def load_team_build(path: Path) -> TeamBuild:
     name = path.name
-    text = read_text(path, "a discovery grava `team-build.md` junto do plano.")
+    text = read_text(path, "o architect-factory grava `team-build.md` junto do plano.")
     data = parse_yaml(front_matter(text, name), name)
     reader = Reader(name)
     reader.keys(data, "", _TOP, ("limits", "history"))

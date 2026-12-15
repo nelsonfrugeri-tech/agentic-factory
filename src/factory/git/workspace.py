@@ -185,6 +185,7 @@ class GitWorkspace:
         return self.head(worktree)
 
     def merge_base_into(self, worktree: Path, base_sha: str) -> str | None:
+        self._own_branch(worktree)
         self._undo_merge(worktree)  # sobra de uma junção interrompida
         if not self._git.run(worktree, "cat-file", "-e", f"{base_sha}^{{commit}}").ok:
             raise PermanentError(f"o commit {base_sha[:12]} não está no repositório local")
@@ -198,6 +199,26 @@ class GitWorkspace:
             self._undo_merge(worktree)
             return None
         return self.head(worktree)
+
+    def _own_branch(self, worktree: Path) -> None:
+        """O worktree está numa branch `factory/…` que é ela mesma, e não um apelido para a branch da pessoa.
+
+        Uma `refs/heads/factory/<run>` simbólica apontando para a `main` faria a junção avançar a `main`.
+        """
+        args = ("symbolic-ref", "--quiet", "--no-recurse", "HEAD")
+        done = self._git.run(worktree, *args)
+        name = checked(done, args).text.strip() if done.code != 1 else ""
+        if not name.startswith(f"refs/heads/{WRITABLE_PREFIX}"):
+            raise PermanentError(f"o worktree {worktree} não está numa branch da factory; nada foi juntado")
+        rows = self._git.text(worktree, "for-each-ref", "--format=%(refname)%00%(symref)", name).splitlines()
+        target = dict(row.partition("\0")[::2] for row in rows).get(name)
+        if target is None:
+            raise PermanentError(f"a branch {name.removeprefix('refs/heads/')} não existe; nada foi juntado")
+        if target:
+            raise PermanentError(
+                f"a branch {name.removeprefix('refs/heads/')} é uma referência simbólica para {target}; "
+                "a factory não junta nada nela"
+            )
 
     def _undo_merge(self, worktree: Path) -> None:
         if self._git.run(worktree, "rev-parse", "--quiet", "--verify", "MERGE_HEAD").ok:

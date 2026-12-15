@@ -171,7 +171,11 @@ def test_comandos_vem_do_ultimo_plano_aprovado_do_projeto(world: World, clock: F
     for wanted in (first, last):
         run, question = open_plan(project, wanted)
         clock.sleep(1)
-        world.reply(question, "aprovar")  # type: ignore[arg-type]
+        if wanted.risks:  # B-11: sem a caixa do risco de segurança, o registro recusa, e nada é aprovado
+            with pytest.raises(InvalidContractError, match="R-01"):
+                world.reply(question, "aprovar")  # type: ignore[arg-type]
+            assert world.person.last_commands(project) is None
+        world.reply(question, "aprovar", **{"risk:R-01": "assumido"})  # type: ignore[arg-type]
         saved = world.person.get_run(run.run_id)
         assert saved is not None and saved.plan == wanted
         assert world.person.last_commands(project) == wanted.commands

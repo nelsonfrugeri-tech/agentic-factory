@@ -1,4 +1,4 @@
-"""Scanners: o que o PR escreve não muda o que é analisado, e falha nunca parece resultado limpo."""
+"""Scanners: o que a branch do run escreve não muda o que é analisado, e falha nunca parece resultado limpo."""
 
 from __future__ import annotations
 

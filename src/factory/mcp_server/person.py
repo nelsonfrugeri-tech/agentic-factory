@@ -35,12 +35,13 @@ from factory.contracts import (
     InboxKind,
     NextStep,
     Orca,
+    Packages,
     PendingDecision,
     PermanentError,
     PersonAnswer,
     PersonRegistry,
     ProjectSetup,
-    ProjectStatus,
+    ProjectStage,
     Run,
     RunState,
     StaleShaError,
@@ -49,9 +50,10 @@ from factory.contracts import (
     TransientError,
     Workspace,
 )
+from factory.documents import critique as critiques
 from factory.mcp_server import forms, stage
 from factory.mcp_server.delivery import delivery_of
-from factory.mcp_server.desk import Desk, PlanSubject
+from factory.mcp_server.desk import Desk, HistorySetup, PlanSubject, wrong
 from factory.mcp_server.envelope import Data, FactoryServer, ToolFailure, failed, ok, wrong_state
 from factory.mcp_server.hooks import SERVER_NAME, HookSettings
 from factory.mcp_server.stage import Facts
@@ -65,7 +67,6 @@ STARTERS: Final = (
     "map_project",
     "sign_constitution",
     "start_feature",
-    "start_discovery",
     "review_spec",
     "enable_history",
 )
@@ -74,6 +75,7 @@ FIRST_COMMIT: Final = "Início do projeto"
 MAP_QUERIES: Final = ("god-nodes", "cycles", "outline <arquivo>", "def <nome>", "callers <nome>", "importers <arquivo>")
 MAP_LIMIT: Final = "O mapa é índice para achar código, não evidência. Leia o arquivo e cite arquivo:linha."
 NO_MAP: Final = "O Graphify não achou código numa linguagem que ele lê. Leia os arquivos direto e cite arquivo:linha."
+FEATURE_STEPS: Final = (NextStep.NEW_FEATURE, NextStep.PLAN)  # onde start_feature cria ou atualiza o rascunho
 OWN_TOOL: Final = (DecisionKind.PLAN, DecisionKind.CANCEL)  # decisões que têm tool própria
 
 _INSTRUCTIONS: Final = """A factory constrói features com agentes de IA: planejamento, construção, revisão, testes, \
@@ -81,38 +83,23 @@ segurança e entrega em uma branch local. A pessoa fala em linguagem natural e n
 intenção dela e nunca peça que digite um comando.
 Comece toda conversa sobre um projeto com project_status e siga next_step. Se vier "code": "wrong_state", leia \
 next_step no erro e vá para lá; não repita a mesma chamada.
-Para uma feature: start_discovery; você carrega a skill indicada em skill e a segue, escrevendo os documentos com a \
-pessoa na pasta indicada em folder; check_plan, até não haver problema; confirm_plan; depois run_status e, quando \
-algo esperar por ela, decide.
+Para uma feature: start_feature, com o objetivo em uma frase; a pessoa confirma ou reescreve no formulário. Escreva \
+os documentos com ela na pasta de folder; check_plan, até não haver problema; review_spec, até status done; \
+confirm_plan; depois run_status e, quando algo esperar por ela, decide.
 Rode os scripts de .specify/ com SPECKIT_PYTHON_EXECUTABLE={speckit_python}. Sem essa variável, o script falha.
-Se não conseguir carregar a skill de skill, o plugin da factory está desligado. Diga isso à pessoa, em português, e \
+Se as skills da factory não aparecerem, o plugin da factory está desligado. Diga isso à pessoa, em português, e \
 peça que rode no terminal `{install}` e escolha Consertar. Não improvise o roteiro.
 Aprovação e decisão só valem pelo formulário que a tool abre para a pessoa. Só diga que algo foi aprovado se vier \
 "ok": true. Se vier "ok": false, mostre a mensagem e espere a pessoa.
 null quer dizer "não informado". Nunca troque por zero."""
 
-DISCOVERY_SKILL: Final = "agentic-factory:discovery"
-
-_NOT_READY: Final = (
-    "O projeto ainda não tem o spec-kit em commit. Ofereça adopt_spec_kit à pessoa antes de seguir com o roteiro."
-)
-_WHY: Final = {
-    NextStep.START_GIT: "Esta pasta ainda não tem Git com um primeiro commit.",
-    NextStep.PICK_BRANCH: "O projeto não está em uma branch (HEAD solto). Volte para uma branch e peça de novo.",
-    NextStep.ADOPT_SPEC_KIT: "O spec-kit da factory ainda não está em commit na branch atual.",
-    NextStep.STUDY: "O projeto tem código e ainda não foi estudado.",
-    NextStep.WRITE_CONSTITUTION: "A constitution em commit ainda não existe ou é só o modelo.",
-    NextStep.COMMIT_CONSTITUTION: "A constitution da pasta é diferente da que está em commit: falta o commit dela.",
-    NextStep.SIGN_CONSTITUTION: "A constitution em commit espera a aprovação da pessoa.",
-    NextStep.NEW_FEATURE: "A constitution já está aprovada.",
-    NextStep.PLAN: "A constitution já está aprovada, e há um plano em rascunho.",
-    NextStep.BUILDING: "Há um trabalho em andamento neste projeto.",
-}
-
 _MOVED: Final = "A pasta deste projeto mudou de {} para {}, e a factory já usa a nova. Avise a pessoa."
 
 type ProjectPath = Annotated[str, Field(description="caminho completo da pasta do projeto no Mac", min_length=1)]
 type RunId = Annotated[str, Field(description="número do run, como r-20261212-7k3m9q", pattern=r"^r-[0-9a-z-]+$")]
+type Goal = Annotated[
+    str, Field(description="o objetivo da feature, em uma frase, nas palavras da pessoa", min_length=3, max_length=200)
+]
 
 
 def serve_person(
@@ -126,8 +113,12 @@ def serve_person(
     setup: ProjectSetup,
     workspace: Workspace,
     clock: Clock,
+    packages: Packages,
+    history_setup: HistorySetup,
 ) -> None:
-    desk = Desk(home, assets, registry, launcher, harnesses, orca, history, setup, workspace, clock)
+    desk = Desk(
+        home, assets, registry, launcher, harnesses, orca, history, setup, workspace, clock, packages, history_setup
+    )
     build_person_server(desk, HookSettings.current().deciding_hook).run("stdio")
 
 
@@ -168,6 +159,7 @@ def build_person_server(desk: Desk, hook_check: forms.HookCheck) -> PersonServer
     _add_plan_tools(server, desk, hook_check)
     _add_run_tools(server, desk, hook_check)
     _add_agent_tools(server, desk)
+    _add_history_tools(server, desk, hook_check)
     return server
 
 
@@ -232,7 +224,7 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
         folder = _folder(project_path)
         root, first, facts = desk.facts(folder)
         if facts.has_commit:
-            raise _wrong(stage.project_status(facts))
+            raise wrong(stage.project_status(facts))
         return Subject(root, first, _hash("start_git", str(root), str(os.path.lexists(root / ".git"))), facts)
 
     def ask_git(ctx: Context[Any, Any], subject: Annotated[Subject, Resolve(git_subject)]) -> Elicit[Any]:
@@ -263,7 +255,7 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
     def adoption_subject(project_path: ProjectPath) -> Subject:
         root, first, facts = desk.facts(_folder(project_path))
         if not facts.has_commit or facts.base_sha is None or facts.spec_kit:
-            raise _wrong(stage.project_status(facts))
+            raise wrong(stage.project_status(facts))
         if desk.workspace.branch_head(root, f"{ADOPTION_PREFIX}{facts.base_sha[:12]}") is not None:
             return Subject(root, first, "", facts)  # a branch já existe: espera o merge da pessoa
         plan = desk.setup.plan(root)
@@ -324,7 +316,7 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
         """
         root, first, facts = desk.facts(_folder(project_path))
         if not facts.has_commit or facts.base_sha is None:
-            raise _wrong(stage.project_status(facts))
+            raise wrong(stage.project_status(facts))
         with wrong_state():
             project = desk.registry.save_project(root, first)
         made = desk.setup.map_project(root, facts.base_sha, project.project_id)
@@ -346,7 +338,7 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
         root, first, facts = desk.facts(_folder(project_path))
         status = stage.project_status(facts)
         if status.next_step is not NextStep.SIGN_CONSTITUTION or facts.committed is None:
-            raise _wrong(status)
+            raise wrong(status)
         if not stage.has_old_specs_rule(facts.committed):
             text = "A constitution precisa da seção `## Specs antigas`, que está no modelo do spec-kit da factory."
             raise ToolFailure(ErrorCode.WRONG_STATE, text, next_step=NextStep.WRITE_CONSTITUTION)
@@ -384,92 +376,162 @@ def _add_project_tools(server: PersonServer, desk: Desk, hook_check: forms.HookC
 
 
 def _add_plan_tools(server: PersonServer, desk: Desk, hook_check: forms.HookCheck) -> None:
-    @server.tool()
-    def start_discovery(
-        project_path: ProjectPath,
-        idea: Annotated[
-            str, Field(description="o que a pessoa quer, com as palavras dela", min_length=3, max_length=4000)
-        ],
-    ) -> Data:
-        """Começa uma feature nova: cria o rascunho e devolve a skill da conversa e a pasta dos documentos.
-
-        Use quando a pessoa pedir algo novo para o projeto, como "quero que o app liste os runs anteriores". Depois,
-        carregue a skill de skill, siga-a do começo ao fim e escreva spec, plano, tarefas, time e cenários exatamente
-        na pasta de folder, sem escolher outro nome. Se não conseguir carregar a skill, o plugin da factory está
-        desligado: diga isso à pessoa e peça que rode no terminal o comando das instruções deste servidor e escolha
-        Consertar, sem improvisar o roteiro. Se project_ready for false, ofereça adopt_spec_kit antes de seguir. Não
-        use para continuar uma feature que já tem run.
-        """
+    def goal_subject(project_path: ProjectPath, goal: Goal) -> Subject:
+        if "\n" in goal or "\r" in goal:
+            raise ToolFailure(ErrorCode.INVALID_INPUT, "O objetivo é uma frase, em uma linha.")
+        root, first, facts = desk.facts(_folder(project_path))
+        status = stage.project_status(facts)
+        if status.stage is not ProjectStage.DEVELOPMENT or status.next_step not in FEATURE_STEPS:
+            raise wrong(status)
         active = desk.registry.active_run()
         if active is not None:
             text = f"Já há um run em andamento neste Mac: {active.run_id} ({active.feature}). Termine ou encerre antes."
-            raise ToolFailure(ErrorCode.WRONG_STATE, text)
-        folder = _folder(project_path)
-        root, first_commit = desk.workspace.locate_project(folder)
-        facts = desk.facts(root)[2]
-        if facts.branch is None:
-            raise _wrong(stage.project_status(facts))
-        feature = desk.next_feature(root, idea)
+            raise ToolFailure(ErrorCode.WRONG_STATE, text, next_step=NextStep.BUILDING)
+        draft = _same_folder(facts.draft, root)
+        about = (draft.run_id, draft.goal) if draft else ("", "")
+        sha = _hash("start_feature", str(root), facts.base_sha or "", *about, goal.strip())
+        return Subject(root, first, sha, facts)
+
+    def ask_goal(ctx: Context[Any, Any], goal: Goal, subject: Annotated[Subject, Resolve(goal_subject)]) -> Elicit[Any]:
+        message = forms.goal_message(subject.root.name, goal.strip(), subject.sha256)
+        return forms.ask(ctx, hook_check, message, forms.goal_form(goal.strip()))
+
+    @server.tool()
+    def start_feature(
+        project_path: ProjectPath,
+        goal: Goal,
+        subject: Annotated[Subject, Resolve(goal_subject)],
+        answer: Annotated[ElicitationResult[BaseModel], Resolve(ask_goal)],
+    ) -> Data:
+        """Confirma com a pessoa o objetivo da feature, em uma frase, e cria ou atualiza o rascunho dela (B-06).
+
+        Use quando project_status disser new_feature ou plan, e a pessoa tiver dito o que quer. Escreva goal como uma
+        frase, até 200 caracteres. A pessoa pode reescrever o objetivo no formulário: vale o que ela confirmar, e ele
+        volta em goal. Escreva spec, plano, tarefas, time e cenários exatamente na pasta de folder. commands_proposal
+        traz os comandos do último plano aprovado deste projeto: é só proposta, e o plano diz quais valem.
+        """
+        values = forms.accepted(answer, BaseModel).model_dump()
+        if values.get("confirmar") is not True:
+            raise ToolFailure(ErrorCode.NOT_CONFIRMED, "Você não confirmou o objetivo. Nada mudou.")
+        final = str(values.get("objetivo", "")).strip()
+        if len(final) < 3 or len(final) > forms.GOAL_MAX or "\n" in final or "\r" in final:
+            text = f"O objetivo é uma frase, em uma linha, com até {forms.GOAL_MAX} caracteres. Nada mudou."
+            raise ToolFailure(ErrorCode.INVALID_INPUT, text)
+        _same(subject, lambda: goal_subject(project_path, goal))
         access_version = desk.access_version()  # antes do rascunho: pode falhar
-        before = desk.registry.find_project(root, first_commit)
+        root, facts = subject.root, subject.facts
+        before = desk.registry.find_project(root, subject.root_commit)
         with wrong_state():
-            project = desk.registry.save_project(root, first_commit)
-            # Até o start_feature (etapa 6.7 da spec 004), o objetivo é a ideia como a pessoa a disse.
-            run = desk.registry.create_draft(project.project_id, root, feature, idea, facts.branch)
-        notes = [_MOVED.format(before.path, root)] if before and before.path != root else []
-        notes += [] if facts.spec_kit else [_NOT_READY]
+            project = desk.registry.save_project(root, subject.root_commit)
+            if (draft := _same_folder(facts.draft, root)) is not None:
+                run = desk.registry.set_goal(draft.run_id, final)
+            else:
+                feature = desk.next_feature(root, final)
+                run = desk.registry.create_draft(project.project_id, root, feature, final, facts.branch or "")
+        moved = _MOVED.format(before.path, root) if before and before.path != root else None
         return ok(
             run_id=run.run_id,
-            feature=feature,
+            feature=run.feature,
             folder=desk.feature_folder(run),
-            project_ready=facts.spec_kit,
-            message=" ".join(notes) or None,
+            goal=run.goal,
             harnesses=desk.harness_infos(),
-            last_approved_team=desk.last_team(project.project_id),
+            last_team=desk.last_team(project.project_id),
             access_version=access_version,
-            skill=DISCOVERY_SKILL,
+            commands_proposal=desk.registry.last_commands(project.project_id),
+            speckit_env=desk.setup.speckit_env(),
+            next_step=NextStep.PLAN,
+            message=moved,
         )
 
     @server.tool()
     def check_plan(run_id: RunId) -> Data:
         """Confere se spec, plano, tarefas, time e cenários estão completos e combinam entre si.
 
-        Use depois de escrever ou mudar os documentos, e corrija cada problema. Não aprova nada.
+        Use depois de escrever ou mudar os documentos, e corrija cada problema. Mostra o objetivo, os comandos e os
+        riscos que o formulário do plano vai mostrar, e o que não será verificado neste Mac. Não aprova nada.
         """
-        problems = desk.plan_problems(desk.feature_folder(desk.draft(run_id)))
-        return ok(ready=not problems, problems=problems)
+        run, facts = desk.developing(run_id)
+        found = desk.plan_check(run, facts)
+        return ok(
+            ready=not found.problems,
+            problems=found.problems,
+            goal=run.goal,
+            commands=found.commands,
+            risks=found.risks,
+            not_verified=[item.detail for item in found.limits],
+            next_step=None if found.problems else NextStep.REVIEW_SPEC,
+        )
+
+    @server.tool()
+    def review_spec(run_id: RunId) -> Data:
+        """Pede ao advisor-factory, outro agente, a crítica da spec como está agora, e mostra o resultado (B-13).
+
+        Use quando check_plan não tiver problema, antes de confirm_plan. A crítica roda sozinha, sobre uma cópia
+        congelada: com status started ou running, espere um pouco e chame de novo. Com done, mostre os achados à
+        pessoa. Eles informam e não bloqueiam: a pessoa decide se muda a spec. Mudou um arquivo, a crítica é refeita.
+        """
+        run, _ = desk.developing(run_id)
+        if problems := desk.plan_problems(desk.feature_folder(run)):
+            text = "Corrija antes o que check_plan mostra:\n- " + "\n- ".join(problems)
+            raise ToolFailure(ErrorCode.INVALID_INPUT, text)
+        state = desk.critique(run)
+        done = state.status is critiques.Status.DONE and state.result is not None
+        failed = None if done or state.result is None else state.result.error
+        return ok(
+            status=state.status,
+            files_sha256=state.key,
+            summary=state.result.summary if done and state.result else None,
+            findings=state.result.findings if done and state.result else [],
+            file=state.file if done else None,
+            previous_error=failed,
+            next_step=NextStep.PLAN if done else NextStep.REVIEW_SPEC,
+            message=None if done else "A crítica está em andamento. Chame review_spec de novo em um minuto.",
+        )
 
     def current_plan(run_id: RunId) -> PlanSubject:
         return desk.plan_subject(run_id)
 
-    def ask_plan(
-        ctx: Context[Any, Any], subject: Annotated[PlanSubject, Resolve(current_plan)]
-    ) -> Elicit[forms.ConfirmPlan]:
+    def ask_plan(ctx: Context[Any, Any], subject: Annotated[PlanSubject, Resolve(current_plan)]) -> Elicit[Any]:
+        snapshot = subject.snapshot
         message = forms.plan_message(
-            subject.run.feature, str(subject.folder), subject.team, subject.decision.subject_sha256
+            subject.run.feature,
+            str(subject.folder),
+            subject.team,
+            subject.decision.subject_sha256,
+            snapshot.goal,
+            snapshot.commands,
+            subject.limits,
+            snapshot.risks,
+            subject.critique,
         )
-        return forms.ask(ctx, hook_check, message, forms.ConfirmPlan)
+        return forms.ask(ctx, hook_check, message, forms.plan_form(snapshot.risks))
 
     @server.tool()
     def confirm_plan(
         run_id: RunId,
         ctx: Context[Any, Any],
         subject: Annotated[PlanSubject, Resolve(current_plan)],
-        answer: Annotated[ElicitationResult[forms.ConfirmPlan], Resolve(ask_plan)],
+        answer: Annotated[ElicitationResult[BaseModel], Resolve(ask_plan)],
     ) -> Data:
         """Abre o formulário em que a pessoa aprova o plano e o time e escolhe onde a factory para e pergunta.
 
-        Use quando os documentos estiverem prontos e a pessoa disser algo como "pode começar" ou "aprovado". O que ela
-        escreve na conversa não vale como aprovação: só o formulário. Depois do sim, os agentes começam a trabalhar.
+        Use depois de review_spec com status done, quando a pessoa disser algo como "pode começar" ou "aprovado". O
+        formulário mostra o objetivo, os comandos, os riscos, a crítica, o time e os gates; cada risco de segurança ou
+        de perda de dados tem a sua caixa. O que ela escreve na conversa não vale como aprovação: só o formulário.
         """
         chosen = forms.accepted(answer, forms.ConfirmPlan)
         if not (chosen.aprovar_plano and chosen.aprovar_time):
             text = "Para começar, é preciso marcar as duas aprovações: o plano e o time. Nada mudou."
             raise ToolFailure(ErrorCode.NOT_CONFIRMED, text)
+        risks = subject.snapshot.risks
+        if missing := forms.missing_risks(chosen, risks):
+            listed = ", ".join(missing)
+            text = f"Para começar, marque também a caixa de cada risco de segurança ou perda de dados: {listed}."
+            raise ToolFailure(ErrorCode.NOT_CONFIRMED, text)
         if desk.plan_changed(subject):
             raise StaleShaError("os documentos mudaram")
         gates = forms.gates(chosen)
-        _answer(desk, ctx, subject.decision, subject.decision.options[0], gates)
+        _answer(desk, ctx, subject.decision, subject.decision.options[0], gates | forms.risk_fields(risks))
         return ok(
             confirmed=True,
             executor_running=desk.start(run_id),
@@ -634,13 +696,115 @@ def _add_agent_tools(server: PersonServer, desk: Desk) -> None:
         return ok(entries=found.entries[:limit], truncated=found.truncated)
 
 
+# --------------------------------------------------------------------------- histórico local
+
+
+@dataclass(frozen=True, slots=True)
+class HistorySubject:
+    """no_docker: não há o que oferecer. ask: falta preparar, e o form pergunta. ready: as senhas já existem."""
+
+    state: Literal["no_docker", "ask", "ready"]
+
+
+NO_DOCKER: Final = "O Docker não está neste Mac. Sem ele, o histórico fica desligado; a factory funciona igual."
+START_IT: Final = (
+    "Rode start_command no terminal desta conversa; a pessoa vê o pedido de permissão. O Langfuse leva cerca de um "
+    "minuto para subir. Depois, chame enable_history de novo para conferir."
+)
+
+
+def _add_history_tools(server: PersonServer, desk: Desk, hook_check: forms.HookCheck) -> None:
+    setup = desk.history_setup
+
+    def history_subject() -> HistorySubject:
+        if not setup.docker():
+            return HistorySubject("no_docker")
+        return HistorySubject("ready" if setup.has_secrets() else "ask")
+
+    def ask_history(
+        ctx: Context[Any, Any], subject: Annotated[HistorySubject, Resolve(history_subject)]
+    ) -> Elicit[Any] | None:
+        if subject.state != "ask":
+            return None
+        return forms.ask(ctx, hook_check, forms.history_message(setup.start_argv()), forms.ConfirmHistory)
+
+    @server.tool()
+    def enable_history(
+        subject: Annotated[HistorySubject, Resolve(history_subject)],
+        answer: Annotated[ElicitationResult[BaseModel], Resolve(ask_history)],
+    ) -> Data:
+        """Oferece o histórico local (Langfuse no Docker), que guarda eventos e erros dos runs neste Mac.
+
+        Use uma vez por conversa, depois da primeira entrega, se a pessoa quiser, ou quando search_history disser que
+        o histórico está fora do ar. Sem as senhas, abre um formulário; depois do sim, devolve start_command, que você
+        roda no terminal desta conversa. history: on, starting, keys_rejected ou no_docker. Com keys_rejected, mostre
+        ways_out à pessoa: quem escolhe apagar o histórico antigo é ela.
+        """
+        if subject.state == "no_docker":
+            return ok(history="no_docker", start_command=None, ways_out=None, message=NO_DOCKER)
+        if subject.state == "ask":
+            if not forms.confirmed(answer, forms.ConfirmHistory):
+                raise ToolFailure(ErrorCode.NOT_CONFIRMED, "Você não marcou a autorização. Nada mudou.")
+            if history_subject().state != "ask":
+                raise StaleShaError("as senhas apareceram enquanto o formulário estava aberto")
+            setup.write_secrets()
+            return ok(history="starting", start_command=setup.start_argv(), ways_out=None, message=START_IT)
+        status = setup.status()
+        return ok(
+            history=status,
+            start_command=None if status == "on" else setup.start_argv(),
+            ways_out=setup.ways_out() if status == "keys_rejected" else None,
+            message=None if status == "on" else START_IT,
+        )
+
+
+# --------------------------------------------------------------------------- registro que esta versão não abre
+
+
+REFUSAL_INSTRUCTIONS: Final = """A factory não pode atender agora: {text}
+Diga isso à pessoa, em português, com estas palavras, e não tente nenhum outro caminho. Nenhuma tool funciona até a \
+pessoa resolver."""
+
+
+class RefusalServer(FactoryServer):
+    """O servidor que sobe quando o registro deste Mac não pode ser aberto. Toda tool responde o mesmo texto."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(SERVER_NAME, instructions=REFUSAL_INSTRUCTIONS.format(text=text), log_level="WARNING")
+        self.text = text
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        return failed(ToolFailure(ErrorCode.UNAVAILABLE, self.text))
+
+
+def refusal_text(error: Exception) -> str:
+    text = str(error).strip()
+    return f"A factory não abriu o registro deste Mac. {text[:1].upper()}{text[1:]}"
+
+
+def build_refusal_server(error: Exception) -> RefusalServer:
+    server = RefusalServer(refusal_text(error))
+
+    @server.tool()
+    def project_status(project_path: ProjectPath) -> Data:
+        """Diz a etapa do projeto. Agora, só explica por que a factory não pode atender."""
+        raise ToolFailure(ErrorCode.UNAVAILABLE, server.text)
+
+    @server.tool()
+    def diagnose() -> Data:
+        """Confere se a factory está pronta neste Mac. Agora, só explica por que ela não pode atender."""
+        raise ToolFailure(ErrorCode.UNAVAILABLE, server.text)
+
+    return server
+
+
+def serve_refusal(error: Exception) -> None:
+    build_refusal_server(error).run("stdio")
+
+
 # --------------------------------------------------------------------------- apoio
-
-
-def _wrong(status: ProjectStatus) -> ToolFailure:
-    """Fora de ordem: sem form e sem mudança, com o passo certo para a skill seguir."""
-    text = f"Não dá para fazer isto agora. {_WHY[status.next_step]}"
-    return ToolFailure(ErrorCode.WRONG_STATE, text, next_step=status.next_step)
 
 
 def _same(shown: Subject, again: Callable[[], Subject]) -> None:
@@ -653,6 +817,11 @@ def _same(shown: Subject, again: Callable[[], Subject]) -> None:
         raise
     if now.sha256 != shown.sha256:
         raise StaleShaError("o projeto mudou enquanto o formulário estava aberto")
+
+
+def _same_folder(draft: Run | None, root: Path) -> Run | None:
+    """O rascunho continua o mesmo só na mesma pasta. Pasta movida: a feature recomeça na pasta nova."""
+    return draft if draft is not None and draft.repo_path == root else None
 
 
 def _hash(*parts: str) -> str:

@@ -16,10 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from factory.contracts import TransientError
+from factory.contracts import PermanentError, TransientError
 from factory.setup import files, harnesses, installer, register, texts, tools
 from factory.setup.program import command
-from factory.setup.state import load_state
+from factory.setup.state import check_home, load_state
 
 SETTINGS = """{
   "chaveDesconhecida": {"b": 1.0, "a": "ação", "z": [1,2 , 3]},
@@ -370,25 +370,12 @@ def test_the_step_caches_follow_the_runs(mac):
     assert not (mac.factory / "cache").exists()  # a pasta fica: ela já existia antes da instalação
 
 
-def test_delivery_records_follow_the_runs(mac):
-    """`deliveries/` diz qual foi a última versão boa: some só com os runs e nunca impede reinstalar."""
-    record = mac.factory / "deliveries" / "OWNER__REPO.json"
-    mac.install()
-    record.parent.mkdir()
-    record.write_text("{}")
-    assert mac.uninstall() == 0
-    assert record.read_text() == "{}"
-
-    assert mac.install() == 0
-    assert record.exists()
-    assert mac.uninstall(delete=True) == 0
-    assert not mac.factory.exists()
-
-
-def test_install_accepts_a_folder_with_only_delivery_records(mac):
-    """Sobra de uma versão que não apagava esta pasta."""
-    (mac.factory / "deliveries").mkdir(parents=True)
-    assert mac.install() == 0
+@pytest.mark.parametrize("name", ["deliveries", "mirrors"])
+def test_the_folders_of_the_github_delivery_are_not_the_factorys(mac, name):
+    """O espelho do GitHub e o registro da entrega no Mac saíram com a entrega local (spec 004, B-22 e B-23)."""
+    (mac.factory / name).mkdir(parents=True)
+    with pytest.raises(PermanentError, match="não são da factory"):
+        check_home(mac.factory)
 
 
 def test_uninstall_waits_for_a_live_run(mac):

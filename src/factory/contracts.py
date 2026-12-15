@@ -177,6 +177,7 @@ class NextStep(StrEnum):
     SIGN_CONSTITUTION = "sign_constitution"
     NEW_FEATURE = "new_feature"
     PLAN = "plan"
+    REVIEW_SPEC = "review_spec"  # a crítica do advisor-factory falta, ou é de outra versão dos arquivos (B-13)
     BUILDING = "building"
 
 

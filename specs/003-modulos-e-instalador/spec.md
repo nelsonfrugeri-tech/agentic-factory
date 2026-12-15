@@ -1,4 +1,4 @@
-Status: Approved
+Status: Partially superseded by 004
 Owner: @nelsonfrugeri-tech
 Last updated: 2026-12-13
 Parent: [001-agentic-factory](../001-agentic-factory/spec.md)

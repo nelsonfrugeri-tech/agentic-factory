@@ -280,3 +280,24 @@ def test_shell_runs_come_from_the_conversation_and_survive_a_resume(
         ShellRun("echo ***", "***", False),
         ShellRun("echo depois", "depois", False),
     )
+
+
+# ------------------------------------------------------------------ gravador
+
+
+def test_the_recorder_runs_with_the_system_python_inside_the_sandbox(
+    lab: Lab, harness: ClaudeCodeHarness, home: Path
+) -> None:
+    """A linha exata que o tester-factory recebe: o python3 da Apple (3.9 neste Mac) e o gravador da factory."""
+    from factory.assets import assets_dir
+    from factory.documents.outcome import RECORDER_PYTHON, recorder_line
+
+    recorder = assets_dir() / "team-factory" / "skills" / "acceptance-testing" / "scripts" / "record_scenario.py"
+    line = recorder_line(recorder, "CMD-test-1", ".factory-out", ("git", "rev-parse", "HEAD"))
+    task = headless(lab, AgentRole.TESTER, read_dirs=(recorder.parent,))
+    output = run_agent(harness, lab, home, task, [[bash(line)]])
+    answer = json.loads(output.strip().splitlines()[-1])
+    assert answer["exit_code"] == 0 and answer["attempt"] == 1, output
+    record = json.loads((lab.worktree / ".factory-out" / "CMD-test-1" / "attempt-1.json").read_text())
+    assert record["sha"] == git(lab.worktree, "rev-parse", "HEAD")
+    assert RECORDER_PYTHON == "/usr/bin/python3"

@@ -1,4 +1,4 @@
-# Regras de segredo da factory. O projeto não as altera: o scanner ignora a configuração que vier no PR.
+# Regras de segredo da factory. O projeto não as altera: o scanner ignora a configuração que vier na branch do run.
 title = "agentic-factory"
 
 [extend]

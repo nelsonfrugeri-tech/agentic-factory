@@ -24,12 +24,12 @@ aparecem no relatório final para confirmação.
 | D4 | Tool de aprovação não recebe a resposta | parâmetro `approve` | a conversa principal também é um modelo |
 | D5 | Testar hooks de `Elicitation` e recusar o form se algum decidir | recusar sempre que houver hook | fato: um hook pode aceitar sem diálogo. Fato: o Orca instala um que só observa, e recusar pela presença impediria todo form |
 | D6 | Veredito só no SQLite | arquivo JSON do protótipo | uma só fonte; o método de hash é o mesmo |
-| D7 | Push sai de um espelho da factory | push a partir do worktree | o agente escreve no `.git` do projeto |
-| D8 | Cobertura vem do artefato do CI | rodar `pytest` no orquestrador | código do PR não roda fora da proteção |
-| D9 | Base nova é juntada ao PR, o que cria outro SHA | só refazer os vereditos | testa o que de fato vai para a base |
+| D7 | Push sai de um espelho da factory (substituída por D48: não há push) | push a partir do worktree | o agente escreve no `.git` do projeto |
+| D8 | Cobertura vem do artefato do CI (substituída por D48: não há CI do projeto) | rodar `pytest` no orquestrador | código do PR não roda fora da proteção |
+| D9 | Base nova é juntada ao PR, o que cria outro SHA (substituída em parte por D48: a base é juntada à branch `factory/<run>`) | só refazer os vereditos | testa o que de fato vai para a base |
 | D10 | Caminhos protegidos param na pessoa | confiar na instrução ao developer | ele não pode mudar as regras de quem o avalia |
 | D11 | Developer e tester interativos; os outros com saída por schema | todos interativos | fato: `--json-schema` só funciona no modo sem interação |
-| D12 | O código faz a entrega; o deployer só explica a falha | deployer executa | agente não recebe deploy |
+| D12 | O código faz a entrega; o deployer só explica a falha (substituída por D48) | deployer executa | agente não recebe deploy |
 | D13 | Um developer por run, com especialistas | uma sessão por tarefa | um worktree, um PR e um contexto |
 | D14 | `review_gate` manual pergunta só quando os três aprovam | perguntar a cada reprovação | mantém a correção automática do AC-07 |
 | D15 | Custo só quando o harness informa | tabela de preços própria | a tabela envelhece e vira número falso |
@@ -42,12 +42,12 @@ aparecem no relatório final para confirmação.
 | D22 | Lockfile ilegível ou ausente é `VIOLATION` | `UNVERIFIABLE` | tentar de novo não resolve; a pessoa decide |
 | D23 | O buscador de segredos recebe só o texto novo, sem nome de arquivo | varrer a pasta | as regras padrão pulam arquivos pelo nome, e o agente escolhe os nomes |
 | D24 | `start_discovery` devolve em `guide` o texto da skill `discovery` (substituída por D30) | instalar a skill no harness ou no projeto da pessoa | funciona em qualquer harness, e a versão é sempre a da factory |
-| D25 | A pasta da feature é a que `start_discovery` informa | o comando do spec-kit escolhe o nome | a conferência e a aprovação leem essa pasta |
-| D26 | O agente pode compilar pacote dentro da sandbox; a regra "só pacote pronto" é cobrada no `uv.lock`, antes do push | `UV_NO_BUILD=1` no agente | com ela, nem o próprio projeto instala; a sandbox já limita o que a compilação alcança |
+| D25 | A pasta da feature é a que `start_discovery` informa (substituída por D53: vale a de `start_feature`) | o comando do spec-kit escolhe o nome | a conferência e a aprovação leem essa pasta |
+| D26 | O agente pode compilar pacote dentro da sandbox; a regra "só pacote pronto" é cobrada no `uv.lock`, antes do push (substituída em parte por D48: a cobrança é em `checking`) | `UV_NO_BUILD=1` no agente | com ela, nem o próprio projeto instala; a sandbox já limita o que a compilação alcança |
 | D27 | A pessoa confia na pasta do projeto abrindo o Claude Code nela uma vez | responder ao aviso por ela, ou login próprio da factory | a confiança é da pessoa; quem conversa no projeto já passou por isso |
-| D28 | A entrega instala com `--exclude-newer '7 days'` | seguir o `uv.lock` | `uv tool install` ignora o lock; assim a espera mínima vale também na entrega |
+| D28 | A entrega instala com `--exclude-newer '7 days'` (substituída por D48: a entrega não instala nada) | seguir o `uv.lock` | `uv tool install` ignora o lock; assim a espera mínima vale também na entrega |
 | D29 | O Claude Code recebe a factory por um plugin gerado em `FACTORY_HOME` | editar `~/.claude.json`; plugin versionado | traz MCP, skills e discoverer juntos; caminho e ferramentas dependem do Mac |
-| D30 | `start_discovery` aponta para a skill `agentic-factory:discovery` | devolver o texto em `guide` | a skill já vem no plugin; o texto entraria duas vezes na conversa |
+| D30 | `start_discovery` aponta para a skill `agentic-factory:discovery` (substituída por D53) | devolver o texto em `guide` | a skill já vem no plugin; o texto entraria duas vezes na conversa |
 | D31 | A integridade usa o `RECORD` do wheel | manifesto próprio | o build já o gera, e ele fica fora da pasta do kit |
 | D32 | O plugin dos agentes se chama `factory-agent` | o mesmo nome do plugin da conversa | com nomes iguais, um vazamento ficaria escondido |
 | D33 | A versão instalada é uma tag protegida (substituída por D38) | SHA dentro do script | o script não pode conter o SHA do próprio commit |
@@ -66,6 +66,11 @@ aparecem no relatório final para confirmação.
 | D46 | A instalação existente é achada pelo plugin no Claude Code e, sem ele, em `~/agentic-factory` | link no PATH; arquivo novo na pasta pessoal | o Claude Code já guarda a pasta, e nada mais fica na pasta da pessoa |
 | D47 | `TEST_VERSION`, em `contracts.py`, trava o preparo de projeto e o começo de feature na versão de teste | publicar sem trava | o preparo atual ainda põe `factory.yml` e CI no projeto, o que a spec 004 proíbe |
 | D48 | O run termina em uma branch `factory/<run_id>` pronta no repositório da pessoa. Saem do contrato e do código o GitHub, o PR, o CI do projeto, o merge, a entrega automática e o `deployer`, com estados, eventos, tipos, o campo `pr` e a coluna do banco versão 2, que ainda não tinha sido publicada. Substitui D12 e as partes de D44 que mantinham os dois fluxos. Os schemas de saída perdem `pr` e mantêm o número: as skills dizem qual é ele, e nenhuma saída antiga é lida de novo | manter o PR como opção; subir o número dos schemas | um só caminho, que funciona sem remoto e sem rede; juntar é decisão da pessoa, com os comandos dela. Custo: até o commit 4.3, a factory não tem prova própria dos testes do projeto, que antes vinha do CI, e a entrega diz isso |
+| D49 | `deliveries/` e `mirrors/` saem da lista de dados da raiz e da lista que os agentes não escrevem. Pasta com só um deles não é tratada como da factory. O `factory.yml` deste repositório sai; o CI e o Pages dele ficam | manter os nomes para uma raiz antiga | eram o registro da entrega no Mac e o espelho do GitHub, que nada cria desde D48. Na `v0.1.0-rc.1`, só um run os criava (`orchestrator/deliver.py` e `github/mirror.py`), e a tela recusa banco com run antes de instalar (spec 004, B-28). Quem apagou o banco à mão fica com a pasta, sem perda de dado. O `factory.yml` deste repositório não tinha mais leitor |
+| D50 | O spec-kit oficial, com o preset da factory, entra no projeto por uma branch `factory/adopt-<base12>`, que a pessoa vê no form e junta. Só entram `.specify/`, as skills `speckit-*` do harness em uso e `specs/`; arquivo que já existe fica como está, e a diferença é mostrada | PR de configuração com `factory.yml`, CI e bloco no `AGENTS.md`; gravar direto na branch da pessoa | o projeto fica no padrão do spec-kit, sem arquivo da factory (spec 004, B-14 a B-16). O próprio spec-kit recomenda uma branch para a adoção; a fonte está nas notas da spec 004 |
+| D51 | A constitution vale pelo que está em commit na branch base. O form aprova esse conteúdo, e o hash dele fica no banco. Commit novo com outro conteúdo pede nova aprovação. Quem faz o commit é a pessoa | aprovar a cópia da pasta | a pasta muda sem registro, e os agentes trabalham a partir do commit. A factory nunca faz commit de arquivo da pessoa (B-17) |
+| D52 | Os forms aparecem só na conversa principal. A regra fica nas skills e nas personas, sem trava em código | o MCP recusar a chamada que vem de um subagente | o servidor não distingue a conversa principal de um subagente dela. A aprovação continua só no form, e nenhuma tool recebe a resposta (D4). Não provado: como o Claude Code mostra um form pedido de dentro de um subagente |
+| D53 | `start_feature` substitui `start_discovery`: a pessoa confirma o objetivo, em uma frase, no form, e ele vai na instrução de cada agente. A pasta da feature é a que `start_feature` devolve | começar a feature com a ideia, sem form | nenhuma spec nasce sem objetivo confirmado (spec 004, B-06) |
 
 ## Contradições e critérios que não dão para testar como escritos
 
@@ -85,12 +90,12 @@ aparecem no relatório final para confirmação.
 | C12 | O template pede limite igual à soma dos pessimistas; o plano aprovado usa 8,5 h contra 10,4 h | limite próprio em `limits`; corrigir o template e o verificador de documentos | T6 |
 | C13 | O tester precisa de `scenarios.json`, que nenhuma etapa cria | nasce na discovery e é aprovado com o plano | T6 |
 | C14 | AC-37 pede testes de segurança no plano; o template não tem esse lugar | cenários com `kind: security` | T6 |
-| C15 | AC-13 cita o comando do `plan.md`; o plano manda usar `factory.yml` e voltar pela tag, que ninguém cria | comando no `factory.yml` e volta pelo SHA da última entrega boa | T3, T5 |
+| C15 | AC-13 cita o comando do `plan.md`; o plano manda usar `factory.yml` e voltar pela tag, que ninguém cria (substituída: a spec 004 retira o AC-13 e o `factory.yml`) | comando no `factory.yml` e volta pelo SHA da última entrega boa | T3, T5 |
 | C16 | `access.yml` versão 2 libera portas, mas o AC-40 está fora | `local_service` negado; a T4 publica uma versão nova do padrão sem portas | T4 |
 | C17 | A decisão 17 da 001 prevê página local se o form falhar | fora desta entrega; sem form, nada é aprovado | T4 |
 | C18 | O plano não dá dona ao adaptador do Claude Code, ao veredito do tester, à entrega local e ao `pyproject.toml` | T4, T7, T3 e T8 | T8 |
 | C19 | `access.yml` exige licença, abandono e avisos do GitHub; o protótipo não confere | construir e testar | T4 |
-| C20 | O teste do protótipo do reviewer importa `mkgh`, que não está no repositório | recriar o GitHub falso | T7 |
+| C20 | O teste do protótipo do reviewer importa `mkgh`, que não está no repositório (sem efeito desde D48: não há GitHub) | recriar o GitHub falso | T7 |
 | C21 | `access.yml` proíbe enviar dados pelo terminal, mas o terminal alcança o PyPI | risco residual: um endereço pode levar dados; o security lê os comandos | T10 |
 
 ### Leitura testável de cada critério
@@ -118,13 +123,14 @@ Por isso `run_status` mostra só o run ativo ou o informado.
 | Teste de fuga cabe nos 60 s do AC-03 | medir | T4 | **Respondido:** 3 a 6 s por papel; o pior caso foi 8,5 s |
 | Listas da configuração global não se somam às da factory | config global com permissão e hook plantados | T4 | **Respondido:** permissão, hook e MCP plantados não entraram |
 | O relógio monotônico para quando o Mac dorme | pôr para dormir durante um run | T3 | detectar por salto entre ciclos |
-| A proteção da branch existe no plano do GitHub em uso | `configure_repository` | T5 | o código confere a base antes do merge, com uma janela curta de risco |
+| A proteção da branch existe no plano do GitHub em uso (sem efeito desde D48) | `configure_repository` | T5 | o código confere a base antes do merge, com uma janela curta de risco |
 
 ## Risco aceito
 
 Quem controla a conta da pessoa no Mac pode alterar o registro ou usar o `gh`. A separação protege contra os agentes da
 factory, e não contra outros programas da pessoa. Com `uat_gate = auto`, código mesclado roda no Mac sem
-confirmação; por isso o padrão é `manual`.
+confirmação; por isso o padrão é `manual`. (Desde D48, a factory não instala nem roda nada no Mac depois do aceite;
+o padrão `manual` continua.)
 
 ## Referências
 

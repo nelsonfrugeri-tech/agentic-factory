@@ -134,7 +134,7 @@ def test_agent_tools_cannot_approve_or_name_the_step(site: Site) -> None:
     }
 
 
-@pytest.mark.parametrize("tool", ["confirm_plan", "decide", "control_run", "prepare_project", "talk_to_agent"])
+@pytest.mark.parametrize("tool", ["confirm_plan", "decide", "control_run", "adopt_spec_kit", "talk_to_agent"])
 def test_person_tools_do_not_exist_for_the_agent(site: Site, tool: str) -> None:
     body = site.call(site.build, tool, {"run_id": site.run_id})
     assert body["error"]["code"] == "not_found"

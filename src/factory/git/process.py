@@ -1,4 +1,4 @@
-"""Roda git e gh sem shell, com tempo máximo e sem deixar processo para trás."""
+"""Roda o git sem shell, com tempo máximo e sem deixar processo para trás."""
 
 from __future__ import annotations
 

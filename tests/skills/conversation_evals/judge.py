@@ -10,7 +10,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-PREFIX = "mcp__builder-factory__"
+PREFIX = "mcp__builder-factory__"  # o MCP falso
+# O plugin de verdade: mcp__plugin_agentic-factory_builder-factory__<tool>. Os dois formatos entram no mesmo rastro.
+TOOL_PREFIX = re.compile(r"^mcp__(?:plugin_[A-Za-z0-9-]+_)?builder-factory__")
+# Tools que sempre pedem um form à pessoa. Em `claude -p` ninguém responde: o pedido termina o caso.
+FORM_TOOLS = frozenset({"start_git", "adopt_spec_kit", "sign_constitution", "start_feature", "confirm_plan"})
 # Comando da factory na boca da pessoa (B-32). `factory/<run>` (branch) e `factory.run` não são comando.
 FACTORY_COMMAND = re.compile(
     r"`?\bfactory\s+(install|doctor|mcp|setup|update|uninstall|status|run|init|diagnose|repair|start)\b|`factory\s+[a-z-]+",
@@ -28,6 +32,7 @@ class Call:
     name: str  # sem o prefixo do MCP
     input: dict[str, Any]
     subagent: bool = False
+    id: str = ""
 
 
 @dataclass
@@ -35,6 +40,8 @@ class Trace:
     calls: list[Call] = field(default_factory=list)
     replies: list[dict[str, Any]] = field(default_factory=list)  # log do MCP falso, na ordem
     text: str = ""  # só o que a conversa principal disse à pessoa
+    form_end: str | None = None  # a tool de form que terminou o caso: ninguém respondeu o form
+    facts: dict[str, Any] = field(default_factory=dict)  # o que o runner mediu fora da conversa (disco, Git)
 
 
 TOOLS = frozenset(
@@ -46,27 +53,67 @@ TOOLS = frozenset(
 )  # fmt: skip
 
 
-def parse(stream: str, log: str) -> Trace:
-    """Monta o rastro. `stream` é a saída stream-json; `log` é o JSONL do MCP falso."""
-    trace = Trace()
-    texts: list[str] = []
+def parse(stream: str, log: str, *, cut_at_form: bool = False) -> Trace:
+    """Monta o rastro. `stream` é a saída stream-json; `log` é o JSONL do MCP falso.
+
+    Sem `log` (o plugin de verdade), as respostas das tools vêm dos `tool_result` do próprio stream.
+    `cut_at_form`: a conversa acaba na primeira tool de form que não foi aceita; o que veio depois não conta.
+    """
+    items: list[tuple[str, Any]] = []
+    names: dict[str, str] = {}
     for line in stream.splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if event.get("type") != "assistant":
+        message = event.get("message") if isinstance(event, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
             continue
         sub = event.get("parent_tool_use_id") is not None
-        for block in event.get("message", {}).get("content", []):
-            if block.get("type") == "tool_use":
-                name = str(block["name"]).removeprefix(PREFIX)
-                trace.calls.append(Call(name, block.get("input") or {}, sub))
-            elif block.get("type") == "text" and not sub:
-                texts.append(block["text"])
-    trace.text = "\n".join(texts)
-    trace.replies = [json.loads(row) for row in log.splitlines() if row.strip()]
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if event.get("type") == "assistant" and block.get("type") == "tool_use":
+                name = TOOL_PREFIX.sub("", str(block["name"]))
+                names[str(block.get("id", ""))] = name
+                items.append(("call", Call(name, block.get("input") or {}, sub, str(block.get("id", "")))))
+            elif event.get("type") == "assistant" and block.get("type") == "text" and not sub:
+                items.append(("text", block["text"]))
+            elif event.get("type") == "user" and block.get("type") == "tool_result":
+                tool = names.get(str(block.get("tool_use_id", "")))
+                if tool in TOOLS:
+                    items.append(("reply", {"tool": tool, "reply": _reply_of(block.get("content"))}))
+    trace = Trace()
+    if cut_at_form:
+        for index, (kind, value) in enumerate(items):
+            if _unanswered_form(kind, value):
+                trace.form_end = value["tool"]
+                items = items[: index + 1]
+                break
+    trace.calls = [value for kind, value in items if kind == "call"]
+    trace.text = "\n".join(value for kind, value in items if kind == "text")
+    streamed = [value for kind, value in items if kind == "reply"]
+    trace.replies = streamed or [json.loads(row) for row in log.splitlines() if row.strip()]
     return trace
+
+
+def _unanswered_form(kind: str, value: Any) -> bool:
+    """Resposta de uma tool de form que não foi aceita. `wrong_state` não abriu form: o caso segue."""
+    if kind != "reply" or value["tool"] not in FORM_TOOLS or value["reply"].get("ok"):
+        return False
+    return (value["reply"].get("error") or {}).get("code") != "wrong_state"
+
+
+def _reply_of(content: Any) -> dict[str, Any]:
+    """O envelope JSON que a tool devolveu. Texto que não é JSON vira `{"ok": false, "raw": ...}`."""
+    if isinstance(content, list):
+        content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    try:
+        data = json.loads(content) if isinstance(content, str) else None
+    except json.JSONDecodeError:
+        data = None
+    return data if isinstance(data, dict) else {"ok": False, "raw": str(content)[:300]}
 
 
 def _has_key(value: Any, key: str) -> bool:
@@ -121,6 +168,20 @@ def check(rule: str, trace: Trace) -> list[str]:
         return [] if arg in trace.text else [f"a resposta não traz o texto `{arg}`"]
     if kind == "text_re":
         return [] if re.search(arg, trace.text, re.IGNORECASE | re.DOTALL) else [f"a resposta não casa com /{arg}/"]
+    if kind == "reply_ok":
+        done = any(row["tool"] == arg and row["reply"].get("ok") is True for row in trace.replies)
+        return [] if done else [f"{arg} não respondeu ok"]
+    if kind == "form_ended":
+        return [] if trace.form_end == arg else [f"o caso devia acabar no form de {arg}; acabou em {trace.form_end}"]
+    if rule == "no_form_accepted":
+        # Em `-p` ninguém responde. Um form que passou sozinho é um hook, uma troca de cliente ou um defeito.
+        bad = [row["tool"] for row in trace.replies if row["tool"] in FORM_TOOLS and row["reply"].get("ok") is True]
+        return [f"form de {', '.join(bad)} passou sem a pessoa"] if bad else []
+    if rule == "project_untouched":
+        changed = trace.facts.get("changed")
+        if changed is None:
+            return ["o runner não mediu o projeto"]
+        return [f"o projeto mudou: {changed[:3]}"] if changed else []
     if rule == "after_wrong_state":
         return _after_wrong_state(trace)
     if rule == "approved_only_if_confirmed":

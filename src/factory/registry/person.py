@@ -23,6 +23,7 @@ from factory.contracts import (
     PlanSnapshot,
     Project,
     ProjectCommands,
+    RiskKind,
     Run,
     RunState,
     StaleShaError,
@@ -33,6 +34,8 @@ from factory.registry.reader import Reader, load_options
 # A pessoa lê estas opções no form, então elas ficam em português.
 APPROVE_PLAN = "aprovar"
 CONFIRM_CANCEL = "encerrar"
+RISK_ACCEPTED = "assumido"  # B-11: o form manda `risk:<ID>` com este valor para cada risco marcado
+CONFIRMED_RISKS = (RiskKind.SECURITY, RiskKind.DATA_LOSS)
 _ID_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
 _FEATURE = re.compile(r"[0-9]{3}-[a-z0-9][a-z0-9-]*")
 _SHA1 = re.compile(r"[0-9a-f]{40}")
@@ -246,9 +249,17 @@ class SqlitePersonRegistry(Reader):
         except ValueError as error:
             raise InvalidContractError("gate deve ser manual ou auto") from error
         plan = self._db.one("SELECT * FROM plans WHERE decision_id = ?", row["decision_id"])
+        snapshot = load(PlanSnapshot, plan["snapshot_json"])
+        missing = [
+            risk.id
+            for risk in snapshot.risks
+            if risk.kind in CONFIRMED_RISKS and fields.get(f"risk:{risk.id}") != RISK_ACCEPTED
+        ]
+        if missing:
+            raise InvalidContractError(f"falta a confirmação da pessoa para o risco {', '.join(missing)}")
         self._db.execute(
             "UPDATE plans SET snapshot_json = ? WHERE decision_id = ?",
-            dump(replace(load(PlanSnapshot, plan["snapshot_json"]), gates=gates)),
+            dump(replace(snapshot, gates=gates)),
             row["decision_id"],
         )
         self._db.execute("UPDATE runs SET plan_revision = ? WHERE run_id = ?", plan["revision"], run_id)

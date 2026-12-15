@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -28,7 +27,7 @@ from factory.contracts import (
     TurnEnd,
     VerificationContext,
 )
-from factory.documents.commands import recorder_python
+from factory.documents.outcome import recorder_line as make_line
 
 HEAD = "3f1c9a7e5b2d4f6081a3c5e7092b4d6f8e1a3c5b"
 BASE = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
@@ -223,7 +222,7 @@ CMD_TEST = Scenario(
 def recorder_line(sid: str, command: Sequence[str]) -> str:
     """A linha que o prompt do tester-factory manda rodar, como o harness a grava."""
     recorder = assets_dir() / "team-factory/skills/acceptance-testing/scripts/record_scenario.py"
-    return shlex.join([recorder_python(), str(recorder), "--id", sid, "--out-dir", ".factory-out", "--", *command])
+    return make_line(recorder, sid, ".factory-out", command)
 
 
 def conversation(out: Path) -> tuple[ShellRun, ...]:

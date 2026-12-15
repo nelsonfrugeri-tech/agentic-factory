@@ -74,15 +74,22 @@ def orca_cli() -> OrcaCli:
 
 def serve_conversation(home: Path, assets: Path) -> None:
     from factory.git import GitWorkspace
-    from factory.mcp_server import serve_person
+    from factory.guards import LockfileGuard
+    from factory.mcp_server import serve_person, serve_refusal
     from factory.orchestrator import ProcessLauncher
     from factory.setup import FactorySetup
+    from factory.setup.langfuse import LocalHistory
 
     parts, workspace = common(home, assets), GitWorkspace()
+    try:
+        registry = open_person_registry(home, parts.clock)
+    except PermanentError as error:  # registro de outra versão: a pessoa lê o motivo na conversa, e não um erro técnico
+        serve_refusal(error)
+        return
     serve_person(
         home=home,
         assets=assets,
-        registry=open_person_registry(home, parts.clock),
+        registry=registry,
         launcher=ProcessLauncher(home, own_command("executor"), parts.clock),
         harnesses=_harnesses(home, assets, parts.redactor),
         orca=orca_cli(),
@@ -90,6 +97,8 @@ def serve_conversation(home: Path, assets: Path) -> None:
         setup=FactorySetup(home, assets, workspace, parts.clock),
         workspace=workspace,
         clock=parts.clock,
+        packages=_packages(LockfileGuard(assets / "defaults" / "access.yml", parts.clock), parts.clock),
+        history_setup=LocalHistory(home, assets, lambda keys: learn_secrets(keys, assets, parts.redactor)),
     )
 
 

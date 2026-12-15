@@ -1,8 +1,8 @@
-"""O lockfile que o `LockfileGuard` conferiu antes do push não vai ao reviewer-factory.
+"""O lockfile que o `LockfileGuard` conferiu em `checking` não vai ao reviewer-factory.
 
-A isenção vale só para o caminho exato do `factory.yml` da base (`ctx.lockfile`). Qualquer outro lockfile é arquivo
-comum, com o mesmo limite de tamanho. Mandar o conteúdo conferido só gastaria contexto e travaria a revisão quando o
-arquivo passasse do limite por arquivo.
+A isenção vale só para o caminho exato que a tabela de pacotes confere na raiz (`ctx.lockfile`). Qualquer outro
+lockfile é arquivo comum, com o mesmo limite de tamanho. Mandar o conteúdo conferido só gastaria contexto e travaria a
+revisão quando o arquivo passasse do limite por arquivo.
 """
 
 from __future__ import annotations

@@ -47,9 +47,12 @@ Code decides the verdict. It can only add to what the scanners found: you cannot
    worst value; what the attacker gets. Check access by owner, and not only by login.
 4. Read each item of `scanner_findings` in context. If `scanner_failures` is not empty, cover by hand what that scanner would
    have looked at, and say so in `summary`.
-5. Run each item of `security_scenarios` through the recorder, one call per attempt: take `recorder` from `input.json`
-   exactly as it is and add `--id S-07 -- <command>`. It already has the project, the SHA and the evidence folder. Use the
-   scenario `command` when there is one; otherwise build the command from `steps`.
+5. Run each item of `security_scenarios` through the recorder, one call per attempt. `recorder` in `input.json` is a list
+   of words. Write them in the same order, as shell words, and add `--id S-07 -- <command>`. Do not change the path, the
+   interpreter or an option. It already has the project, the SHA and the evidence folder. Run the line alone, in one Bash
+   call: no `export` before it, no `cd`, no `&&`, `;`, pipe, redirect or `$(...)`, and never in the background. Use the
+   scenario `command` when there is one; otherwise build the command from `steps`. A scenario that needs a shell
+   operator is `blocked`, with that reason.
 6. Compare the record with `expected` and with `expect_exit`. `passed`: every attempt matches. `failed`: it ran and differs;
    quote the observed value. `blocked`: something outside the product stopped it. `not_run`: no attempt was made.
 7. When you can, prove a suspected fault with a small local command that uses made-up data. Keep any file you create inside

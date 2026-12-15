@@ -1,5 +1,5 @@
-# O check "factory" é exigido antes do merge. Mesma forma de project-kit/factory-ci.yml,
-# com os tipos, o lint e o motivo de cada teste pulado.
+# CI deste repositório. O check "factory" é exigido antes do merge na main dele.
+# Roda os tipos, o lint e os testes, com o motivo de cada teste pulado.
 name: factory
 
 on:

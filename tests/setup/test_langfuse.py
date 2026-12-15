@@ -159,3 +159,17 @@ def test_broken_compose_stops_before_any_change(mac):
     start = mac.snapshot()
     assert mac.uninstall() == 1
     assert mac.snapshot() == start
+
+
+# --------------------------------------------------------------------------- enable_history
+
+
+def test_local_history_without_the_install_state_refuses_in_plain_words(tmp_path):
+    learned = []
+    local = langfuse.LocalHistory(tmp_path / "factory", tmp_path / "assets", learned.append)
+    assert not local.has_secrets()
+    with pytest.raises(langfuse.PermanentError, match="Consertar"):
+        local.write_secrets()
+    assert learned == [] and not (tmp_path / "factory" / "secrets").exists()
+    argv = local.start_argv()
+    assert argv[:2] == ("docker", "compose") and str(tmp_path / "factory" / "secrets" / "langfuse.env") in argv

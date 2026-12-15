@@ -72,7 +72,11 @@ def check_feature(feature_dir: Path, harnesses: Sequence[HarnessInfo]) -> tuple[
         try:
             texts[name] = (feature_dir / name).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            out.append(problem(name, "arquivo", f"não foi possível ler ({exc}).", "gere o arquivo na discovery."))
+            out.append(
+                problem(
+                    name, "arquivo", f"não foi possível ler ({exc}).", "peça ao architect-factory para gerar o arquivo."
+                )
+            )
     team, scenarios = _load_pair(feature_dir, out)
     spec_criteria = _check_spec(texts.get("spec.md"), out)
     if "plan.md" in texts:

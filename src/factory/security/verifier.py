@@ -42,8 +42,7 @@ from factory.contracts import (
     VerdictStatus,
     VerificationContext,
 )
-from factory.documents.commands import recorder_python
-from factory.documents.outcome import Outcome, recorder_calls
+from factory.documents.outcome import RECORDER, Outcome, recorder_calls, recorder_prefix
 from factory.security.facts import Facts, dump, extract, host_of, read_transcript
 from factory.security.reading import Reason, check_reading
 from factory.security.report import ReportDetails, SessionNote, write_report
@@ -117,6 +116,11 @@ class SecurityVerifier:
     def kind(self) -> StepName:
         return StepName.SECURITY
 
+    @property
+    def recorder(self) -> Path:
+        """O gravador da factory, pelo caminho exato: só uma chamada a ele, e a nenhum outro, prova um teste."""
+        return self._assets / "team-factory" / "skills" / "acceptance-testing" / "scripts" / RECORDER
+
     # ----------------------------------------------------------------------- tarefas
 
     def next_tasks(self, ctx: VerificationContext, done: Sequence[AgentOutcome]) -> NextTasks:
@@ -133,9 +137,8 @@ class SecurityVerifier:
 
     def _code_task(self, ctx: VerificationContext) -> AgentTask:
         folder = ctx.input_dir / "code"
-        recorder = self._assets / "team-factory" / "skills" / "acceptance-testing" / "scripts"
         if not (folder / "input.json").is_file():
-            self._write_code_input(ctx, folder, recorder / "record_scenario.py")
+            self._write_code_input(ctx, folder, self.recorder)
         return self._task(
             ctx,
             CODE_ITEM,
@@ -143,7 +146,7 @@ class SecurityVerifier:
             skill="security-review",
             schema="security-review",
             work_dir=ctx.work_dir,
-            read_dirs=(folder, recorder),
+            read_dirs=(folder, self.recorder.parent),
             tools=("read", "search", "shell"),
             toolchain=ctx.toolchain,
         )
@@ -176,7 +179,8 @@ class SecurityVerifier:
             "evidence_dir": str(out),
             # Comando pronto, com caminhos absolutos: não depende da pasta em que o terminal do agente está.
             "recorder": [
-                *(recorder_python(), str(recorder), "--out-dir", str(out), "--sha", ctx.shas.head),
+                *recorder_prefix(recorder),
+                *("--out-dir", str(out), "--sha", ctx.shas.head),
                 *("--cwd", str(ctx.work_dir)),
             ],
         }
@@ -326,7 +330,7 @@ class SecurityVerifier:
         try:
             problem = worktree_problem(ctx.work_dir, ctx.shas.head)
             if problem is None:
-                calls = recorder_calls(outcome.shell_runs) if outcome is not None else []
+                calls = recorder_calls(outcome.shell_runs, self.recorder) if outcome is not None else []
                 return check_review(_output(outcome), ctx, secrets, calls), None
         except InvalidOutputError as error:
             problem = str(error)

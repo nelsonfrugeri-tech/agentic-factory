@@ -1,4 +1,7 @@
-"""Shared helpers for the acceptance-testing scripts. Standard library only."""
+"""Shared helpers for the acceptance-testing scripts. Standard library only, and Python 3.9 or newer.
+
+The factory runs the recorder with /usr/bin/python3, the one every Mac with the Apple command line tools has.
+"""
 
 from __future__ import annotations
 
@@ -81,7 +84,7 @@ def sha256_text(text: str) -> str:
 
 
 def utc_now() -> dt.datetime:
-    return dt.datetime.now(dt.UTC)
+    return dt.datetime.now(dt.timezone.utc)  # noqa: UP017 - o gravador roda no python3 do macOS, que é 3.9
 
 
 def iso(moment: dt.datetime) -> str:

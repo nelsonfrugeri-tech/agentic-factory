@@ -29,9 +29,9 @@ Se o trabalho exigir algo desta lista, o agente para e registra o motivo.
 
 ### Definition of done
 
-- [ ] Todos os critérios verificados, com evidência no PR.
+- [ ] Todos os critérios verificados, com evidência na entrega.
 - [ ] `uv run pytest`, `uv run mypy src` e `uv run ruff check` passam no CI.
-- [ ] O PR diz o que não foi verificado.
+- [ ] A entrega diz o que não foi verificado.
 
 ### Notes and prior art
 

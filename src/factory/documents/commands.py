@@ -20,11 +20,9 @@ gravador e o código conferir a conversa gravada (B-19).
 
 from __future__ import annotations
 
-import functools
 import re
 import shlex
 import shutil
-import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
@@ -257,28 +255,3 @@ def _row(row: list[str], number: int) -> tuple[str, ProjectCommand, tuple[str, .
             else:
                 names.append(name)
     return use, ProjectCommand(argv=argv, needs=tuple(dict.fromkeys(needs))), tuple(names)
-
-
-PYTHON_PLACES: Final = ("/opt/homebrew/bin/python3", "/usr/local/bin/python3")
-
-
-@functools.cache
-def recorder_python() -> str:
-    """O `python3` que roda o gravador no agente: 3.11 ou mais, fora de onde a proteção não deixa ler.
-
-    O do sistema do Mac é 3.9, e o gravador não roda nele. Sem nenhum bom, devolve `python3`: o gravador falha, o
-    registro não existe, e o veredito é inválido. Nunca aprovação.
-    """
-    blocked = (*UNREACHABLE, Path.home())
-    for place in dict.fromkeys(filter(None, (shutil.which("python3"), *PYTHON_PLACES))):
-        path = Path(place)
-        if not path.is_file() or any(side.is_relative_to(root) for side in (path, path.resolve()) for root in blocked):
-            continue
-        try:
-            check = "import sys; sys.exit(sys.version_info < (3, 11))"
-            done = subprocess.run([str(path), "-I", "-c", check], capture_output=True, timeout=10, check=False)
-        except OSError, subprocess.SubprocessError:
-            continue
-        if done.returncode == 0:
-            return str(path)
-    return "python3"

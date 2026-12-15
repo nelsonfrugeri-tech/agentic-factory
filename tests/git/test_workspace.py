@@ -157,3 +157,21 @@ def test_files_at_lists_every_tracked_path_of_the_commit_and_nothing_else(repo: 
     assert space.files_at(repo.root, sha) == ["app.py", "specs/001-a/spec.md", "src/ação.py"]
     assert space.files_at(repo.root, repo.base) == ["app.py"]
     assert "link" not in space.files_at(repo.root, sha)  # o índice não conta: só o commit
+
+
+def test_juntar_recusa_branch_do_run_que_e_referencia_simbolica(repo: Repo, tmp_path: Path) -> None:
+    """refs/heads/factory/<run> apontando para a main: juntar ali avançaria a branch da pessoa."""
+    git(repo.root, "symbolic-ref", "refs/heads/factory/run-2", "refs/heads/main")
+    tree = tmp_path / "run-2"
+    git(repo.root, "worktree", "add", "--quiet", str(tree), "factory/run-2")
+    base = git(repo.root, "commit-tree", f"{repo.base}^{{tree}}", "-p", repo.base, "-m", "outra")
+    with pytest.raises(PermanentError, match="referência simbólica"):
+        GitWorkspace().merge_base_into(tree, base)
+    assert git(repo.root, "rev-parse", "refs/heads/main") == repo.base
+
+
+def test_juntar_recusa_worktree_fora_de_uma_branch_da_factory(repo: Repo, tree: Path) -> None:
+    git(tree, "checkout", "--quiet", "--detach")
+    base = commit(repo.root, {"base.py": "b"})
+    with pytest.raises(PermanentError, match="branch da factory"):
+        GitWorkspace().merge_base_into(tree, base)
