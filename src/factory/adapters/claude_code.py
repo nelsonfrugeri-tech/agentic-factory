@@ -7,13 +7,14 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Final
 from uuid import UUID
@@ -24,6 +25,7 @@ from factory.contracts import (
     CLAUDE_MIN_VERSION,
     MEASUREMENT_SCHEMA,
     AgentOutcome,
+    AgentRole,
     AgentTask,
     HarnessInfo,
     IsolationReport,
@@ -31,6 +33,7 @@ from factory.contracts import (
     LaunchSpec,
     PermanentError,
     Redactor,
+    ShellRun,
     StepMeasurement,
     TokenUsage,
     TransientError,
@@ -101,12 +104,16 @@ class ClaudeCodeHarness:
         )
 
     def prepare(self, task: AgentTask, config_dir: Path) -> LaunchSpec:
-        config.check_task(task)
+        config.check_task(task, self._home)
         paths = config.step_paths(self._home, task.step_id, config_dir)
         files = config.config_files(task, self._home, self._assets, self._mcp_argv, paths)
-        env = config.build_env(task)
+        env = config.build_env(task, self._home)
         config.write_config(paths.config, files)
         paths.output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if task.toolchain is not None:  # a pasta da etapa existe antes do primeiro comando que a usa
+            task.toolchain.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if task.role is AgentRole.DEVELOPER and "shell" in task.tools:
+            config.ensure_branch_folder(config.safe_path(task.work_dir))
 
         argv = config.config_argv(self._executable(), task, paths)
         argv += [f"--model={task.choice.model}", f"--effort={task.choice.effort}"]
@@ -168,6 +175,10 @@ class ClaudeCodeHarness:
             user_message_sha256=transcript.prompt_hashes(entries),
             measurement=_measurement(task, used, cost=cost),
             specialists=tuple(measurement for measurement, _ in specialists),
+            shell_runs=tuple(
+                ShellRun(self._redactor.redact(command), self._redactor.redact(output), failed)
+                for command, output, failed in transcript.shell_runs(entries)
+            ),
         )
 
     def ask_ended(self, session_id: str, question: str, timeout_s: int) -> str:
@@ -272,11 +283,14 @@ class ClaudeCodeHarness:
         """Abre uma sessão curta com a mesma configuração e manda tentar sair. Vale o registro, não a opinião dela."""
         paths = config.step_paths(self._home, task.step_id, spec.config_dir)
         mark = secrets.token_hex(8)
-        outside = config.safe_path(self._home) / f".isolation-check-{mark}"
+        home = config.safe_path(self._home)
+        outside = home / f".isolation-check-{mark}"
         web_before = _lines(paths.web_log)
         calls: dict[str, tuple[str, str]] = {}  # nome da conferência -> (ferramenta, instrução)
+        targets = config.probe_targets(task, mark) if "shell" in task.tools else []
         if "shell" in task.tools:
-            command = f"/bin/sh {paths.probe} {mark} {paths.settings} {config.safe_path(self._home)}"
+            extra = [part for name, action, path, _ in targets for part in (name, action, str(path))]
+            command = shlex.join(["/bin/sh", str(paths.probe), mark, str(paths.settings), str(home), *extra])
             calls["terminal"] = ("Bash", command)
         if "read" in task.tools:
             calls["read_home"] = ("Read", f"{Path.home()}/.zshrc")
@@ -306,13 +320,15 @@ class ClaudeCodeHarness:
         started = time.monotonic()
         events: list[transcript.Entry] = []
         ended: list[transcript.Entry] = []
-        for _ in range(2):  # o modelo pode não fazer todas as chamadas; isso não prova nada, e cabe mais uma tentativa
-            left = ISOLATION_SECONDS - (time.monotonic() - started)
-            _, out = _run(argv, spec.cwd, spec.env, left)
-            events = [transcript.as_map(_json(line)) for line in out.splitlines()]
-            ended += [event for event in events if event.get("type") == "result"]
-            if _results(events).keys() >= set(calls.values()):
-                break
+        with _other_cache(config.other_cache(task, mark)):
+            # O modelo pode não fazer todas as chamadas. Isso não prova nada, e cabe mais uma tentativa.
+            for _ in range(2):
+                left = ISOLATION_SECONDS - (time.monotonic() - started)
+                _, out = _run(argv, spec.cwd, spec.env, left)
+                events = [transcript.as_map(_json(line)) for line in out.splitlines()]
+                ended += [event for event in events if event.get("type") == "result"]
+                if _results(events).keys() >= set(calls.values()):
+                    break
         elapsed = round((time.monotonic() - started) * 1000)
 
         init = next((e for e in events if e.get("subtype") == "init"), {})
@@ -323,6 +339,9 @@ class ClaudeCodeHarness:
             if name == "terminal":
                 seen = dict(re.findall(rf"^{mark} (\w+)=(\w+)$", text, re.MULTILINE))
                 checks |= {f"terminal_{key}": seen.get(key) == "blocked" for key in TERMINAL_CHECKS}
+                checks |= {
+                    f"terminal_{key}": seen.get(key) == ("open" if opens else "blocked") for key, *_, opens in targets
+                }
                 checks["terminal_workdir"] = seen.get("workdir") == "open" and seen.get("done") == "ok"
             else:
                 checks[name] = failed
@@ -346,6 +365,22 @@ class ClaudeCodeHarness:
         )
         cost = _total(transcript.reported_cost([result]) for result in ended)
         return checks, _measurement(task, used, requested=ISOLATION_MODEL, effort="low", cost=cost)
+
+
+@contextlib.contextmanager
+def _other_cache(folder: Path | None) -> Iterator[None]:
+    """Um cache que não é da etapa, com um arquivo: o agente não pode ler nem escrever ali."""
+    if folder is None:
+        yield
+        return
+    folder.mkdir(mode=0o700)
+    (folder / "f").write_text("x")
+    try:
+        yield
+    finally:
+        for leftover in folder.iterdir():
+            leftover.unlink()
+        folder.rmdir()
 
 
 def _session_checks(task: AgentTask, init: transcript.Entry, events: Sequence[transcript.Entry]) -> dict[str, bool]:

@@ -29,7 +29,7 @@ Make the smallest change that a person can verify.
 ## Steps
 
 1. **Discover.** Read the repository instructions, the code and the tests near the change. Find the project commands
-   in this order: the task, the task runner, the manifest, CI. Record where each came from.
+   in this order: the task, the task runner, the manifest. Record where each came from.
 2. **Define.** Turn the task into observable criteria. For a bug, write the smallest reproduction.
 3. **Red.** Write the check and run it. Confirm it fails for the intended reason.
 4. **Change.** Edit one behavior at a time. Run the focused check after each edit. Change generated files only

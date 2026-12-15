@@ -18,6 +18,7 @@ Entry = Mapping[str, object]
 _QUOTA: Final = frozenset({"rate_limit", "billing_error"})
 _VIOLATIONS: Final = re.compile(r"<sandbox_violations>\n?(.*?)\n?</sandbox_violations>", re.DOTALL)
 _MAX_DENIAL: Final = 300
+_EXIT: Final = re.compile(r"Exit code \d+(?:\n|$)")  # como o harness começa o resultado de um comando que falhou
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +191,34 @@ def denials(entries: Sequence[Entry]) -> tuple[str, ...]:
                 for group in _VIOLATIONS.findall(text):
                     found.update(dict.fromkeys(f"sandbox: {line[:_MAX_DENIAL]}" for line in group.splitlines() if line))
     return tuple(found)
+
+
+def shell_runs(entries: Sequence[Entry]) -> list[tuple[str, str, bool]]:
+    """(comando, saída, falhou) de cada comando que o harness rodou no terminal da conversa principal, na ordem.
+
+    Vale só o par que o harness grava: o pedido de Bash e o resultado com o mesmo id, cada id uma vez. Texto do
+    agente, saída de outro comando e resultado sem pedido não viram comando. Pedido negado, recusado antes de rodar
+    ou com resultado em formato desconhecido também fica de fora: falta de prova nunca vira prova.
+    """
+    asked: dict[object, str] = {}
+    found: list[tuple[str, str, bool]] = []
+    for entry in entries:
+        if entry.get("isSidechain"):
+            continue
+        results = [block for block in blocks(entry) if block.get("type") == "tool_result"]
+        if entry.get("type") == "assistant":
+            for block in blocks(entry):
+                command = as_map(block.get("input")).get("command")
+                if block.get("type") == "tool_use" and block.get("name") == "Bash" and isinstance(command, str):
+                    asked[block.get("id")] = command
+        elif entry.get("type") == "user" and len(results) == 1 and not entry.get("toolDenialKind"):
+            run = asked.pop(results[0].get("tool_use_id"), None)
+            text, failed = block_text(results[0]), results[0].get("is_error") is True
+            report = as_map(entry.get("toolUseResult"))
+            ran = bool(_EXIT.match(text)) if failed else isinstance(report.get("stdout"), str)
+            if run is not None and ran:
+                found.append((run, text, failed or report.get("interrupted") is True))
+    return found
 
 
 def reported_cost(entries: Sequence[Entry]) -> int | None:

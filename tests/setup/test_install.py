@@ -344,6 +344,20 @@ def test_runs_leave_only_with_the_word(mac):
     assert not mac.factory.exists()
 
 
+def test_the_step_caches_follow_the_runs(mac):
+    """`cache/` guarda o que cada etapa de um run baixou ou compilou: fica com os runs e sai com eles."""
+    mac.factory.mkdir()
+    (mac.factory / "cache").mkdir()  # sobra de uma instalação que caiu antes de gravar install.json
+    assert mac.install() == 0
+    cache = mac.factory / "cache" / "r-1" / "steps" / "test"
+    cache.mkdir(parents=True)
+    assert mac.uninstall() == 0
+    assert cache.exists()
+    mac.install()
+    assert mac.uninstall(delete=True) == 0
+    assert not (mac.factory / "cache").exists()  # a pasta fica: ela já existia antes da instalação
+
+
 def test_delivery_records_follow_the_runs(mac):
     """`deliveries/` diz qual foi a última versão boa: some só com os runs e nunca impede reinstalar."""
     record = mac.factory / "deliveries" / "OWNER__REPO.json"

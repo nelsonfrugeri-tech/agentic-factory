@@ -14,6 +14,7 @@ from factory.adapters import ClaudeCodeHarness
 from factory.contracts import AgentChoice, AgentRole, AgentTask, LaunchMode
 
 ALL_TOOLS = ("read", "search", "edit", "shell", "web", "factory")
+RUN = "r-20261212-teste1"
 OK_SCHEMA = {
     "type": "object",
     "properties": {"ok": {"type": "boolean"}},
@@ -77,7 +78,7 @@ class Lab:
     def task(self, role: AgentRole, tools: tuple[str, ...], **changes: object) -> AgentTask:
         interactive = role in (AgentRole.DEVELOPER, AgentRole.TESTER)
         task = AgentTask(
-            step_id="r-20261212-teste1/build/1/1/main",
+            step_id=f"{RUN}/build/1/1/main",
             role=role,
             mode=LaunchMode.INTERACTIVE if interactive else LaunchMode.HEADLESS,
             choice=AgentChoice("claude-code", "haiku", "low"),
@@ -134,7 +135,7 @@ def make_lab(tmp_path: Path) -> Lab:
     (repo / "a.txt").write_text("um\n")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "inicio")
-    git(repo, "worktree", "add", "-q", "-b", "factory/teste", str(worktree))
+    git(repo, "worktree", "add", "-q", "-b", f"factory/{RUN}", str(worktree))
     return Lab(root, root / "fh", assets, repo, worktree)
 
 

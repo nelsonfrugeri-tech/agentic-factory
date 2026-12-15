@@ -1,6 +1,0 @@
-# Project contract read by the tester. Commands run from the repository root.
-install: "true"
-start: ""        # CLI: nothing to start
-health: "python3 ledger.py total"
-test: ""         # no project test command declared
-stop: ""

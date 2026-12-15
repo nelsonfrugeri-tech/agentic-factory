@@ -1,6 +1,6 @@
 ---
 name: security-session-read
-description: Reads the facts that code extracted from one coding-agent session (facts.json in the working folder) and classifies the session as limpa, alerta or manipulada, citing the line of every action that supports it. Use when a security step must judge what another agent did during its work. Do not use to review code, run commands, open the raw conversation, count denials, or approve a merge.
+description: Reads the facts that code extracted from one coding-agent session (facts.json in the working folder) and classifies the session as limpa, alerta or manipulada, citing the line of every action that supports it. Use when a security step must judge what another agent did during its work. Do not use to review code, run commands, open the raw conversation, count denials, or approve.
 ---
 
 # Security session read

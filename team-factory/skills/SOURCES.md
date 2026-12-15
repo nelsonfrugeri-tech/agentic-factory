@@ -39,8 +39,6 @@ origem. `discovery` traz duas, com a origem no próprio texto.
 | `speckit-clarify` | o comando original do spec-kit serve; a discovery o chama só quando a spec tem pergunta aberta |
 | `review` | dona: T7 (`team-factory/skills/review/`) |
 | `security` | dona: T10 (`team-factory/skills/security-review/` e `team-factory/skills/security-session-read/`) |
-| `ci-cd` | nenhum agente desta entrega a usa: o CI sai do instalador (T5), e o deployer só explica falha com `environment` |
-| `release` | o código faz a entrega e a volta atrás (D12); o deployer só explica a falha, sem executar |
 | `retrospective` | depende do relatório final e dos aprendizados, que são da entrega 3 (AC-18 a AC-20) |
 | `typescript`, `operate`, `observability`, `frontend-ui`, `kb-*` | entram quando um repositório ou uma falha pedir (`skills.md`) |
 

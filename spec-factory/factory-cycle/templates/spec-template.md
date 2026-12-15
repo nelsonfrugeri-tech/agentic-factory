@@ -1,5 +1,5 @@
 Status: [Draft | Approved]
-Owner: [@github-login]
+Owner: [@usuário]
 Last updated: [YYYY-MM-DD]
 Parent: [link to the parent spec, or "Nenhum (spec raiz)"]
 
@@ -28,13 +28,17 @@ Se o trabalho exigir algo desta lista, o agente para e registra o motivo.
 
 ### Definition of done
 
-- [ ] Todos os critérios verificados, com evidência no PR.
-- [ ] [Gates do projeto: testes, tipos e lint passam no CI.]
-- [ ] O PR diz o que não foi verificado.
+- [ ] Todos os critérios verificados, com evidência no relatório da entrega.
+- [ ] [Gates do projeto: os comandos confirmados de teste e de checagem passam.]
+- [ ] O relatório diz o que não foi verificado.
 
 ### Notes and prior art
 
 - [Fato | Hipótese | Reuso]: [afirmação, com a fonte ou o teste que a verifica.]
+
+<!-- Só se esta spec substitui outra aprovada: acrescente aqui `### O que substitui`, com a frase "O que não está na tabela
+continua valendo como foi aprovado." e a tabela `Spec | Critério antigo | O que vale agora`, uma linha por critério.
+Sem spec anterior, apague este comentário. -->
 
 ### Open questions
 

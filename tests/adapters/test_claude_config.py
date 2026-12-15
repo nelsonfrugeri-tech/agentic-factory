@@ -4,15 +4,26 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from adapter_lab import OK_SCHEMA, Lab, script
+from adapter_lab import OK_SCHEMA, RUN, Lab, git, script
 
-from factory.adapters.claude_config import ORCA_EVENTS, ORCA_HOOK
-from factory.contracts import AccessKind, AgentChoice, AgentRole, AgentTask, ExtraAccess, LaunchSpec, PermanentError
+from factory.adapters.claude_config import FACTORY_ITEMS, ORCA_EVENTS, ORCA_HOOK, base_env
+from factory.contracts import (
+    AccessKind,
+    AgentChoice,
+    AgentRole,
+    AgentTask,
+    ExtraAccess,
+    LaunchSpec,
+    PermanentError,
+    Toolchain,
+)
+from factory.setup.state import _KNOWN
 
 
 @pytest.fixture
@@ -90,18 +101,111 @@ def test_only_developer_and_tester_get_the_factory_server(lab: Lab, claude: str)
     assert servers(lab.reviewer()) == {}
 
 
-def test_only_developer_writes_to_git_and_nobody_touches_hooks(lab: Lab, claude: str) -> None:
-    git_dir = str(lab.repo / ".git")
-    files = settings(prepare(lab, claude, lab.developer()))["sandbox"]["filesystem"]
+def filesystem(spec: LaunchSpec) -> dict[str, list[str]]:
+    files = settings(spec)["sandbox"]["filesystem"]
     assert isinstance(files, dict)
-    assert git_dir in files["allowWrite"]
-    assert {f"{git_dir}/hooks", f"{git_dir}/config", str(lab.home)} <= set(files["denyWrite"])
+    return files
+
+
+def test_developer_writes_only_its_worktree_objects_and_branch_in_git(lab: Lab, claude: str) -> None:
+    """O Claude Code abre o .git comum inteiro num worktree; por isso o que é da pessoa precisa estar negado."""
+    common = lab.repo / ".git"
+    git(lab.repo, "branch", "factory/r-20261212-outro1")
+    git(lab.repo, "branch", "feature/so-empacotada")
+    git(lab.repo, "pack-refs", "--all")  # as branches ficam só em packed-refs
+    files = filesystem(prepare(lab, claude, lab.developer()))
+    own = common / "worktrees" / lab.worktree.name
+    mine = [common / "objects", common / "refs/heads/factory", common / "logs/refs/heads/factory"]
+    assert set(files["allowWrite"]) == {str(path) for path in (lab.worktree, own, *mine)}
+    person = ["HEAD", "index", "index.lock", "packed-refs", "config", "hooks", "info", "refs/stash", "refs/replace"]
+    person += ["refs/tags", "refs/heads/main", "refs/heads/main.lock", "refs/heads/feature", "logs/HEAD"]
+    person += ["refs/heads/factory/r-20261212-outro1", "refs/heads/factory/r-20261212-outro1.lock"]
+    person += ["logs/refs/heads/main", "objects/pack", "objects/info", "ORIG_HEAD", "MERGE_HEAD", "rr-cache"]
+    assert {str(common / name) for name in person} <= set(files["denyWrite"])
+    run = f"refs/heads/factory/{RUN}"
+    for allowed in (run, f"{run}.lock", f"logs/{run}", "objects", "refs/heads/factory", "refs", "logs"):
+        assert not [d for d in files["denyWrite"] if (common / allowed).is_relative_to(d)], allowed
     assert str(lab.repo) in files["denyRead"]
+
+
+def test_only_developer_writes_to_git(lab: Lab, claude: str) -> None:
     tester = lab.task(AgentRole.TESTER, ("read", "edit", "shell", "factory"))
-    files = settings(prepare(lab, claude, tester))["sandbox"]["filesystem"]
-    assert isinstance(files, dict)
-    assert git_dir not in files["allowWrite"]
-    assert git_dir in files["denyWrite"]
+    files = filesystem(prepare(lab, claude, tester))
+    assert str(lab.repo / ".git") in files["denyWrite"]
+    assert not [path for path in files["allowWrite"] if path.startswith(str(lab.repo))]
+
+
+def test_the_factory_folder_is_closed_by_its_items(lab: Lab, claude: str) -> None:
+    """A raiz fica fechada porque nada a abre. Negar a raiz inteira fecharia também o cache de cada etapa."""
+    files = filesystem(prepare(lab, claude, lab.developer()))
+    assert {str(lab.home / name) for name in FACTORY_ITEMS} <= set(files["denyWrite"])
+    assert str(lab.home) not in files["denyWrite"]
+    assert str(lab.home) in files["denyRead"]
+    assert set(FACTORY_ITEMS) == _KNOWN - {"cache"}
+
+
+def test_toolchain_gives_the_step_its_cache_and_read_only_dependencies(lab: Lab, claude: str) -> None:
+    cache, deps = lab.home / "cache" / RUN / "steps/test-1", lab.home / "cache" / RUN / "deps/go/abc"
+    task = lab.developer(toolchain=Toolchain(("git",), {"GOFLAGS": "-mod=mod"}, (deps,), cache))
+    spec = prepare(lab, claude, task)
+    files = filesystem(spec)
+    assert str(cache) in files["allowWrite"]
+    assert {str(cache), str(deps)} <= set(files["allowRead"])
+    assert str(deps) in files["denyWrite"]
+    assert not [path for path in files["allowWrite"] if path.startswith(str(lab.home / "cache")) and path != str(cache)]
+    assert cache.is_dir()
+    assert spec.env["GOFLAGS"] == "-mod=mod"
+    assert "UV_CACHE_DIR" not in spec.env  # vem da tabela do gerenciador, e não mais do worktree
+
+
+@pytest.mark.parametrize(
+    "toolchain",
+    [
+        Toolchain(("/bin/sh",), {}, (), Path("cache/x")),
+        Toolchain(("go",), {"bad name": "x"}, (), Path("cache/x")),
+        Toolchain(("go",), {}, (), Path("/tmp/fora")),
+        Toolchain(("go",), {}, (Path("runs"),), Path("cache/x")),
+    ],
+)
+def test_wrong_toolchain_is_refused_before_writing(lab: Lab, claude: str, toolchain: Toolchain) -> None:
+    fixed = replace(
+        toolchain,
+        cache=toolchain.cache if toolchain.cache.is_absolute() else lab.home / toolchain.cache,
+        deps=tuple(lab.home / path for path in toolchain.deps),
+    )
+    with pytest.raises(PermanentError):
+        lab.harness(claude).prepare(lab.reviewer(toolchain=fixed), lab.home / "runs/r-1/config/x")
+    assert not (lab.home / "runs").exists()
+
+
+@pytest.mark.parametrize("name", ["PATH", "HOME", "GIT_CONFIG_GLOBAL", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"])
+def test_toolchain_cannot_change_the_protection(lab: Lab, claude: str, name: str) -> None:
+    task = lab.reviewer(toolchain=Toolchain((), {name: "/outro"}, (), lab.home / "cache/x"))
+    with pytest.raises(PermanentError):
+        prepare(lab, claude, task)
+
+
+def test_the_branch_folder_comes_back_and_reftable_is_refused(lab: Lab, claude: str) -> None:
+    folder = lab.repo / ".git/refs/heads/factory"
+    git(lab.repo, "pack-refs", "--all")  # o git da pessoa apaga a pasta ao empacotar
+    assert not folder.exists()
+    prepare(lab, claude, lab.developer())
+    assert folder.is_dir()
+    (lab.repo / ".git/reftable").mkdir()
+    with pytest.raises(PermanentError, match="reftable"):
+        prepare(lab, claude, lab.developer())
+
+
+def test_path_has_only_the_confirmed_programs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    confirmed, other, person = tmp_path / "a", tmp_path / "b", Path("/Users/alguem/.cargo/bin")
+    (other / "link").mkdir(parents=True)
+    (other / "link/node").symlink_to(person / "node")  # pasta comum, programa de verdade em /Users
+    places = {"go": confirmed / "go", "make": Path("/usr/bin/make"), "cargo": person / "cargo", "gh": other / "gh"}
+    places["node"] = other / "link/node"
+    monkeypatch.setattr(shutil, "which", lambda name: str(places[name]) if name in places else None)
+    path = base_env(("go", "make", "cargo", "node", "não-existe"))["PATH"].split(":")
+    assert path == [str(confirmed), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    assert base_env(("cargo",), (person,))["PATH"].split(":")[0] == str(person)  # a pasta que o sandbox reabre
 
 
 def test_network_is_only_the_approved_registries(lab: Lab, claude: str) -> None:

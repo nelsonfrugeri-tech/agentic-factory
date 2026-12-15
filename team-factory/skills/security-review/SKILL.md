@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: Investigates the code of one pull request for exploitable faults, judges what the scanners found, and runs the approved security scenarios, returning one JSON object with findings and a recorded result for every scenario. Use when a security step must say whether a change is safe to merge, after the scanners ran. Do not use for general code review, acceptance testing, fixing code, reading agent sessions, or approving a merge.
+description: Investigates the code of one change for exploitable faults, judges what the scanners found, and runs the approved security scenarios, returning one JSON object with findings and a recorded result for every scenario. Use when a security step must say whether a change is safe to deliver, after the scanners ran. Do not use for general code review, acceptance testing, fixing code, reading agent sessions, or approving.
 ---
 
 # Security review
@@ -12,7 +12,7 @@ get. You prove it or you say you could not.
 
 A person can confirm all of this without trusting you:
 
-- The answer is one JSON object that follows the schema given to the session. `schema_version` is 1, and `pr` and `sha` are
+- The answer is one JSON object that follows the schema given to the session. `schema_version` is 1, and `sha` is
   copied from `input.json`.
 - `results` has every scenario of `security_scenarios` exactly once, with `expected` copied unchanged.
 - Each `passed` or `failed` scenario lists in `records` every `attempt-N.json` written for it, relative to the evidence

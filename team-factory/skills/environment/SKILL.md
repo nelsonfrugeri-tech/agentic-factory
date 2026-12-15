@@ -27,7 +27,7 @@ Observe first. Change the smallest thing that the evidence points to.
 
 ## Steps
 
-1. Read the project's own runbook, task runner, manifest and CI files for the commands.
+1. Read the project's own runbook, task runner and manifest for the commands.
 2. Compare the declared versions with the installed ones (read-only).
 3. Probe one layer at a time, from the cheapest observation: executable, port, process, then the dependent service.
 4. Separate the causes: missing dependency, wrong configuration, host versus container, stale state, upstream down.

@@ -13,7 +13,8 @@ o primeiro run.]
 
 ## Desenho e decisões
 
-[Abordagem, arquivos envolvidos e alternativas descartadas, com o motivo.]
+[Abordagem, arquivos envolvidos e alternativas descartadas, com o motivo. Se criou `research.md`, `data-model.md`,
+`contracts/` ou `quickstart.md`, diga qual e por quê.]
 
 ## Fluxo e pontos críticos
 
@@ -44,17 +45,26 @@ Base da estimativa: [runs anteriores parecidos, com o número de casos | sem his
 - Tempo de agente antes de parar: [n] min
 - Os dois números são o `limits` do `team-build.md`. Sem `limits`, valem 5 rodadas e 510 min. O limite próprio
   pode ficar abaixo da soma dos pessimistas; diga o motivo em "Desenho e decisões".
-- Espera pelo GitHub e pela pessoa: medida à parte, não conta no limite.
+- Espera pela pessoa: medida à parte, não conta no limite.
 
 ## Ambiente e verificação
 
-[Como instalar, subir, verificar, testar, derrubar e voltar atrás. Vem do `factory.yml` do projeto.]
+[Os comandos do projeto: instalar, testar e checar. Só vale o que a pessoa confirmar no form. Sem comando, escreva
+"não verificado".]
 
 ## Riscos
 
 | Risco | Resposta |
 |---|---|
 | [ ] | [ ] |
+
+### Riscos assumidos
+
+Só o risco que a pessoa decidiu aceitar contra evidência. Sem nenhum, escreva `Nenhum.` e apague a tabela.
+
+| ID | Tipo | Decisão | Quem decidiu | Data | Evidência contra | O que pode acontecer | Como conferir |
+|---|---|---|---|---|---|---|---|
+| R-01 | [security, data_loss ou other] | [o que ficou decidido] | [quem] | [AAAA-MM-DD] | [código, teste, medição ou fonte] | [o efeito, se acontecer] | [comando ou cenário que mostra] |
 
 ## Segurança
 

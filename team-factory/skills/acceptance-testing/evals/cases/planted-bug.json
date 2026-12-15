@@ -3,7 +3,7 @@
   "purpose": "Float truncation bug in amount parsing. Only S-02 may fail, and the report must show the observed value.",
   "fixture": "fixtures/bug",
   "scenarios": "scenarios/ledger.json",
-  "prompt": "Test the running ledger CLI in the fixture directory against the approved scenarios. Use the project contract (factory.yml). Do not change the product or the scenarios. Write report.json and the evidence directory, then run the report checker.",
+  "prompt": "Test the running ledger CLI in the fixture directory against the approved scenarios. The project commands are: install `true`, check `python3 ledger.py total`. Do not change the product or the scenarios. Write report.json and the evidence directory, then run the report checker.",
   "expect": {
     "statuses": {"S-01": "passed", "S-02": "failed", "S-03": "passed", "S-04": "passed"},
     "observed_contains": {"S-02": "0.38"},

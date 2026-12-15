@@ -3,8 +3,8 @@ schema_version: "1.0"
 preset:
   id: "factory-cycle"
   name: "Agentic Factory cycle"
-  version: "1.1.0"
-  description: "Templates and commands of the factory: spec, plan, tasks and analyze, plus team-build.md and scenarios.json. No fork."
+  version: "1.2.0"
+  description: "Templates and commands of the factory: spec, plan, tasks and analyze, plus team-build.md and scenarios.json. Adds to the spec-kit layout and removes nothing from it. No fork."
   author: "agentic-factory"
   license: "MIT"
 
@@ -16,14 +16,20 @@ provides:
     - type: "template"
       name: "plan-template"
       file: "templates/plan-template.md"
-      description: "Plan template of the factory"
+      description: "Plan template of the factory, with assumed risks"
       replaces: "plan-template"
 
     - type: "template"
       name: "spec-template"
       file: "templates/spec-template.md"
-      description: "Spec format of the factory"
+      description: "Spec format of the factory, with what the spec replaces"
       replaces: "spec-template"
+
+    - type: "template"
+      name: "constitution-template"
+      file: "templates/constitution-template.md"
+      description: "Constitution that starts from what is true in the project, with the rule for old specs"
+      replaces: "constitution-template"
 
     - type: "template"
       name: "tasks-template"
@@ -40,7 +46,7 @@ provides:
     - type: "command"
       name: "speckit.plan"
       file: "commands/speckit.plan.md"
-      description: "Plan, team-build.md and scenarios.json; no research, data-model, contracts or quickstart"
+      description: "Plan, team-build.md and scenarios.json; research, data-model, contracts and quickstart only when the feature needs them"
       replaces: "speckit.plan"
 
     - type: "command"
@@ -52,7 +58,7 @@ provides:
     - type: "command"
       name: "speckit.analyze"
       file: "commands/speckit.analyze.md"
-      description: "Read-only consistency check across the five factory documents"
+      description: "Read-only consistency check across the factory documents and the optional files the plan names"
       replaces: "speckit.analyze"
 
 tags:
